@@ -7,13 +7,16 @@ import com.aritraflix.app.data.local.SecureCredentialStore
 import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.DeviceAuthSession
+import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.TorrentProfile
 import com.aritraflix.app.domain.model.TrackingAccountStatus
 import com.aritraflix.app.domain.model.TrackingProvider
 import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.engine.torrent.TorrentEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +34,10 @@ data class SettingsUiState(
     val traktClientSecretDraft: String = "",
     val simklClientIdDraft: String = "",
     val activeAuthSession: DeviceAuthSession? = null,
-    val statusMessage: String? = null
+    val isStartingAuthFor: TrackingProvider? = null,
+    val syncingProvider: TrackingProvider? = null,
+    val statusMessage: String? = null,
+    val isErrorStatus: Boolean = false
 )
 
 @HiltViewModel
@@ -73,6 +79,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setSubtitleStyle(style) }
     }
 
+    fun setNightMode(mode: NightMode) {
+        viewModelScope.launch { preferencesStore.setNightMode(mode) }
+    }
+
+    fun setAudioAmplificationDb(db: Int) {
+        viewModelScope.launch { preferencesStore.setAudioAmplificationDb(db) }
+    }
+
+    fun setWatchedThresholdPercent(percent: Int) {
+        viewModelScope.launch { preferencesStore.setWatchedThresholdPercent(percent) }
+    }
+
     fun setP2pEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setP2pEnabled(enabled) }
     }
@@ -81,7 +99,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setHideTorrentStats(hide) }
     }
 
-    fun setTorrentProfile(profile: com.aritraflix.app.domain.model.TorrentProfile) {
+    fun setTorrentProfile(profile: TorrentProfile) {
         viewModelScope.launch { preferencesStore.setTorrentProfile(profile) }
     }
 
@@ -107,7 +125,7 @@ class SettingsViewModel @Inject constructor(
 
     fun saveTmdbKey() {
         credentials.tmdbApiKey = _uiState.value.tmdbKeyDraft
-        _uiState.value = _uiState.value.copy(statusMessage = "TMDB API key saved securely.")
+        _uiState.value = _uiState.value.copy(statusMessage = "TMDB API key saved securely.", isErrorStatus = false)
     }
 
     fun updateTraktDrafts(id: String, secret: String) {
@@ -118,6 +136,17 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(simklClientIdDraft = id)
     }
 
+    fun saveTraktCredentials() {
+        credentials.traktClientId = _uiState.value.traktClientIdDraft
+        credentials.traktClientSecret = _uiState.value.traktClientSecretDraft
+        _uiState.value = _uiState.value.copy(statusMessage = "Trakt credentials saved.", isErrorStatus = false)
+    }
+
+    fun saveSimklCredentials() {
+        credentials.simklClientId = _uiState.value.simklClientIdDraft
+        _uiState.value = _uiState.value.copy(statusMessage = "Simkl Client ID saved.", isErrorStatus = false)
+    }
+
     fun startLogin(provider: TrackingProvider) {
         if (provider == TrackingProvider.TRAKT) {
             credentials.traktClientId = _uiState.value.traktClientIdDraft
@@ -125,14 +154,28 @@ class SettingsViewModel @Inject constructor(
         } else {
             credentials.simklClientId = _uiState.value.simklClientIdDraft
         }
+        _uiState.value = _uiState.value.copy(
+            isStartingAuthFor = provider,
+            statusMessage = null,
+            isErrorStatus = false
+        )
         viewModelScope.launch {
             trackingRepository.startDeviceAuth(provider)
                 .onSuccess { session ->
-                    _uiState.value = _uiState.value.copy(activeAuthSession = session, statusMessage = null)
+                    _uiState.value = _uiState.value.copy(
+                        isStartingAuthFor = null,
+                        activeAuthSession = session,
+                        statusMessage = null,
+                        isErrorStatus = false
+                    )
                     startPolling(session)
                 }
                 .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(statusMessage = err.message ?: "Login start failed.")
+                    _uiState.value = _uiState.value.copy(
+                        isStartingAuthFor = null,
+                        statusMessage = err.message ?: "Could not start ${provider.displayName} login.",
+                        isErrorStatus = true
+                    )
                 }
         }
     }
@@ -147,49 +190,77 @@ class SettingsViewModel @Inject constructor(
                 if (result.getOrNull() == true) {
                     _uiState.value = _uiState.value.copy(
                         activeAuthSession = null,
-                        statusMessage = "${session.provider.displayName} connected!"
+                        statusMessage = "${session.provider.displayName} connected!",
+                        isErrorStatus = false
                     )
                     return@launch
                 } else if (result.isFailure) {
                     _uiState.value = _uiState.value.copy(
                         activeAuthSession = null,
-                        statusMessage = result.exceptionOrNull()?.message ?: "Auth failed."
+                        statusMessage = result.exceptionOrNull()?.message ?: "${session.provider.displayName} auth failed.",
+                        isErrorStatus = true
                     )
                     return@launch
                 }
             }
             _uiState.value = _uiState.value.copy(
                 activeAuthSession = null,
-                statusMessage = "${session.provider.displayName} login code expired."
+                statusMessage = "${session.provider.displayName} login code expired.",
+                isErrorStatus = true
             )
+        }
+    }
+
+    fun syncAccount(provider: TrackingProvider) {
+        _uiState.value = _uiState.value.copy(syncingProvider = provider, statusMessage = null, isErrorStatus = false)
+        viewModelScope.launch {
+            trackingRepository.syncAccount(provider)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(
+                        syncingProvider = null,
+                        statusMessage = "${provider.displayName} synced successfully.",
+                        isErrorStatus = false
+                    )
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        syncingProvider = null,
+                        statusMessage = err.message ?: "${provider.displayName} sync failed.",
+                        isErrorStatus = true
+                    )
+                }
         }
     }
 
     fun cancelLogin() {
         pollJob?.cancel()
-        _uiState.value = _uiState.value.copy(activeAuthSession = null)
+        _uiState.value = _uiState.value.copy(activeAuthSession = null, isStartingAuthFor = null)
     }
 
     fun disconnect(provider: TrackingProvider) {
         viewModelScope.launch {
             trackingRepository.disconnect(provider)
-            _uiState.value = _uiState.value.copy(statusMessage = "${provider.displayName} disconnected.")
+            _uiState.value = _uiState.value.copy(
+                statusMessage = "${provider.displayName} disconnected.",
+                isErrorStatus = false
+            )
         }
     }
 
     fun clearTorrentCache() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
             torrentEngine.clearCache()
             val remaining = torrentEngine.getCacheSizeBytes()
             _uiState.value = _uiState.value.copy(
                 cacheSizeBytes = remaining,
-                statusMessage = "Torrent cache cleared."
+                statusMessage = "Torrent cache cleared.",
+                isErrorStatus = false
             )
         }
     }
 
     fun refreshCacheSize() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
             _uiState.value = _uiState.value.copy(cacheSizeBytes = torrentEngine.getCacheSizeBytes())
         }
     }

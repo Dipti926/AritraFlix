@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.SubtitleTrack
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,9 @@ data class PlayerRuntimeState(
     val errorMessage: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
+    val audioDelayMs: Long = 0L,
+    val audioAmplificationDb: Int = 0,
+    val nightMode: NightMode = NightMode.OFF,
     val hasEnded: Boolean = false
 )
 
@@ -44,15 +49,19 @@ data class PlayerRuntimeState(
  *   the native LibVLC event callback thread; dispatches fallbacks & refreshes cleanly via [mainHandler].
  * - Clears event listeners before stopping/releasing to prevent late native callbacks.
  * - Uses `media.setHWDecoderEnabled(false, true)` to force software decoding on Auto HW -> SW fallback.
+ * - Applies native LibVLC Equalizer DSP for Night Mode dialogue lift & dB amplification across all codecs.
  */
 class VlcPlayerController(
     private val context: Context,
-    private var subtitleStyle: SubtitleStyle
+    private var subtitleStyle: SubtitleStyle,
+    initialNightMode: NightMode = NightMode.OFF,
+    initialAmplificationDb: Int = 0
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var libVlc: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private var attachedLayout: VLCVideoLayout? = null
+    private var isLoopbackInstance: Boolean = false
 
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -62,10 +71,19 @@ class VlcPlayerController(
     private var hasAttemptedAutoSwFallback: Boolean = false
     private var usingHardwareNow: Boolean = true
 
+    private var audioDelayMs: Long = 0L
+    private var audioAmplificationDb: Int = initialAmplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+    private var nightMode: NightMode = initialNightMode
+
     @Volatile
     private var isReleased: Boolean = false
 
-    private val _state = MutableStateFlow(PlayerRuntimeState())
+    private val _state = MutableStateFlow(
+        PlayerRuntimeState(
+            audioAmplificationDb = audioAmplificationDb,
+            nightMode = nightMode
+        )
+    )
     val state: StateFlow<PlayerRuntimeState> = _state.asStateFlow()
 
     fun attachAndPrepare(
@@ -94,8 +112,13 @@ class VlcPlayerController(
         hasAttemptedAutoSwFallback = false
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
 
+        val wantsLoopback = VlcOptionsBuilder.isLoopbackUrl(url)
         try {
-            initPlayerIfNeeded()
+            if (libVlc != null && isLoopbackInstance != wantsLoopback) {
+                releaseInternal(markReleased = false)
+                attachedLayout = layout
+            }
+            initPlayerIfNeeded(wantsLoopback)
             runCatching {
                 mediaPlayer?.attachViews(layout, null, true, false)
             }
@@ -138,7 +161,7 @@ class VlcPlayerController(
             releaseInternal(markReleased = false)
             attachedLayout = layout
             try {
-                initPlayerIfNeeded()
+                initPlayerIfNeeded(VlcOptionsBuilder.isLoopbackUrl(savedUrl))
                 layout?.let { runCatching { mediaPlayer?.attachViews(it, null, true, false) } }
                 loadMedia(savedUrl, savedHeaders, savedMode, savedHw, resumeAt, savedSubs)
             } catch (t: Throwable) {
@@ -162,9 +185,13 @@ class VlcPlayerController(
         loadMedia(url, currentHeaders, mode, usingHardwareNow, resumeAt, lastExternalSubtitles)
     }
 
-    private fun initPlayerIfNeeded() {
+    private fun initPlayerIfNeeded(loopback: Boolean) {
         if (mediaPlayer != null && libVlc != null) return
-        val options = VlcOptionsBuilder.buildLibVlcOptions(subtitleStyle)
+        isLoopbackInstance = loopback
+        val options = VlcOptionsBuilder.buildLibVlcOptions(
+            subtitleStyle = subtitleStyle,
+            isLoopbackStream = loopback
+        )
         val vlc = LibVLC(context.applicationContext, options)
         val mp = MediaPlayer(vlc)
         mp.setEventListener { event ->
@@ -190,7 +217,9 @@ class VlcPlayerController(
                                 pendingSeekMs = 0L
                             }
                             activeMp.setSpuDelay(subtitleStyle.delayMs * 1000L)
+                            activeMp.setAudioDelay(audioDelayMs * 1000L)
                         }
+                        applyAudioProcessingLocked(activeMp)
                         refreshTracks()
                         _state.value = _state.value.copy(
                             isPlaying = true,
@@ -276,6 +305,11 @@ class VlcPlayerController(
             media.setHWDecoderEnabled(hwEnabled, !hwEnabled)
             VlcOptionsBuilder.buildMediaDecoderOptions(decoderMode, useHw).forEach { media.addOption(it) }
 
+            if (VlcOptionsBuilder.isLoopbackUrl(url)) {
+                media.addOption(":network-caching=${Constants.LOOPBACK_NETWORK_CACHING_MS}")
+                media.addOption(":file-caching=${Constants.LOOPBACK_FILE_CACHING_MS}")
+            }
+
             headers.forEach { (k, v) ->
                 when {
                     k.equals("user-agent", true) -> media.addOption(":http-user-agent=$v")
@@ -285,6 +319,7 @@ class VlcPlayerController(
 
             mp.media = media
             media.release()
+            applyAudioProcessingLocked(mp)
             _state.value = _state.value.copy(
                 isBuffering = true,
                 activeDecoderIsHardware = useHw,
@@ -333,6 +368,49 @@ class VlcPlayerController(
         if (isReleased) return
         subtitleStyle = subtitleStyle.copy(delayMs = delayMs)
         runCatching { mediaPlayer?.setSpuDelay(delayMs * 1000L) }
+    }
+
+    fun setAudioDelayMs(delayMs: Long) {
+        if (isReleased) return
+        val clamped = delayMs.coerceIn(Constants.AUDIO_DELAY_MIN_MS, Constants.AUDIO_DELAY_MAX_MS)
+        audioDelayMs = clamped
+        runCatching { mediaPlayer?.setAudioDelay(clamped * 1000L) }
+        _state.value = _state.value.copy(audioDelayMs = clamped)
+    }
+
+    fun setAudioAmplificationDb(db: Int) {
+        if (isReleased) return
+        val clamped = db.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        audioAmplificationDb = clamped
+        mediaPlayer?.let { applyAudioProcessingLocked(it) }
+        _state.value = _state.value.copy(audioAmplificationDb = clamped)
+    }
+
+    fun setNightMode(mode: NightMode) {
+        if (isReleased) return
+        nightMode = mode
+        mediaPlayer?.let { applyAudioProcessingLocked(it) }
+        _state.value = _state.value.copy(nightMode = mode)
+    }
+
+    private fun applyAudioProcessingLocked(mp: MediaPlayer) {
+        runCatching {
+            val volPct = VlcOptionsBuilder.computeVolumePercentForDb(audioAmplificationDb)
+            mp.volume = volPct
+
+            if (nightMode == NightMode.OFF && audioAmplificationDb <= 0) {
+                mp.setEqualizer(null)
+            } else {
+                val eq = MediaPlayer.Equalizer.create()
+                val profile = VlcOptionsBuilder.nightModeProfile(nightMode)
+                eq.preAmp = VlcOptionsBuilder.computeCombinedPreAmpDb(nightMode, audioAmplificationDb)
+                val bandCount = MediaPlayer.Equalizer.getBandCount()
+                for (i in 0 until minOf(bandCount, profile.bandGainsDb.size)) {
+                    eq.setAmp(i, profile.bandGainsDb[i])
+                }
+                mp.setEqualizer(eq)
+            }
+        }
     }
 
     fun togglePlayPause() {

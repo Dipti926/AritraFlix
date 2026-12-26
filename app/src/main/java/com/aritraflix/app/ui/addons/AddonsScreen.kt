@@ -76,7 +76,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                     onValueChange = viewModel::onInputChanged,
                     placeholder = { Text("https://.../manifest.json") },
                     singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = NetflixSurface,
                         unfocusedContainerColor = NetflixSurface,
@@ -92,7 +92,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                     onClick = viewModel::addAddon,
                     enabled = !state.isInstalling && state.inputUrl.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = NetflixRed),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.height(54.dp)
                 ) {
                     if (state.isInstalling) {
@@ -107,7 +107,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                 Text(
                     text = msg,
                     fontSize = 12.sp,
-                    color = if (state.isError) Color(0xFFCF6679) else NetflixGreen
+                    color = if (state.isError) Color(0xFFFF6B7A) else NetflixGreen
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -120,18 +120,18 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
         Spacer(Modifier.height(12.dp))
 
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             itemsIndexed(addons, key = { _, a -> a.manifestUrl }) { idx, addon ->
                 Surface(
                     color = NetflixSurface,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(22.dp),
                     border = BorderStroke(1.dp, NetflixDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

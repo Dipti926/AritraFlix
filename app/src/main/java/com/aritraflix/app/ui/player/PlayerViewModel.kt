@@ -100,6 +100,25 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setSubtitleStyle(style) }
     }
 
+    fun onNightModeChanged(mode: com.aritraflix.app.domain.model.NightMode) {
+        viewModelScope.launch { preferencesStore.setNightMode(mode) }
+    }
+
+    fun onAudioAmplificationChanged(db: Int) {
+        viewModelScope.launch {
+            if (settings.value.keepAudioAmplification) {
+                preferencesStore.setAudioAmplificationDb(db)
+            }
+        }
+    }
+
+    fun onKeepAudioAmplificationChanged(keep: Boolean, currentDb: Int) {
+        viewModelScope.launch {
+            preferencesStore.setKeepAudioAmplification(keep)
+            preferencesStore.setAudioAmplificationDb(if (keep) currentDb else 0)
+        }
+    }
+
     fun onPlaybackProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         if (durationMs <= 0L) return
         if (isPlaying && !hasStartedScrobble) {
@@ -145,7 +164,8 @@ class PlayerViewModel @Inject constructor(
                 )
             )
             val pct = (positionMs.toDouble() / durationMs.toDouble()) * 100.0
-            if (pct >= 80.0) {
+            val threshold = settings.value.watchedThresholdPercent.toDouble()
+            if (pct >= threshold) {
                 watchHistoryRepository.setWatchedStatus(
                     WatchedStatus(
                         mediaId = request.mediaId,

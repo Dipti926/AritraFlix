@@ -75,16 +75,16 @@ fun HomeScreen(
             }
             else -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 100.dp),
+                    contentPadding = PaddingValues(bottom = 116.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Full-bleed Netflix-style Hero Billboard Banner
+                    // Full-bleed expressive Hero Billboard Banner
                     state.heroItem?.let { hero ->
                         item(key = "hero") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(470.dp)
+                                    .height(500.dp)
                             ) {
                                 AsyncImage(
                                     model = hero.backdropUrl ?: hero.posterUrl,
@@ -100,11 +100,17 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .statusBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .padding(horizontal = 18.dp, vertical = 12.dp)
                                 ) {
                                     BrandWordmark()
-                                    IconButton(onClick = viewModel::refresh) {
-                                        Icon(Icons.Rounded.Refresh, "Refresh", tint = Color.White)
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.42f),
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                                    ) {
+                                        IconButton(onClick = viewModel::refresh) {
+                                            Icon(Icons.Rounded.Refresh, "Refresh", tint = Color.White)
+                                        }
                                     }
                                 }
 
@@ -112,7 +118,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
                                         .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 18.dp)
+                                        .padding(horizontal = 18.dp, vertical = 20.dp)
                                 ) {
                                     if (!hero.logoUrl.isNullOrBlank()) {
                                         AsyncImage(
@@ -120,8 +126,8 @@ fun HomeScreen(
                                             contentDescription = hero.title,
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier
-                                                .fillMaxWidth(0.68f)
-                                                .height(64.dp)
+                                                .fillMaxWidth(0.72f)
+                                                .height(68.dp)
                                         )
                                     } else {
                                         Text(
@@ -131,7 +137,7 @@ fun HomeScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(10.dp))
 
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -146,7 +152,7 @@ fun HomeScreen(
                                     }
 
                                     if (hero.description.isNotBlank()) {
-                                        Spacer(Modifier.height(8.dp))
+                                        Spacer(Modifier.height(10.dp))
                                         Text(
                                             text = hero.description,
                                             style = MaterialTheme.typography.bodyMedium,
@@ -156,7 +162,7 @@ fun HomeScreen(
                                         )
                                     }
 
-                                    Spacer(Modifier.height(14.dp))
+                                    Spacer(Modifier.height(16.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Button(
                                             onClick = { onQuickPlay(hero.type, hero.id, hero.addonUrl) },
@@ -164,26 +170,28 @@ fun HomeScreen(
                                                 containerColor = Color.White,
                                                 contentColor = Color.Black
                                             ),
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = RoundedCornerShape(50),
+                                            contentPadding = PaddingValues(vertical = 13.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, null)
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Play", fontWeight = FontWeight.Bold)
+                                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
                                         OutlinedButton(
                                             onClick = { onOpenDetail(hero.type, hero.id, hero.addonUrl) },
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = Color.White.copy(alpha = 0.16f),
+                                                containerColor = Color.White.copy(alpha = 0.14f),
                                                 contentColor = Color.White
                                             ),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                                            shape = RoundedCornerShape(6.dp),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                                            shape = RoundedCornerShape(50),
+                                            contentPadding = PaddingValues(vertical = 13.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Rounded.Info, null)
                                             Spacer(Modifier.width(6.dp))
-                                            Text("More Info", fontWeight = FontWeight.SemiBold)
+                                            Text("More Info", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                         }
                                     }
                                 }
@@ -195,15 +203,15 @@ fun HomeScreen(
                     val resumable = progressList.filter { it.progressFraction in 0.02f..0.95f }
                     if (resumable.isNotEmpty()) {
                         item(key = "continue") {
-                            Column(modifier = Modifier.padding(top = 12.dp)) {
+                            Column(modifier = Modifier.padding(top = 18.dp)) {
                                 Text(
                                     text = "Continue Watching",
                                     style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                                 )
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    contentPadding = PaddingValues(horizontal = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     itemsIndexed(
                                         resumable,
@@ -230,27 +238,33 @@ fun HomeScreen(
                         state.rows,
                         key = { rIdx, row -> "${row.id}:$rIdx" }
                     ) { _, row ->
-                        Column(modifier = Modifier.padding(top = 18.dp)) {
+                        Column(modifier = Modifier.padding(top = 24.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
                             ) {
                                 Text(
                                     text = row.title,
                                     style = MaterialTheme.typography.titleLarge,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = row.addonName,
-                                    fontSize = 11.sp,
-                                    color = NetflixTextSecondary
-                                )
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.07f),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = row.addonName,
+                                        fontSize = 11.sp,
+                                        color = NetflixTextSecondary,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                contentPadding = PaddingValues(horizontal = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 itemsIndexed(
                                     row.items,
@@ -282,9 +296,10 @@ fun HomeScreen(
                                 Spacer(Modifier.height(16.dp))
                                 Button(
                                     onClick = viewModel::refresh,
-                                    colors = ButtonDefaults.buttonColors(containerColor = NetflixRed)
+                                    colors = ButtonDefaults.buttonColors(containerColor = NetflixRed),
+                                    shape = RoundedCornerShape(50)
                                 ) {
-                                    Text("Retry")
+                                    Text("Retry", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -299,14 +314,15 @@ fun HomeScreen(
 private fun MetadataTag(label: String) {
     Surface(
         color = Color.White.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(4.dp)
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f))
     ) {
         Text(
             text = label,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -323,79 +339,79 @@ private fun HomeSkeleton() {
         ),
         label = "skeletonAlpha"
     )
-    val shimmer = Color(0xFF242424).copy(alpha = alpha)
+    val shimmer = Color(0xFF1D1D24).copy(alpha = alpha)
 
     Column(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
         // Hero placeholder
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(440.dp)
+                .height(470.dp)
                 .background(shimmer)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
                 BrandWordmark()
             }
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(18.dp)
             ) {
                 Box(
                     Modifier
-                        .fillMaxWidth(0.58f)
-                        .height(28.dp)
-                        .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(6.dp))
+                        .fillMaxWidth(0.62f)
+                        .height(30.dp)
+                        .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(10.dp))
                 )
                 Box(
                     Modifier
-                        .fillMaxWidth(0.82f)
+                        .fillMaxWidth(0.84f)
                         .height(14.dp)
-                        .background(Color.White.copy(alpha = 0.06f * alpha), RoundedCornerShape(4.dp))
+                        .background(Color.White.copy(alpha = 0.06f * alpha), RoundedCornerShape(6.dp))
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .background(Color.White.copy(alpha = 0.12f * alpha), RoundedCornerShape(6.dp))
+                            .height(46.dp)
+                            .background(Color.White.copy(alpha = 0.12f * alpha), RoundedCornerShape(50))
                     )
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(40.dp)
-                            .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(6.dp))
+                            .height(46.dp)
+                            .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(50))
                     )
                 }
             }
         }
 
-        // Poster carousel placeholders
+        // Big poster carousel placeholders
         repeat(2) {
-            Column(modifier = Modifier.padding(top = 20.dp)) {
+            Column(modifier = Modifier.padding(top = 24.dp)) {
                 Box(
                     Modifier
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .width(160.dp)
-                        .height(18.dp)
-                        .background(shimmer, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .width(170.dp)
+                        .height(20.dp)
+                        .background(shimmer, RoundedCornerShape(8.dp))
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp)
                 ) {
-                    repeat(4) {
+                    repeat(3) {
                         Box(
                             Modifier
-                                .width(122.dp)
-                                .height(183.dp)
-                                .background(shimmer, RoundedCornerShape(8.dp))
+                                .width(152.dp)
+                                .height(228.dp)
+                                .background(shimmer, RoundedCornerShape(16.dp))
                         )
                     }
                 }

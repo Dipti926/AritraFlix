@@ -77,6 +77,14 @@ class SecureCredentialStore @Inject constructor(
             notifyChange()
         }
 
+    var traktLastSyncedAtMs: Long?
+        get() = prefs.getLong(KEY_TRAKT_LAST_SYNCED_MS, 0L).takeIf { it > 0L }
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_TRAKT_LAST_SYNCED_MS).apply()
+            else prefs.edit().putLong(KEY_TRAKT_LAST_SYNCED_MS, value).apply()
+            notifyChange()
+        }
+
     var simklClientId: String
         get() = prefs.getString(KEY_SIMKL_CLIENT_ID, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.SIMKL_CLIENT_ID
         set(value) {
@@ -98,11 +106,20 @@ class SecureCredentialStore @Inject constructor(
             notifyChange()
         }
 
+    var simklLastSyncedAtMs: Long?
+        get() = prefs.getLong(KEY_SIMKL_LAST_SYNCED_MS, 0L).takeIf { it > 0L }
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_SIMKL_LAST_SYNCED_MS).apply()
+            else prefs.edit().putLong(KEY_SIMKL_LAST_SYNCED_MS, value).apply()
+            notifyChange()
+        }
+
     fun clearTrakt() {
         prefs.edit()
             .remove(KEY_TRAKT_ACCESS_TOKEN)
             .remove(KEY_TRAKT_REFRESH_TOKEN)
             .remove(KEY_TRAKT_USERNAME)
+            .remove(KEY_TRAKT_LAST_SYNCED_MS)
             .apply()
         notifyChange()
     }
@@ -111,6 +128,7 @@ class SecureCredentialStore @Inject constructor(
         prefs.edit()
             .remove(KEY_SIMKL_ACCESS_TOKEN)
             .remove(KEY_SIMKL_USERNAME)
+            .remove(KEY_SIMKL_LAST_SYNCED_MS)
             .apply()
         notifyChange()
     }
@@ -126,8 +144,10 @@ class SecureCredentialStore @Inject constructor(
         private const val KEY_TRAKT_ACCESS_TOKEN = "trakt_access_token"
         private const val KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token"
         private const val KEY_TRAKT_USERNAME = "trakt_username"
+        private const val KEY_TRAKT_LAST_SYNCED_MS = "trakt_last_synced_ms"
         private const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
         private const val KEY_SIMKL_ACCESS_TOKEN = "simkl_access_token"
         private const val KEY_SIMKL_USERNAME = "simkl_username"
+        private const val KEY_SIMKL_LAST_SYNCED_MS = "simkl_last_synced_ms"
     }
 }

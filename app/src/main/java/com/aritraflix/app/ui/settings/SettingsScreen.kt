@@ -2,10 +2,12 @@ package com.aritraflix.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,13 +16,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,19 +50,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aritraflix.app.BuildConfig
+import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
 import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.DeviceAuthSession
+import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
+import com.aritraflix.app.domain.model.TorrentProfile
+import com.aritraflix.app.domain.model.TrackingAccountStatus
 import com.aritraflix.app.domain.model.TrackingProvider
+import com.aritraflix.app.engine.player.VlcOptionsBuilder
 import com.aritraflix.app.ui.components.SubtitleCustomizationDialog
 import com.aritraflix.app.ui.theme.NetflixBg
 import com.aritraflix.app.ui.theme.NetflixDivider
@@ -61,6 +79,11 @@ import com.aritraflix.app.ui.theme.NetflixGreen
 import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixSurface
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
+import com.aritraflix.app.ui.theme.TraktGradientEnd
+import com.aritraflix.app.ui.theme.TraktGradientStart
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
@@ -70,6 +93,12 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val context = LocalContext.current
 
     var showSubtitleDialog by remember { mutableStateOf(false) }
+
+    val openExternalUrl: (String) -> Unit = { url ->
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshCacheSize()
@@ -84,24 +113,180 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         Text(
             text = "Settings",
             style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
         )
 
         ui.statusMessage?.let { msg ->
-            Text(
-                text = msg,
-                fontSize = 12.sp,
-                color = NetflixGreen,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-            )
+            Surface(
+                color = if (ui.isErrorStatus) Color(0xFF3A1219) else Color(0xFF122B1B),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (ui.isErrorStatus) Color(0xFFFF6B7A).copy(alpha = 0.45f) else NetflixGreen.copy(alpha = 0.4f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = msg,
+                    fontSize = 13.sp,
+                    color = if (ui.isErrorStatus) Color(0xFFFF9AA6) else NetflixGreen,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // 1. LibVLC Decoder Mode
+            // 1. Tracking Accounts (Trakt & Simkl — matches reference screenshot)
+            item(key = "tracking_header") {
+                Text(
+                    text = "Accounts",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NetflixTextSecondary,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
+            }
+
+            item(key = "trakt_card") {
+                val traktStatus = accounts.firstOrNull { it.provider == TrackingProvider.TRAKT }
+                val activeTraktSession = ui.activeAuthSession?.takeIf { it.provider == TrackingProvider.TRAKT }
+                TraktAccountCard(
+                    status = traktStatus,
+                    activeSession = activeTraktSession,
+                    clientIdDraft = ui.traktClientIdDraft,
+                    clientSecretDraft = ui.traktClientSecretDraft,
+                    isStarting = ui.isStartingAuthFor == TrackingProvider.TRAKT,
+                    isSyncing = ui.syncingProvider == TrackingProvider.TRAKT,
+                    onDraftChange = viewModel::updateTraktDrafts,
+                    onSaveCredentials = viewModel::saveTraktCredentials,
+                    onConnect = { viewModel.startLogin(TrackingProvider.TRAKT) },
+                    onOpenBrowser = openExternalUrl,
+                    onCancelAuth = viewModel::cancelLogin,
+                    onSyncNow = { viewModel.syncAccount(TrackingProvider.TRAKT) },
+                    onDisconnect = { viewModel.disconnect(TrackingProvider.TRAKT) }
+                )
+            }
+
+            item(key = "simkl_card") {
+                val simklStatus = accounts.firstOrNull { it.provider == TrackingProvider.SIMKL }
+                val activeSimklSession = ui.activeAuthSession?.takeIf { it.provider == TrackingProvider.SIMKL }
+                SimklAccountCard(
+                    status = simklStatus,
+                    activeSession = activeSimklSession,
+                    clientIdDraft = ui.simklClientIdDraft,
+                    isStarting = ui.isStartingAuthFor == TrackingProvider.SIMKL,
+                    isSyncing = ui.syncingProvider == TrackingProvider.SIMKL,
+                    onDraftChange = viewModel::updateSimklDraft,
+                    onSaveCredentials = viewModel::saveSimklCredentials,
+                    onConnect = { viewModel.startLogin(TrackingProvider.SIMKL) },
+                    onOpenBrowser = openExternalUrl,
+                    onCancelAuth = viewModel::cancelLogin,
+                    onSyncNow = { viewModel.syncAccount(TrackingProvider.SIMKL) },
+                    onDisconnect = { viewModel.disconnect(TrackingProvider.SIMKL) }
+                )
+            }
+
+            // Watched Threshold Slider (Scrobble & Local History)
+            item(key = "watched_threshold") {
+                SettingsCard(title = "Watched threshold") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Playback percentage required to mark a title as watched.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "${settings.watchedThresholdPercent}%",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Slider(
+                        value = settings.watchedThresholdPercent.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = (kotlin.math.round(raw / 5f) * 5).toInt()
+                                .coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX)
+                            viewModel.setWatchedThresholdPercent(snapped)
+                        },
+                        valueRange = Constants.WATCHED_THRESHOLD_MIN.toFloat()..Constants.WATCHED_THRESHOLD_MAX.toFloat(),
+                        steps = 8,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = NetflixRed,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                        )
+                    )
+                }
+            }
+
+            // 2. LibVLC Audio & Night Mode Defaults
+            item(key = "audio_night_mode") {
+                SettingsCard(title = "Audio & Night Mode") {
+                    Text("Night Mode preset", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        NightMode.entries.forEach { mode ->
+                            val selected = settings.nightMode == mode
+                            Surface(
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { viewModel.setNightMode(mode) }
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Default amplification", color = Color.White, fontSize = 14.sp)
+                        Text(
+                            VlcOptionsBuilder.formatAmplificationDb(settings.audioAmplificationDb),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Slider(
+                        value = settings.audioAmplificationDb.toFloat(),
+                        onValueChange = { viewModel.setAudioAmplificationDb(it.toInt()) },
+                        valueRange = Constants.AUDIO_AMP_MIN_DB.toFloat()..Constants.AUDIO_AMP_MAX_DB.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = NetflixRed,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                        )
+                    )
+                }
+            }
+
+            // 3. LibVLC Decoder Mode
             item(key = "decoder") {
                 SettingsCard(title = "LibVLC Decoding") {
                     DecoderMode.entries.forEach { mode ->
@@ -109,8 +294,9 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { viewModel.setDecoderMode(mode) }
-                                .padding(vertical = 4.dp)
+                                .padding(vertical = 5.dp)
                         ) {
                             RadioButton(
                                 selected = settings.decoderMode == mode,
@@ -126,7 +312,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 }
             }
 
-            // 2. Stream Selection Mode
+            // 4. Stream Selection Mode
             item(key = "stream_mode") {
                 SettingsCard(title = "Stream Selection") {
                     StreamSelectionMode.entries.forEach { mode ->
@@ -134,8 +320,9 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { viewModel.setStreamSelectionMode(mode) }
-                                .padding(vertical = 4.dp)
+                                .padding(vertical = 5.dp)
                         ) {
                             RadioButton(
                                 selected = settings.streamSelectionMode == mode,
@@ -151,24 +338,25 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 }
             }
 
-            // 3. Subtitles
+            // 5. Subtitles
             item(key = "subtitles") {
                 SettingsCard(title = "Subtitles") {
                     Text(
                         "Font ${settings.subtitleStyle.fontSizeSp}sp · Color ${settings.subtitleStyle.fontColorHex} · Delay ${settings.subtitleStyle.delayMs}ms",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { showSubtitleDialog = true },
+                        shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = NetflixRed)
                     ) {
-                        Text("Customize Subtitles")
+                        Text("Customize Subtitles", fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            // 4. P2P Streaming (powered by Nuvio Engine v0.1.9)
+            // 6. P2P Streaming (powered by Nuvio Engine v0.1.9)
             item(key = "p2p") {
                 SettingsCard(title = "P2P Streaming") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -179,7 +367,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         Switch(checked = settings.p2pEnabled, onCheckedChange = viewModel::setP2pEnabled)
                     }
 
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Hide torrent stats", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -188,62 +376,66 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         Switch(checked = settings.hideTorrentStats, onCheckedChange = viewModel::setHideTorrentStats)
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text("Torrent profile", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        com.aritraflix.app.domain.model.TorrentProfile.entries.forEach { profile ->
+                        TorrentProfile.entries.forEach { profile ->
                             val selected = settings.torrentProfile == profile
                             Surface(
-                                color = if (selected) NetflixRed else Color.White.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(6.dp),
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
                                     .clickable { viewModel.setTorrentProfile(profile) }
                             ) {
                                 Text(
                                     text = profile.label,
-                                    color = Color.White,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 13.sp,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text("Torrent cache size", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     val cachePresets = listOf(0 to "Memory", 2048 to "2 GB", 5120 to "5 GB", 10240 to "10 GB")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         cachePresets.forEach { (mb, label) ->
                             val selected = settings.cacheLimitMb == mb
                             Surface(
-                                color = if (selected) NetflixRed else Color.White.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(6.dp),
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
                                     .clickable { viewModel.setCacheLimitMb(mb) }
                             ) {
                                 Text(
                                     text = label,
-                                    color = Color.White,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     fontSize = 12.sp,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Clear cache when closing player", color = Color.White, modifier = Modifier.weight(1f), fontSize = 14.sp)
                         Switch(checked = settings.clearCacheOnClose, onCheckedChange = viewModel::setClearCacheOnClose)
                     }
 
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Clear torrent cache", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -254,6 +446,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         }
                         OutlinedButton(
                             onClick = viewModel::clearTorrentCache,
+                            shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, NetflixDivider)
                         ) {
                             Text("Clear Cache", color = Color.White)
@@ -262,79 +455,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 }
             }
 
-            // 5. Tracking (Trakt & Simkl)
-            item(key = "tracking") {
-                val traktStatus = accounts.firstOrNull { it.provider == TrackingProvider.TRAKT }
-                val simklStatus = accounts.firstOrNull { it.provider == TrackingProvider.SIMKL }
-                SettingsCard(title = "Trakt & Simkl Tracking") {
-                    Text(
-                        "Trakt: ${if (traktStatus?.isConnected == true) "Connected (${traktStatus.username})" else "Not connected"}",
-                        color = if (traktStatus?.isConnected == true) NetflixGreen else Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = ui.traktClientIdDraft,
-                        onValueChange = { viewModel.updateTraktDrafts(it, ui.traktClientSecretDraft) },
-                        label = { Text("Trakt Client ID") },
-                        singleLine = true,
-                        colors = darkFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = ui.traktClientSecretDraft,
-                        onValueChange = { viewModel.updateTraktDrafts(ui.traktClientIdDraft, it) },
-                        label = { Text("Trakt Client Secret") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        colors = darkFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { viewModel.startLogin(TrackingProvider.TRAKT) },
-                            colors = ButtonDefaults.buttonColors(containerColor = NetflixRed)
-                        ) { Text("Connect Trakt") }
-                        if (traktStatus?.isConnected == true) {
-                            OutlinedButton(onClick = { viewModel.disconnect(TrackingProvider.TRAKT) }) {
-                                Text("Disconnect", color = Color.White)
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        "Simkl: ${if (simklStatus?.isConnected == true) "Connected (${simklStatus.username})" else "Not connected"}",
-                        color = if (simklStatus?.isConnected == true) NetflixGreen else Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = ui.simklClientIdDraft,
-                        onValueChange = viewModel::updateSimklDraft,
-                        label = { Text("Simkl Client ID") },
-                        singleLine = true,
-                        colors = darkFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { viewModel.startLogin(TrackingProvider.SIMKL) },
-                            colors = ButtonDefaults.buttonColors(containerColor = NetflixRed)
-                        ) { Text("Connect Simkl") }
-                        if (simklStatus?.isConnected == true) {
-                            OutlinedButton(onClick = { viewModel.disconnect(TrackingProvider.SIMKL) }) {
-                                Text("Disconnect", color = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. Optional TMDB Enrichment
+            // 7. Optional TMDB Enrichment
             item(key = "tmdb") {
                 SettingsCard(title = "TMDB Metadata Enrichment (Optional)") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -345,22 +466,24 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         Switch(checked = settings.tmdbEnrichmentEnabled, onCheckedChange = viewModel::setTmdbEnabled)
                     }
                     if (settings.tmdbEnrichmentEnabled) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = ui.tmdbKeyDraft,
                             onValueChange = viewModel::updateTmdbKey,
                             label = { Text("TMDB API Key (v3)") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             colors = darkFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = viewModel::saveTmdbKey,
+                            shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(containerColor = NetflixRed)
                         ) {
-                            Text("Save TMDB Key")
+                            Text("Save TMDB Key", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -368,7 +491,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
             item(key = "about") {
                 Text(
-                    text = "AritraFlix v${BuildConfig.VERSION_NAME} (LibVLC 3.7.8 · Nuvio Engine v0.1.9)",
+                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · LibVLC 3.7.8 · Nuvio Engine v0.1.9",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NetflixTextSecondary,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp)
@@ -384,54 +507,398 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             onDismiss = { showSubtitleDialog = false }
         )
     }
+}
 
-    ui.activeAuthSession?.let { session ->
-        AlertDialog(
-            onDismissRequest = viewModel::cancelLogin,
-            containerColor = NetflixSurface,
-            title = { Text("Connect ${session.provider.displayName}", color = Color.White, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Visit:", style = MaterialTheme.typography.bodyMedium)
-                    Text(session.verificationUrl, color = NetflixRed, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Enter this code:", style = MaterialTheme.typography.bodyMedium)
-                    Text(session.userCode, fontSize = 26.sp, fontWeight = FontWeight.Black, color = Color.White, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Waiting for approval…", style = MaterialTheme.typography.bodyMedium)
+@Composable
+private fun TraktAccountCard(
+    status: TrackingAccountStatus?,
+    activeSession: DeviceAuthSession?,
+    clientIdDraft: String,
+    clientSecretDraft: String,
+    isStarting: Boolean,
+    isSyncing: Boolean,
+    onDraftChange: (String, String) -> Unit,
+    onSaveCredentials: () -> Unit,
+    onConnect: () -> Unit,
+    onOpenBrowser: (String) -> Unit,
+    onCancelAuth: () -> Unit,
+    onSyncNow: () -> Unit,
+    onDisconnect: () -> Unit
+) {
+    val isConnected = status?.isConnected == true
+    var expanded by remember(isConnected, activeSession != null) {
+        mutableStateOf(activeSession != null || (!isConnected && clientIdDraft.isBlank()))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(TraktGradientStart, TraktGradientEnd)
+                )
+            )
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "trakt",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-1).sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = when {
+                            activeSession != null -> "Finish connection approval"
+                            isConnected -> "Connected as ${status?.username ?: "Trakt user"}"
+                            else -> "Sync watched history & scrobble progress"
+                        },
+                        fontSize = 13.sp,
+                        color = Color.White.copy(alpha = 0.88f)
+                    )
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.verificationUrl)))
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Toggle details",
+                    tint = Color.White.copy(alpha = 0.9f)
+                )
+            }
+
+            if (activeSession != null) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(14.dp)
+                    ) {
+                        Text(
+                            text = "Enter this code on Trakt:",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = activeSession.userCode,
+                            color = Color.White,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 3.sp
+                        )
+                    }
+                }
+                Button(
+                    onClick = { onOpenBrowser(activeSession.verificationUrl) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Open Trakt Login", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                OutlinedButton(
+                    onClick = onCancelAuth,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text("Cancel", fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Button(
+                    onClick = if (isConnected) onSyncNow else onConnect,
+                    enabled = !isStarting && !isSyncing,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    when {
+                        isStarting || isSyncing -> {
+                            CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isSyncing) "Syncing…" else "Connecting…", fontWeight = FontWeight.Bold)
+                        }
+                        isConnected -> {
+                            Icon(Icons.Rounded.Sync, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sync now", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        else -> Text("Connect Trakt", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                }
+
+                status?.lastSyncedAtMs?.takeIf { isConnected }?.let { ts ->
+                    Surface(
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Last synced ${formatSyncTime(ts)}",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Visit Trakt",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { onOpenBrowser("https://trakt.tv/oauth/applications") }
+                    )
+                    if (isConnected) {
+                        Text(
+                            text = "Disconnect",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(onClick = onDisconnect)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = expanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        OutlinedTextField(
+                            value = clientIdDraft,
+                            onValueChange = { onDraftChange(it, clientSecretDraft) },
+                            label = { Text("Trakt Client ID") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = translucentFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = clientSecretDraft,
+                            onValueChange = { onDraftChange(clientIdDraft, it) },
+                            label = { Text("Trakt Client Secret") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = translucentFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(onClick = onSaveCredentials, modifier = Modifier.align(Alignment.End)) {
+                            Text("Save keys", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
-                ) {
-                    Text("Open Browser", color = NetflixRed, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::cancelLogin) {
-                    Text("Cancel", color = Color.White)
                 }
             }
-        )
+        }
     }
 }
+
+@Composable
+private fun SimklAccountCard(
+    status: TrackingAccountStatus?,
+    activeSession: DeviceAuthSession?,
+    clientIdDraft: String,
+    isStarting: Boolean,
+    isSyncing: Boolean,
+    onDraftChange: (String) -> Unit,
+    onSaveCredentials: () -> Unit,
+    onConnect: () -> Unit,
+    onOpenBrowser: (String) -> Unit,
+    onCancelAuth: () -> Unit,
+    onSyncNow: () -> Unit,
+    onDisconnect: () -> Unit
+) {
+    val isConnected = status?.isConnected == true
+    var expanded by remember(isConnected, activeSession != null) {
+        mutableStateOf(activeSession != null || (!isConnected && clientIdDraft.isBlank()))
+    }
+
+    Surface(
+        color = NetflixSurface,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, NetflixDivider),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(20.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "SIMKL",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp,
+                        color = Color.White
+                    )
+                    Text(
+                        text = when {
+                            activeSession != null -> "Finish connection approval"
+                            isConnected -> "Connected as ${status?.username ?: "Simkl user"}"
+                            else -> "Connect Simkl to sync watched history & scrobbles"
+                        },
+                        fontSize = 13.sp,
+                        color = NetflixTextSecondary
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Toggle details",
+                    tint = Color.White.copy(alpha = 0.8f)
+                )
+            }
+
+            if (activeSession != null) {
+                Surface(
+                    color = Color.White.copy(alpha = 0.06f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(14.dp)
+                    ) {
+                        Text(
+                            text = "Enter this PIN on Simkl:",
+                            color = NetflixTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = activeSession.userCode,
+                            color = Color.White,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 3.sp
+                        )
+                    }
+                }
+                Button(
+                    onClick = { onOpenBrowser(activeSession.verificationUrl) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Open Simkl Login", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                OutlinedButton(
+                    onClick = onCancelAuth,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = BorderStroke(1.dp, NetflixDivider),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text("Cancel", fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Button(
+                    onClick = if (isConnected) onSyncNow else onConnect,
+                    enabled = !isStarting && !isSyncing,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    when {
+                        isStarting || isSyncing -> {
+                            CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isSyncing) "Syncing…" else "Connecting…", fontWeight = FontWeight.Bold)
+                        }
+                        isConnected -> {
+                            Icon(Icons.Rounded.Sync, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sync now", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        else -> Text("Connect Simkl", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                }
+
+                status?.lastSyncedAtMs?.takeIf { isConnected }?.let { ts ->
+                    Surface(
+                        color = Color.White.copy(alpha = 0.06f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Last synced ${formatSyncTime(ts)}",
+                            color = NetflixTextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Visit Simkl",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { onOpenBrowser("https://simkl.com/settings/developer") }
+                    )
+                    if (isConnected) {
+                        Text(
+                            text = "Disconnect",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(onClick = onDisconnect)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = expanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        OutlinedTextField(
+                            value = clientIdDraft,
+                            onValueChange = onDraftChange,
+                            label = { Text("Simkl Client ID") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = darkFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextButton(onClick = onSaveCredentials, modifier = Modifier.align(Alignment.End)) {
+                            Text("Save Client ID", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatSyncTime(epochMs: Long): String = runCatching {
+    SimpleDateFormat("MM/dd/yy h:mm a", Locale.getDefault()).format(Date(epochMs))
+}.getOrDefault("just now")
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
     Surface(
         color = NetflixSurface,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, NetflixDivider),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             content()
         }
     }
@@ -447,4 +914,17 @@ private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedTextColor = Color.White,
     focusedLabelColor = NetflixRed,
     unfocusedLabelColor = NetflixTextSecondary
+)
+
+@Composable
+private fun translucentFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Color.Black.copy(alpha = 0.22f),
+    unfocusedContainerColor = Color.Black.copy(alpha = 0.16f),
+    focusedBorderColor = Color.White,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.35f),
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedLabelColor = Color.White,
+    unfocusedLabelColor = Color.White.copy(alpha = 0.8f),
+    cursorColor = Color.White
 )

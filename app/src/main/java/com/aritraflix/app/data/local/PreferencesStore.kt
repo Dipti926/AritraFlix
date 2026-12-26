@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.TorrentProfile
@@ -40,6 +41,10 @@ class PreferencesStore @Inject constructor(
     private val cacheLimitMbKey = intPreferencesKey("cache_limit_mb")
     private val clearCacheOnCloseKey = booleanPreferencesKey("clear_cache_on_close")
     private val tmdbEnabledKey = booleanPreferencesKey("tmdb_enrichment_enabled")
+    private val nightModeKey = stringPreferencesKey("night_mode")
+    private val audioAmpDbKey = intPreferencesKey("audio_amplification_db")
+    private val keepAudioAmpKey = booleanPreferencesKey("keep_audio_amplification")
+    private val watchedThresholdKey = intPreferencesKey("watched_threshold_percent")
 
     val settingsFlow: Flow<AppSettings> = context.aritraSettingsStore.data.map { prefs ->
         val decoder = runCatching {
@@ -53,6 +58,10 @@ class PreferencesStore @Inject constructor(
         val profile = runCatching {
             TorrentProfile.valueOf(prefs[torrentProfileKey] ?: TorrentProfile.FAST.name)
         }.getOrDefault(TorrentProfile.FAST)
+
+        val nightMode = runCatching {
+            NightMode.valueOf(prefs[nightModeKey] ?: NightMode.OFF.name)
+        }.getOrDefault(NightMode.OFF)
 
         val subStyle = prefs[subtitleStyleKey]?.let { raw ->
             runCatching { json.decodeFromString<SubtitleStyle>(raw) }.getOrNull()
@@ -68,7 +77,12 @@ class PreferencesStore @Inject constructor(
             prebufferPercent = (prefs[prebufferPercentKey] ?: Constants.DEFAULT_PREBUFFER_PERCENT).coerceIn(0.5f, 15f),
             cacheLimitMb = (prefs[cacheLimitMbKey] ?: Constants.DEFAULT_CACHE_LIMIT_MB).coerceIn(0, 16384),
             clearCacheOnClose = prefs[clearCacheOnCloseKey] ?: false,
-            tmdbEnrichmentEnabled = prefs[tmdbEnabledKey] ?: false
+            tmdbEnrichmentEnabled = prefs[tmdbEnabledKey] ?: false,
+            nightMode = nightMode,
+            audioAmplificationDb = (prefs[audioAmpDbKey] ?: 0).coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB),
+            keepAudioAmplification = prefs[keepAudioAmpKey] ?: true,
+            watchedThresholdPercent = (prefs[watchedThresholdKey] ?: Constants.WATCHED_THRESHOLD_PERCENT.toInt())
+                .coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX)
         )
     }
 
@@ -110,5 +124,25 @@ class PreferencesStore @Inject constructor(
 
     suspend fun setTmdbEnrichmentEnabled(enabled: Boolean) {
         context.aritraSettingsStore.edit { it[tmdbEnabledKey] = enabled }
+    }
+
+    suspend fun setNightMode(mode: NightMode) {
+        context.aritraSettingsStore.edit { it[nightModeKey] = mode.name }
+    }
+
+    suspend fun setAudioAmplificationDb(db: Int) {
+        context.aritraSettingsStore.edit {
+            it[audioAmpDbKey] = db.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        }
+    }
+
+    suspend fun setKeepAudioAmplification(keep: Boolean) {
+        context.aritraSettingsStore.edit { it[keepAudioAmpKey] = keep }
+    }
+
+    suspend fun setWatchedThresholdPercent(percent: Int) {
+        context.aritraSettingsStore.edit {
+            it[watchedThresholdKey] = percent.coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX)
+        }
     }
 }

@@ -8,9 +8,9 @@ A minimal, native Android movie and TV streaming client built from the ground up
 
 ## Key Features
 
-- **Netflix-Style Dark UI (`Material 3`)**
-  - Full-bleed hero billboard banner with metadata tags, synopsis, **Play**, and **More Info** actions
-  - Horizontally scrolling poster carousels with smooth focus/scale transitions
+- **Material 3 Expressive Dark UI**
+  - Deep obsidian `#09090B` theme, bold typography, rounded cards/sheets, pill buttons, and a floating translucent pill bottom nav bar
+  - Full-bleed hero billboard banner (`Play`, `More Info`) and horizontally scrolling big rounded poster carousels (`152.dp`, title + year)
   - Detail screen with backdrop header, synopsis, cast/crew, year/runtime/rating, Trakt/Simkl watched toggle, episode picker, and stream selection modal
   - Minimal navigation: **Home**, **Search**, **Add-ons**, and **Settings**
 - **Stremio & Nuvio Add-on Protocol**
@@ -21,10 +21,11 @@ A minimal, native Android movie and TV streaming client built from the ground up
 - **Exclusive LibVLC 3.7.8 Media Engine** *(Zero ExoPlayer / Media3)*
   - Lifecycle-safe Compose `AndroidView` wrapping `LibVLC`, `MediaPlayer`, and `VLCVideoLayout`
   - Immersive fullscreen landscape player with brightness/volume vertical gestures and double-tap ±10s seek
+  - **Audio Boost & Night Mode Overlay:** Audio Delay (`±0.100s` + Reset), Amplification (`-6..+12 dB` + `Keep for next videos`), and Night Mode (`Off / Light / Medium / Strong`) using LibVLC's native 10-band Equalizer
   - **Decoding Toggle:** `Auto` (Hardware → Software fallback), `Hardware` (`MediaCodec`), and `Software` (`:codec=all` / `:no-hw-dec`)
   - **Subtitles:** Embedded tracks (`SRT`, `ASS/SSA`, `PGS`, `VobSub`), external add-on subtitles, and local `.srt`/`.vtt` files
   - Persistent subtitle customization: font size, color, background box/opacity, vertical offset, outline thickness, drop shadow, and delay (`+/- ms`)
-  - Tuned caching (`--network-caching`, `--file-caching`, `--clock-jitter=0`) for smooth loopback P2P playback
+  - Low-latency loopback P2P caching (`650ms` network / `350ms` file) for instant start-to-play and smooth buffering
 - **Stutter-Free P2P Streaming (`Nuvio Engine v0.1.9`)**
   - Dedicated `TorrentEngineService` foreground service for reliable Android 14/15 streaming
   - Powered by **`NuvioMedia/nuvio-engine` `v0.1.9`** (`libnuvio_engine.so`) — C++20 libtorrent core with POSIX disk I/O (no Android 15 `mmap` abort), zero `libdatachannel`/`RTC worker` Scudo crashes, zero `libc++_shared.so` conflict, and 16KB (`0x4000`) `arm64-v8a` alignment
@@ -32,8 +33,7 @@ A minimal, native Android movie and TV streaming client built from the ground up
   - **P2P Streaming Settings:** toggle on/off, hide stats, `Soft`/`Balanced`/`Fast` profile, `Memory`/`2 GB`/`5 GB`/`10 GB` cache size, and cache clearing
   - **Auto (Best Seed)** vs **Manual** stream selection toggle in both Settings and Detail screens
 - **Tracking & Optional TMDB Enrichment**
-  - **Trakt** OAuth2 device-code login, automatic scrobbling (start/pause/stop + watched at 80%), and watched status sync
-  - **Simkl** OAuth2 device PIN login, automatic scrobbling, and watched status sync
+  - **Trakt** & **Simkl** styled cards with OAuth2 device-code/PIN login, `Sync now` refresh, clear HTTP error diagnostics, automatic scrobbling, and configurable watched threshold (`50%–95%`, default `80%`)
   - Optional **TMDB** enrichment toggle (API key stored securely in `EncryptedSharedPreferences`) for HD backdrops, logos, cast portraits, ratings, and episode stills
 
 ---
@@ -97,8 +97,8 @@ Every push of a version tag (`v*`, e.g., `v1.0.1`, `v1.1.0`) triggers [`.github/
 ## Installation
 
 Download the latest signed APK for your device architecture from the [Releases](https://github.com/Dipti926/AritraFlix/releases) page:
-- Most modern Android 14/15 devices: `AritraFlix-v1.0.3-arm64-v8a.apk`
-- Older 32-bit ARM devices: `AritraFlix-v1.0.3-armeabi-v7a.apk`
+- Most modern Android 14/15 devices: `AritraFlix-v1.0.4-arm64-v8a.apk`
+- Older 32-bit ARM devices: `AritraFlix-v1.0.4-armeabi-v7a.apk`
 
 All official releases are signed with the same persistent release certificate so future versions install cleanly as in-place upgrades.
 

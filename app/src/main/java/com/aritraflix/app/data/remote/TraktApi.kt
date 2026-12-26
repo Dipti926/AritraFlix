@@ -52,7 +52,7 @@ interface TraktApi {
         @Header("trakt-api-version") version: String = "2",
         @Header("trakt-api-key") clientId: String,
         @Body body: TraktDeviceCodeRequest
-    ): TraktDeviceCodeResponse
+    ): Response<TraktDeviceCodeResponse>
 
     @POST("oauth/device/token")
     suspend fun pollToken(

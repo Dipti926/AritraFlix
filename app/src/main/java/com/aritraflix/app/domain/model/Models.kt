@@ -41,6 +41,13 @@ enum class TorrentProfile(val label: String, val description: String) {
     FAST("Fast", "Aggressive peer discovery and faster startup.")
 }
 
+enum class NightMode(val label: String) {
+    OFF("Off"),
+    LIGHT("Light"),
+    MEDIUM("Medium"),
+    STRONG("Strong")
+}
+
 data class AppSettings(
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val streamSelectionMode: StreamSelectionMode = StreamSelectionMode.MANUAL,
@@ -51,7 +58,11 @@ data class AppSettings(
     val prebufferPercent: Float = 1.5f,
     val cacheLimitMb: Int = 2048,
     val clearCacheOnClose: Boolean = false,
-    val tmdbEnrichmentEnabled: Boolean = false
+    val tmdbEnrichmentEnabled: Boolean = false,
+    val nightMode: NightMode = NightMode.OFF,
+    val audioAmplificationDb: Int = 0,
+    val keepAudioAmplification: Boolean = true,
+    val watchedThresholdPercent: Int = 80
 )
 
 @Serializable
@@ -235,7 +246,8 @@ enum class TrackingProvider(val displayName: String) {
 data class TrackingAccountStatus(
     val provider: TrackingProvider,
     val isConnected: Boolean,
-    val username: String? = null
+    val username: String? = null,
+    val lastSyncedAtMs: Long? = null
 )
 
 data class TorrentStats(

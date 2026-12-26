@@ -46,6 +46,7 @@ interface TrackingRepository {
     fun observeAccountStatuses(): Flow<List<TrackingAccountStatus>>
     suspend fun startDeviceAuth(provider: TrackingProvider): Result<DeviceAuthSession>
     suspend fun pollDeviceToken(session: DeviceAuthSession): Result<Boolean>
+    suspend fun syncAccount(provider: TrackingProvider): Result<Unit>
     suspend fun disconnect(provider: TrackingProvider)
     suspend fun scrobble(
         action: String,

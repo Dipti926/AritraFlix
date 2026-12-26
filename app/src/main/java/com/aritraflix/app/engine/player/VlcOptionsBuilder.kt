@@ -2,18 +2,35 @@ package com.aritraflix.app.engine.player
 
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.SubtitleStyle
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
+data class NightModeEqProfile(
+    val preAmpBoostDb: Float,
+    /** Gains in dB for LibVLC's 10 standard ISO bands: 60, 170, 310, 600, 1k, 3k, 6k, 12k, 14k, 16k Hz. */
+    val bandGainsDb: List<Float>
+)
+
 /**
- * Builds tuned LibVLC CLI options for HW/SW decoding, caching stability on loopback P2P streams,
- * and persistent subtitle styling.
+ * Builds tuned LibVLC CLI options for HW/SW decoding, low-latency startup on loopback P2P streams,
+ * persistent subtitle styling, and native Night Mode / audio amplification DSP profiles.
  */
 object VlcOptionsBuilder {
+
+    fun isLoopbackUrl(url: String?): Boolean {
+        val raw = url?.trim()?.lowercase() ?: return false
+        return raw.startsWith("http://127.0.0.1") ||
+            raw.startsWith("http://localhost") ||
+            raw.startsWith("http://[::1]")
+    }
+
     fun buildLibVlcOptions(
         subtitleStyle: SubtitleStyle,
-        networkCachingMs: Int = Constants.DEFAULT_NETWORK_CACHING_MS,
-        fileCachingMs: Int = Constants.DEFAULT_FILE_CACHING_MS
+        isLoopbackStream: Boolean = false,
+        networkCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else Constants.DEFAULT_NETWORK_CACHING_MS,
+        fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS
     ): ArrayList<String> {
         val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
         val bgOpacity = if (subtitleStyle.showBackgroundBox) {
@@ -30,7 +47,7 @@ object VlcOptionsBuilder {
         }
         val shadowOpacity = if (subtitleStyle.shadowEnabled) 180 else 0
 
-        return arrayListOf(
+        val options = arrayListOf(
             "--clock-jitter=0",
             "--avcodec-fast",
             "--network-caching=$networkCachingMs",
@@ -45,6 +62,7 @@ object VlcOptionsBuilder {
             "--freetype-shadow-opacity=$shadowOpacity",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
+        return options
     }
 
     /**
@@ -60,6 +78,55 @@ object VlcOptionsBuilder {
             listOf(":codec=avcodec,all", ":no-mediacodec-dr")
         }
     }
+
+    /**
+     * Computes a 10-band LibVLC Equalizer profile for late-night viewing:
+     * boosts dialogue frequencies (600 Hz – 3 kHz) while taming sub-bass rumble and harsh highs.
+     */
+    fun nightModeProfile(mode: NightMode): NightModeEqProfile = when (mode) {
+        NightMode.OFF -> NightModeEqProfile(
+            preAmpBoostDb = 0f,
+            bandGainsDb = List(10) { 0f }
+        )
+        NightMode.LIGHT -> NightModeEqProfile(
+            preAmpBoostDb = 2f,
+            bandGainsDb = listOf(-2f, -1f, 0f, 1.5f, 3f, 3f, 1f, -1f, -2f, -2.5f)
+        )
+        NightMode.MEDIUM -> NightModeEqProfile(
+            preAmpBoostDb = 3.5f,
+            bandGainsDb = listOf(-4.5f, -2.5f, 0f, 2.5f, 5f, 5f, 2f, -2f, -3.5f, -4.5f)
+        )
+        NightMode.STRONG -> NightModeEqProfile(
+            preAmpBoostDb = 5f,
+            bandGainsDb = listOf(-7f, -4.5f, -1f, 3.5f, 7f, 7f, 3f, -3.5f, -5.5f, -7f)
+        )
+    }
+
+    /**
+     * Combined LibVLC equalizer preamp (in dB, clamped to -20..+20 dB) for Night Mode + Amplification.
+     */
+    fun computeCombinedPreAmpDb(nightMode: NightMode, amplificationDb: Int): Float {
+        val clampedAmp = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        val base = nightModeProfile(nightMode).preAmpBoostDb
+        return (base + clampedAmp.toFloat()).coerceIn(-20f, 20f)
+    }
+
+    /**
+     * Maps dB amplification into a safe LibVLC `MediaPlayer.setVolume` percentage when attenuation is requested,
+     * keeping positive gain inside the Equalizer preamp for cleaner headroom across surround tracks.
+     */
+    fun computeVolumePercentForDb(amplificationDb: Int): Int {
+        val clamped = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        if (clamped >= 0) return 100
+        return (100.0 * 10.0.pow(clamped / 20.0)).roundToInt().coerceIn(40, 100)
+    }
+
+    fun formatAudioDelaySeconds(delayMs: Long): String {
+        val sec = delayMs / 1000.0
+        return if (delayMs > 0L) String.format("+%.3fs", sec) else String.format("%.3fs", sec)
+    }
+
+    fun formatAmplificationDb(db: Int): String = if (db > 0) "+$db dB" else "$db dB"
 
     fun parseHexColorRgb(hex: String): Int {
         val clean = hex.trim().removePrefix("#")

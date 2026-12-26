@@ -1,24 +1,45 @@
 package com.aritraflix.app.ui.navigation
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,9 +55,8 @@ import com.aritraflix.app.ui.player.PlaybackSessionHolder
 import com.aritraflix.app.ui.player.PlayerScreen
 import com.aritraflix.app.ui.search.SearchScreen
 import com.aritraflix.app.ui.settings.SettingsScreen
+import com.aritraflix.app.ui.theme.FloatingNavBg
 import com.aritraflix.app.ui.theme.NetflixBg
-import com.aritraflix.app.ui.theme.NetflixRed
-import com.aritraflix.app.ui.theme.NetflixSurface
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -67,84 +87,146 @@ fun AritraFlixNavHost(playbackSessionHolder: PlaybackSessionHolder) {
         navController.navigate("player")
     }
 
-    Scaffold(
-        containerColor = NetflixBg,
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar(containerColor = NetflixSurface) {
-                    BottomTab.entries.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                if (!selected) {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(BottomTab.HOME.route) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = NetflixRed,
-                                selectedTextColor = Color.White,
-                                indicatorColor = NetflixRed.copy(alpha = 0.16f),
-                                unselectedIconColor = NetflixTextSecondary,
-                                unselectedTextColor = NetflixTextSecondary
-                            )
-                        )
-                    }
-                }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NetflixBg)
+    ) {
+        NavHost(
+            navController = navController,
+            startDestination = BottomTab.HOME.route,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            composable(BottomTab.HOME.route) {
+                HomeScreen(
+                    onOpenDetail = openDetail,
+                    onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) }
+                )
+            }
+            composable(BottomTab.SEARCH.route) {
+                SearchScreen(onOpenDetail = openDetail)
+            }
+            composable(BottomTab.ADDONS.route) {
+                AddonsScreen()
+            }
+            composable(BottomTab.SETTINGS.route) {
+                SettingsScreen()
+            }
+            composable(
+                route = "detail/{type}/{id}?addon={addon}",
+                arguments = listOf(
+                    navArgument("type") { type = NavType.StringType },
+                    navArgument("id") { type = NavType.StringType },
+                    navArgument("addon") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { entry ->
+                val type = MediaType.fromApi(entry.arguments?.getString("type").orEmpty())
+                val id = URLDecoder.decode(entry.arguments?.getString("id").orEmpty(), StandardCharsets.UTF_8.name())
+                val addon = URLDecoder.decode(entry.arguments?.getString("addon").orEmpty(), StandardCharsets.UTF_8.name()).ifBlank { null }
+                DetailScreen(
+                    mediaType = type,
+                    mediaId = id,
+                    preferredAddonUrl = addon,
+                    onBack = { navController.popBackStack() },
+                    onPlay = openPlayer
+                )
+            }
+            composable("player") {
+                PlayerScreen(onExit = { navController.popBackStack() })
             }
         }
-    ) { paddingValues ->
-        Box(
+
+        // Expressive floating dark pill bottom navigation bar (strictly 4 tabs)
+        if (showBottomBar) {
+            FloatingPillBottomBar(
+                currentRoute = currentRoute,
+                onSelect = { tab ->
+                    if (currentRoute != tab.route) {
+                        navController.navigate(tab.route) {
+                            popUpTo(BottomTab.HOME.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillBottomBar(
+    currentRoute: String?,
+    onSelect: (BottomTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = FloatingNavBg,
+        shape = RoundedCornerShape(36.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
+        shadowElevation = 18.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = if (showBottomBar) paddingValues.calculateBottomPadding() else androidx.compose.ui.unit.Dp(0f))
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
-            NavHost(
-                navController = navController,
-                startDestination = BottomTab.HOME.route
-            ) {
-                composable(BottomTab.HOME.route) {
-                    HomeScreen(
-                        onOpenDetail = openDetail,
-                        onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) }
-                    )
-                }
-                composable(BottomTab.SEARCH.route) {
-                    SearchScreen(onOpenDetail = openDetail)
-                }
-                composable(BottomTab.ADDONS.route) {
-                    AddonsScreen()
-                }
-                composable(BottomTab.SETTINGS.route) {
-                    SettingsScreen()
-                }
-                composable(
-                    route = "detail/{type}/{id}?addon={addon}",
-                    arguments = listOf(
-                        navArgument("type") { type = NavType.StringType },
-                        navArgument("id") { type = NavType.StringType },
-                        navArgument("addon") { type = NavType.StringType; defaultValue = "" }
-                    )
-                ) { entry ->
-                    val type = MediaType.fromApi(entry.arguments?.getString("type").orEmpty())
-                    val id = URLDecoder.decode(entry.arguments?.getString("id").orEmpty(), StandardCharsets.UTF_8.name())
-                    val addon = URLDecoder.decode(entry.arguments?.getString("addon").orEmpty(), StandardCharsets.UTF_8.name()).ifBlank { null }
-                    DetailScreen(
-                        mediaType = type,
-                        mediaId = id,
-                        preferredAddonUrl = addon,
-                        onBack = { navController.popBackStack() },
-                        onPlay = openPlayer
-                    )
-                }
-                composable("player") {
-                    PlayerScreen(onExit = { navController.popBackStack() })
+            BottomTab.entries.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val bg by animateColorAsState(
+                    targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                    label = "tabBg"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (selected) Color.White else NetflixTextSecondary,
+                    label = "tabFg"
+                )
+                val scale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "tabScale"
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(bg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelect(tab) }
+                        )
+                        .padding(vertical = 8.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = fg,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = fg,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

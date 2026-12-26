@@ -73,7 +73,7 @@ fun SearchScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = NetflixSurface,
                 unfocusedContainerColor = NetflixSurface,
@@ -84,7 +84,7 @@ fun SearchScreen(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 18.dp)
         )
 
         if (state.isSearching) {
@@ -93,7 +93,7 @@ fun SearchScreen(
                 trackColor = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
             )
         } else {
             Spacer(Modifier.height(10.dp))
@@ -109,10 +109,10 @@ fun SearchScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 112.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 100.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                columns = GridCells.Adaptive(minSize = 146.dp),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(
@@ -121,6 +121,7 @@ fun SearchScreen(
                 ) { _, item ->
                     PosterCard(
                         item = item,
+                        fillWidth = true,
                         onClick = { onOpenDetail(item.type, item.id, item.addonUrl) }
                     )
                 }

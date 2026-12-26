@@ -84,7 +84,8 @@ fun PosterCard(
     item: CatalogItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    progressFraction: Float? = null
+    progressFraction: Float? = null,
+    fillWidth: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
@@ -101,20 +102,20 @@ fun PosterCard(
 
     Column(
         modifier = modifier
-            .width(122.dp)
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(152.dp))
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(NetflixSurface)
         ) {
             AsyncImage(
@@ -133,17 +134,17 @@ fun PosterCard(
             if (item.rating != null && item.rating > 0.0) {
                 Surface(
                     color = Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
+                        .padding(8.dp)
                 ) {
                     Text(
                         text = String.format("%.1f", item.rating),
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = NetflixGreen,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -155,18 +156,27 @@ fun PosterCard(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(4.dp)
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = item.title,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        item.year?.let { year ->
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = year.toString(),
+                fontSize = 12.sp,
+                color = NetflixTextSecondary,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -434,6 +444,7 @@ fun SubtitleCustomizationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NetflixSurface,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Subtitle Customization", color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(

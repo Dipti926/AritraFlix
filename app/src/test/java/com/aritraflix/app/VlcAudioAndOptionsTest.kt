@@ -1,0 +1,74 @@
+package com.aritraflix.app
+
+import com.aritraflix.app.core.Constants
+import com.aritraflix.app.domain.model.NightMode
+import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.engine.player.VlcOptionsBuilder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VlcAudioAndOptionsTest {
+
+    @Test
+    fun `detects loopback proxy URLs accurately`() {
+        assertTrue(VlcOptionsBuilder.isLoopbackUrl("http://127.0.0.1:41234/stream/abc"))
+        assertTrue(VlcOptionsBuilder.isLoopbackUrl("http://localhost:8080/video"))
+        assertTrue(VlcOptionsBuilder.isLoopbackUrl("http://[::1]:9000/stream"))
+        assertFalse(VlcOptionsBuilder.isLoopbackUrl("https://cdn.example.com/movie.mp4"))
+        assertFalse(VlcOptionsBuilder.isLoopbackUrl(null))
+    }
+
+    @Test
+    fun `uses tighter caching options for loopback P2P streams`() {
+        val loopbackOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle(), isLoopbackStream = true)
+        val remoteOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle(), isLoopbackStream = false)
+
+        assertTrue(loopbackOpts.contains("--network-caching=${Constants.LOOPBACK_NETWORK_CACHING_MS}"))
+        assertTrue(loopbackOpts.contains("--file-caching=${Constants.LOOPBACK_FILE_CACHING_MS}"))
+        assertTrue(remoteOpts.contains("--network-caching=${Constants.DEFAULT_NETWORK_CACHING_MS}"))
+        assertTrue(remoteOpts.contains("--file-caching=${Constants.DEFAULT_FILE_CACHING_MS}"))
+        assertTrue(Constants.LOOPBACK_NETWORK_CACHING_MS < Constants.DEFAULT_NETWORK_CACHING_MS)
+    }
+
+    @Test
+    fun `night mode profiles lift dialogue bands and tame bass rumble progressively`() {
+        val off = VlcOptionsBuilder.nightModeProfile(NightMode.OFF)
+        val light = VlcOptionsBuilder.nightModeProfile(NightMode.LIGHT)
+        val medium = VlcOptionsBuilder.nightModeProfile(NightMode.MEDIUM)
+        val strong = VlcOptionsBuilder.nightModeProfile(NightMode.STRONG)
+
+        assertEquals(10, off.bandGainsDb.size)
+        assertEquals(10, strong.bandGainsDb.size)
+
+        // Dialogue band (1 kHz = index 4, 3 kHz = index 5) rises monotonically
+        assertTrue(off.bandGainsDb[4] < light.bandGainsDb[4])
+        assertTrue(light.bandGainsDb[4] < medium.bandGainsDb[4])
+        assertTrue(medium.bandGainsDb[4] < strong.bandGainsDb[4])
+
+        // Sub-bass rumble (60 Hz = index 0) drops monotonically
+        assertTrue(off.bandGainsDb[0] > light.bandGainsDb[0])
+        assertTrue(light.bandGainsDb[0] > medium.bandGainsDb[0])
+        assertTrue(medium.bandGainsDb[0] > strong.bandGainsDb[0])
+    }
+
+    @Test
+    fun `combines night mode preamp with amplification dB safely`() {
+        assertEquals(0f, VlcOptionsBuilder.computeCombinedPreAmpDb(NightMode.OFF, 0), 0.01f)
+        assertEquals(4f, VlcOptionsBuilder.computeCombinedPreAmpDb(NightMode.LIGHT, 2), 0.01f)
+        assertEquals(17f, VlcOptionsBuilder.computeCombinedPreAmpDb(NightMode.STRONG, 99), 0.01f)
+        assertEquals(100, VlcOptionsBuilder.computeVolumePercentForDb(6))
+        assertTrue(VlcOptionsBuilder.computeVolumePercentForDb(-6) in 45..55)
+    }
+
+    @Test
+    fun `formats audio delay and amplification labels`() {
+        assertEquals("0.000s", VlcOptionsBuilder.formatAudioDelaySeconds(0L))
+        assertEquals("+0.200s", VlcOptionsBuilder.formatAudioDelaySeconds(200L))
+        assertEquals("-0.150s", VlcOptionsBuilder.formatAudioDelaySeconds(-150L))
+        assertEquals("0 dB", VlcOptionsBuilder.formatAmplificationDb(0))
+        assertEquals("+2 dB", VlcOptionsBuilder.formatAmplificationDb(2))
+        assertEquals("-3 dB", VlcOptionsBuilder.formatAmplificationDb(-3))
+    }
+}

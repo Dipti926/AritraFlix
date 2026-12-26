@@ -2,6 +2,37 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.0.4] - 2026-12-26
+
+Material 3 Expressive dark redesign, Trakt & Simkl HTTP error fixes, faster P2P start-to-play latency, and native LibVLC Audio Boost + Night Mode controls.
+
+### Fixed
+- **Trakt & Simkl Integration (`HTTP` errors)**
+  - Wrapped `TraktApi.requestDeviceCode()` and `SimklApi.requestPin()` in `Response<...>` so HTTP 4xx/5xx responses never crash or show opaque `HttpException` strings
+  - Added an OkHttp interceptor injecting `User-Agent: AritraFlix/<version>`, `Accept: application/json`, and `Content-Type: application/json` on every `api.trakt.tv` and `api.simkl.com` request
+  - Added `app-name`, `app-version`, and `client_id` query parameters across Simkl endpoints (matching NuvioMobile-Fast)
+  - Added `TrackingErrorParser` to handle Trakt `400` pending, `429` slow-down backoff, `401/403` invalid credentials, `404/409/410/418`, Simkl `412` invalid Client ID, and `"KO"` / `"Authorization pending"` responses with clear actionable messages
+  - Added `syncAccount()` (`Sync now` button) with persisted last-synced timestamps and a configurable **Watched threshold** slider (`50%–95%`, default `80%`)
+- **Faster Initial P2P Playback Startup**
+  - Lowered LibVLC caching specifically for loopback `127.0.0.1` P2P proxy streams (`--network-caching=650`, `--file-caching=350`, `--avcodec-fast`) while keeping comfortable buffering (`1500ms` / `800ms`) for remote HTTPS streams so playback begins as soon as seeders deliver bytes and continues buffering smoothly
+
+### Added
+- **In-Player Audio Boost & Night Mode Overlay (LibVLC Native DSP)**
+  - New **Audio** pill button inside the player controls opening a dark translucent overlay featuring:
+    - Active audio track pill (tap to switch tracks)
+    - **Audio Delay** (`− | 0.000s | + | Reset`)
+    - **Amplification** (`− | +dB | + | Keep for next videos` toggle, `-6..+12 dB`)
+    - **Night Mode** (`Off | Light | Medium | Strong`) implemented via LibVLC's 10-band `MediaPlayer.Equalizer` (dialogue lift + rumble/peak taming across all codecs including E-AC-3 5.1)
+  - Persisted Night Mode, amplification gain, and keep-for-next-videos defaults in DataStore
+- **Material 3 Expressive Redesign & Big Posters**
+  - Updated dark theme to deep obsidian (`#09090B`), expressive rounded cards/dialogs/bottom sheets, bold display typography, and pill buttons
+  - Replaced docked bottom bar with a floating dark translucent pill navigation bar (strictly 4 tabs: `Home`, `Search`, `Add-ons`, `Settings`)
+  - Upgraded `PosterCard` to big crisp rounded posters (`152.dp` wide, `16.dp` radius) with title + year underneath, plus a `500.dp` hero billboard on Home
+  - Redesigned Tracking cards in Settings with a vibrant **Trakt** pink-to-crimson gradient card, sleek dark **Simkl** card, expandable key setup, `Sync now` pill button, `Visit` / `Disconnect` links, and last-synced readout
+
+### Changed
+- Bumped `versionCode` to `5`, `versionName` to `1.0.4`
+
 ## [v1.0.3] - 2026-12-26
 
 Replaced `libtorrent4j` + `NanoHTTPD` with **Nuvio Engine `v0.1.9`** (`libnuvio_engine.so`) to permanently fix the `"Starting P2P engine…"` force-close on Android 14/15/16.

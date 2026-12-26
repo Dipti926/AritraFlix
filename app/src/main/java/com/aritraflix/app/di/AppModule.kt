@@ -59,6 +59,25 @@ object AppModule {
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
+        .addInterceptor { chain ->
+            val req = chain.request()
+            val host = req.url.host.lowercase()
+            val isTrackingApi = host.endsWith("trakt.tv") || host.endsWith("simkl.com")
+            val updated = if (isTrackingApi) {
+                req.newBuilder()
+                    .header("User-Agent", "AritraFlix/${com.aritraflix.app.BuildConfig.VERSION_NAME}")
+                    .header("Accept", "application/json")
+                    .apply {
+                        if (req.body != null && req.header("Content-Type") == null) {
+                            header("Content-Type", "application/json")
+                        }
+                    }
+                    .build()
+            } else {
+                req
+            }
+            chain.proceed(updated)
+        }
         .build()
 
     @Provides

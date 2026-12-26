@@ -20,16 +20,29 @@ object Constants {
     const val TMDB_IMAGE_BASE_W500 = "https://image.tmdb.org/t/p/w500"
     const val TMDB_IMAGE_BASE_ORIGINAL = "https://image.tmdb.org/t/p/original"
 
-    /** Scrobble watched threshold (80%) */
+    /** Scrobble watched threshold defaults */
     const val WATCHED_THRESHOLD_PERCENT = 80.0
+    const val WATCHED_THRESHOLD_MIN = 50
+    const val WATCHED_THRESHOLD_MAX = 95
+
+    /** Audio boost & delay limits */
+    const val AUDIO_AMP_MIN_DB = -6
+    const val AUDIO_AMP_MAX_DB = 12
+    const val AUDIO_DELAY_STEP_MS = 100L
+    const val AUDIO_DELAY_MIN_MS = -5000L
+    const val AUDIO_DELAY_MAX_MS = 5000L
 
     /** P2P Torrent engine defaults */
     const val TORRENT_NOTIFICATION_CHANNEL_ID = "aritraflix_p2p_channel"
     const val TORRENT_NOTIFICATION_ID = 4102
     const val DEFAULT_PREBUFFER_PERCENT = 1.5f
     const val DEFAULT_CACHE_LIMIT_MB = 2048
+    /** Comfortable buffer for remote HTTPS streams. */
     const val DEFAULT_NETWORK_CACHING_MS = 1500
     const val DEFAULT_FILE_CACHING_MS = 800
+    /** Tight low-latency buffer for local 127.0.0.1 P2P proxy streams so playback starts immediately. */
+    const val LOOPBACK_NETWORK_CACHING_MS = 650
+    const val LOOPBACK_FILE_CACHING_MS = 350
 
     /** Standard public BitTorrent DHT bootstrap nodes for peer discovery. */
     val DEFAULT_DHT_ROUTERS = listOf(
