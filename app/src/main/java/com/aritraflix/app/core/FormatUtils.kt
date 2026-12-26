@@ -27,6 +27,39 @@ object FormatUtils {
         return infoHashHexRegex.matches(clean) || infoHashBase32Regex.matches(clean)
     }
 
+    /** Converts a valid 40-char hex or 32-char Base32 BitTorrent infoHash into canonical 40-char lowercase hex. */
+    fun normalizeInfoHashToHex(raw: String?): String? {
+        val clean = raw?.trim().orEmpty()
+        if (infoHashHexRegex.matches(clean)) return clean.lowercase(Locale.ROOT)
+        if (!infoHashBase32Regex.matches(clean)) return null
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+        val upper = clean.uppercase(Locale.ROOT)
+        val out = ByteArray(20)
+        var buffer = 0
+        var bitsLeft = 0
+        var outIdx = 0
+        for (ch in upper) {
+            val val5 = alphabet.indexOf(ch)
+            if (val5 < 0) return null
+            buffer = (buffer shl 5) or val5
+            bitsLeft += 5
+            if (bitsLeft >= 8) {
+                bitsLeft -= 8
+                if (outIdx < out.size) {
+                    out[outIdx++] = ((buffer shr bitsLeft) and 0xFF).toByte()
+                }
+            }
+        }
+        if (outIdx != 20) return null
+        return buildString(40) {
+            for (b in out) {
+                val v = b.toInt() and 0xFF
+                append("0123456789abcdef"[v ushr 4])
+                append("0123456789abcdef"[v and 0x0F])
+            }
+        }
+    }
+
     fun parseResolution(text: String): String {
         val m = resolutionRegex.find(text)?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT) ?: return "Auto"
         return when (m) {

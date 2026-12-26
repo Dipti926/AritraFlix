@@ -1,11 +1,13 @@
 -keep class org.videolan.libvlc.** { *; }
--keep class org.libtorrent4j.** { *; }
--keep class org.libtorrent4j.swig.** { *; }
--keep class fi.iki.elonen.** { *; }
+-keepclasseswithmembernames,includedescriptorclasses class com.nuvio.engine.** {
+    native <methods>;
+}
+-keep class com.nuvio.engine.internal.NativeEventPayload { *; }
+-keep class com.nuvio.engine.internal.NativeFilePayload { *; }
+-keep class com.nuvio.engine.internal.NativeFilesPayload { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
 }
 -keepclassmembers class **$$serializer { *; }
--dontwarn org.libtorrent4j.**
 -dontwarn org.videolan.libvlc.**

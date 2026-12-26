@@ -168,25 +168,76 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 }
             }
 
-            // 4. P2P Torrent Engine
+            // 4. P2P Streaming (powered by Nuvio Engine v0.1.9)
             item(key = "p2p") {
-                SettingsCard(title = "P2P Engine & Cache") {
-                    Text("Pre-buffer threshold: ${String.format("%.1f", settings.prebufferPercent)}%", color = Color.White, fontSize = 14.sp)
-                    Slider(
-                        value = settings.prebufferPercent,
-                        onValueChange = viewModel::setPrebufferPercent,
-                        valueRange = 1f..10f,
-                        colors = SliderDefaults.colors(thumbColor = NetflixRed, activeTrackColor = NetflixRed)
-                    )
+                SettingsCard(title = "P2P Streaming") {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("P2P Streaming", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Allow peer-to-peer (torrent) streams", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Switch(checked = settings.p2pEnabled, onCheckedChange = viewModel::setP2pEnabled)
+                    }
 
-                    Text("Temp cache limit: ${settings.cacheLimitMb} MB", color = Color.White, fontSize = 14.sp)
-                    Slider(
-                        value = settings.cacheLimitMb.toFloat(),
-                        onValueChange = { viewModel.setCacheLimitMb(it.toInt()) },
-                        valueRange = 512f..8192f,
-                        colors = SliderDefaults.colors(thumbColor = NetflixRed, activeTrackColor = NetflixRed)
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hide torrent stats", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Hide buffer, seeds, peers and speed during playback", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Switch(checked = settings.hideTorrentStats, onCheckedChange = viewModel::setHideTorrentStats)
+                    }
 
+                    Spacer(Modifier.height(10.dp))
+                    Text("Torrent profile", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        com.aritraflix.app.domain.model.TorrentProfile.entries.forEach { profile ->
+                            val selected = settings.torrentProfile == profile
+                            Surface(
+                                color = if (selected) NetflixRed else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.setTorrentProfile(profile) }
+                            ) {
+                                Text(
+                                    text = profile.label,
+                                    color = Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text("Torrent cache size", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(Modifier.height(4.dp))
+                    val cachePresets = listOf(0 to "Memory", 2048 to "2 GB", 5120 to "5 GB", 10240 to "10 GB")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        cachePresets.forEach { (mb, label) ->
+                            val selected = settings.cacheLimitMb == mb
+                            Surface(
+                                color = if (selected) NetflixRed else Color.White.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.setCacheLimitMb(mb) }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text("Clear cache when closing player", color = Color.White, modifier = Modifier.weight(1f), fontSize = 14.sp)
                         Switch(checked = settings.clearCacheOnClose, onCheckedChange = viewModel::setClearCacheOnClose)
@@ -194,11 +245,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "Current cache: ${FormatUtils.formatBytes(ui.cacheSizeBytes)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Clear torrent cache", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(
+                                "${FormatUtils.formatBytes(ui.cacheSizeBytes)} currently used",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                         OutlinedButton(
                             onClick = viewModel::clearTorrentCache,
                             border = BorderStroke(1.dp, NetflixDivider)
@@ -315,7 +368,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
             item(key = "about") {
                 Text(
-                    text = "AritraFlix v${BuildConfig.VERSION_NAME} (LibVLC 3.7.6 · libtorrent4j · NanoHTTPD)",
+                    text = "AritraFlix v${BuildConfig.VERSION_NAME} (LibVLC 3.7.8 · Nuvio Engine v0.1.9)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NetflixTextSecondary,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp)

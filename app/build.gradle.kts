@@ -41,8 +41,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -179,12 +179,8 @@ dependencies {
     // Media Engine: LibVLC exclusively (NO ExoPlayer / Media3)
     implementation("org.videolan.android:libvlc-all:3.7.8")
 
-    // P2P Torrent Engine + Embedded HTTP Range Proxy
-    val libtorrentVersion = "2.1.0-39"
-    implementation("org.libtorrent4j:libtorrent4j:$libtorrentVersion")
-    implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrentVersion")
-    implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrentVersion")
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // P2P Torrent Streaming Engine: Nuvio Engine v0.1.9 (bundled in src/main/jniLibs, GPL-3.0-or-later)
+    // Replaces libtorrent4j/NanoHTTPD to eliminate Android 15/16 Scudo/RTC & mmap FUSE native aborts.
 
     // Image loading
     implementation("io.coil-kt:coil-compose:2.7.0")

@@ -14,6 +14,7 @@ import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.TorrentProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -32,6 +33,9 @@ class PreferencesStore @Inject constructor(
     private val decoderModeKey = stringPreferencesKey("decoder_mode")
     private val streamSelectionModeKey = stringPreferencesKey("stream_selection_mode")
     private val subtitleStyleKey = stringPreferencesKey("subtitle_style_json")
+    private val p2pEnabledKey = booleanPreferencesKey("p2p_enabled")
+    private val hideTorrentStatsKey = booleanPreferencesKey("hide_torrent_stats")
+    private val torrentProfileKey = stringPreferencesKey("torrent_profile")
     private val prebufferPercentKey = floatPreferencesKey("prebuffer_percent")
     private val cacheLimitMbKey = intPreferencesKey("cache_limit_mb")
     private val clearCacheOnCloseKey = booleanPreferencesKey("clear_cache_on_close")
@@ -46,6 +50,10 @@ class PreferencesStore @Inject constructor(
             StreamSelectionMode.valueOf(prefs[streamSelectionModeKey] ?: StreamSelectionMode.MANUAL.name)
         }.getOrDefault(StreamSelectionMode.MANUAL)
 
+        val profile = runCatching {
+            TorrentProfile.valueOf(prefs[torrentProfileKey] ?: TorrentProfile.FAST.name)
+        }.getOrDefault(TorrentProfile.FAST)
+
         val subStyle = prefs[subtitleStyleKey]?.let { raw ->
             runCatching { json.decodeFromString<SubtitleStyle>(raw) }.getOrNull()
         } ?: SubtitleStyle()
@@ -54,8 +62,11 @@ class PreferencesStore @Inject constructor(
             decoderMode = decoder,
             streamSelectionMode = streamMode,
             subtitleStyle = subStyle,
+            p2pEnabled = prefs[p2pEnabledKey] ?: true,
+            hideTorrentStats = prefs[hideTorrentStatsKey] ?: false,
+            torrentProfile = profile,
             prebufferPercent = (prefs[prebufferPercentKey] ?: Constants.DEFAULT_PREBUFFER_PERCENT).coerceIn(0.5f, 15f),
-            cacheLimitMb = (prefs[cacheLimitMbKey] ?: Constants.DEFAULT_CACHE_LIMIT_MB).coerceIn(256, 16384),
+            cacheLimitMb = (prefs[cacheLimitMbKey] ?: Constants.DEFAULT_CACHE_LIMIT_MB).coerceIn(0, 16384),
             clearCacheOnClose = prefs[clearCacheOnCloseKey] ?: false,
             tmdbEnrichmentEnabled = prefs[tmdbEnabledKey] ?: false
         )
@@ -73,12 +84,24 @@ class PreferencesStore @Inject constructor(
         context.aritraSettingsStore.edit { it[subtitleStyleKey] = json.encodeToString(style) }
     }
 
+    suspend fun setP2pEnabled(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[p2pEnabledKey] = enabled }
+    }
+
+    suspend fun setHideTorrentStats(hide: Boolean) {
+        context.aritraSettingsStore.edit { it[hideTorrentStatsKey] = hide }
+    }
+
+    suspend fun setTorrentProfile(profile: TorrentProfile) {
+        context.aritraSettingsStore.edit { it[torrentProfileKey] = profile.name }
+    }
+
     suspend fun setPrebufferPercent(percent: Float) {
         context.aritraSettingsStore.edit { it[prebufferPercentKey] = percent.coerceIn(0.5f, 15f) }
     }
 
     suspend fun setCacheLimitMb(limitMb: Int) {
-        context.aritraSettingsStore.edit { it[cacheLimitMbKey] = limitMb.coerceIn(256, 16384) }
+        context.aritraSettingsStore.edit { it[cacheLimitMbKey] = limitMb.coerceIn(0, 16384) }
     }
 
     suspend fun setClearCacheOnClose(clear: Boolean) {

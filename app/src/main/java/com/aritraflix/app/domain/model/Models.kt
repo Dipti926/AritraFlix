@@ -35,10 +35,19 @@ data class SubtitleStyle(
     val delayMs: Long = 0L
 )
 
+enum class TorrentProfile(val label: String, val description: String) {
+    SOFT("Soft", "Lower memory & connections for older devices."),
+    BALANCED("Balanced", "Recommended mix of speed and stability."),
+    FAST("Fast", "Aggressive peer discovery and faster startup.")
+}
+
 data class AppSettings(
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val streamSelectionMode: StreamSelectionMode = StreamSelectionMode.MANUAL,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    val p2pEnabled: Boolean = true,
+    val hideTorrentStats: Boolean = false,
+    val torrentProfile: TorrentProfile = TorrentProfile.FAST,
     val prebufferPercent: Float = 1.5f,
     val cacheLimitMb: Int = 2048,
     val clearCacheOnClose: Boolean = false,

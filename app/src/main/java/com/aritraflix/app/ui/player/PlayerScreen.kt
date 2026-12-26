@@ -291,19 +291,21 @@ fun PlayerScreen(
                     Text(req.title, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(6.dp))
                     Text(activeTorrentStats.statusText.ifBlank { "Starting P2P engine…" }, color = Color.White.copy(alpha = 0.85f))
-                    Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { (activeTorrentStats.bufferPercent / 100f).coerceIn(0f, 1f) },
-                        color = NetflixRed,
-                        trackColor = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier.fillMaxWidth(0.5f)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds} seeds · ${activeTorrentStats.peers} peers",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NetflixGreen
-                    )
+                    if (!settings.hideTorrentStats) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { (activeTorrentStats.bufferPercent / 100f).coerceIn(0f, 1f) },
+                            color = NetflixRed,
+                            trackColor = Color.White.copy(alpha = 0.2f),
+                            modifier = Modifier.fillMaxWidth(0.5f)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds} seeds · ${activeTorrentStats.peers} peers",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NetflixGreen
+                        )
+                    }
                     Spacer(Modifier.height(18.dp))
                     TextButton(onClick = exitPlayer) {
                         Text("Cancel", color = Color.White)
@@ -313,10 +315,13 @@ fun PlayerScreen(
         }
 
         // Error overlay
+        val p2pDisabledErr = if (req.stream.isP2p && !settings.p2pEnabled) {
+            "P2P streaming is turned off in Settings."
+        } else null
         val invalidDirectErr = if (!req.stream.isP2p && resolvedPlaybackUrl == null) {
             "Invalid stream URL. Please choose another stream."
         } else null
-        val err = activeTorrentStats.errorMessage ?: invalidDirectErr ?: playerState.errorMessage
+        val err = p2pDisabledErr ?: activeTorrentStats.errorMessage ?: invalidDirectErr ?: playerState.errorMessage
         if (err != null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -404,7 +409,7 @@ fun PlayerScreen(
                             req.subtitle?.let { append(it).append(" · ") }
                             append(if (playerState.activeDecoderIsHardware) "HW" else "SW")
                             if (playerState.fellBackToSoftware) append(" (auto fallback)")
-                            if (req.stream.isP2p && activeTorrentStats.isActive) {
+                            if (req.stream.isP2p && activeTorrentStats.isActive && !settings.hideTorrentStats) {
                                 append(" · ${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds}s")
                             }
                         }

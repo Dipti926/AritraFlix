@@ -77,12 +77,17 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             val s = preferencesStore.settingsFlow.first()
+            if (!s.p2pEnabled) {
+                torrentEngine.stop(clearCache = false)
+                return@launch
+            }
             TorrentEngineService.start(context)
             torrentEngine.startStream(
                 source = request.stream,
                 prebufferPercent = s.prebufferPercent,
                 cacheLimitMb = s.cacheLimitMb,
-                requestId = reqId
+                requestId = reqId,
+                torrentProfile = s.torrentProfile
             )
         }
     }

@@ -73,6 +73,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setSubtitleStyle(style) }
     }
 
+    fun setP2pEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setP2pEnabled(enabled) }
+    }
+
+    fun setHideTorrentStats(hide: Boolean) {
+        viewModelScope.launch { preferencesStore.setHideTorrentStats(hide) }
+    }
+
+    fun setTorrentProfile(profile: com.aritraflix.app.domain.model.TorrentProfile) {
+        viewModelScope.launch { preferencesStore.setTorrentProfile(profile) }
+    }
+
     fun setPrebufferPercent(pct: Float) {
         viewModelScope.launch { preferencesStore.setPrebufferPercent(pct) }
     }
@@ -166,14 +178,19 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun clearTorrentCache() {
-        torrentEngine.clearCache()
-        _uiState.value = _uiState.value.copy(
-            cacheSizeBytes = torrentEngine.getCacheSizeBytes(),
-            statusMessage = "Torrent cache cleared."
-        )
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            torrentEngine.clearCache()
+            val remaining = torrentEngine.getCacheSizeBytes()
+            _uiState.value = _uiState.value.copy(
+                cacheSizeBytes = remaining,
+                statusMessage = "Torrent cache cleared."
+            )
+        }
     }
 
     fun refreshCacheSize() {
-        _uiState.value = _uiState.value.copy(cacheSizeBytes = torrentEngine.getCacheSizeBytes())
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _uiState.value = _uiState.value.copy(cacheSizeBytes = torrentEngine.getCacheSizeBytes())
+        }
     }
 }

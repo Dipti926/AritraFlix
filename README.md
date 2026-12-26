@@ -25,11 +25,11 @@ A minimal, native Android movie and TV streaming client built from the ground up
   - **Subtitles:** Embedded tracks (`SRT`, `ASS/SSA`, `PGS`, `VobSub`), external add-on subtitles, and local `.srt`/`.vtt` files
   - Persistent subtitle customization: font size, color, background box/opacity, vertical offset, outline thickness, drop shadow, and delay (`+/- ms`)
   - Tuned caching (`--network-caching`, `--file-caching`, `--clock-jitter=0`) for smooth loopback P2P playback
-- **Stutter-Free P2P Streaming (`libtorrent4j` + NanoHTTPD)**
+- **Stutter-Free P2P Streaming (`Nuvio Engine v0.1.9`)**
   - Dedicated `TorrentEngineService` foreground service for reliable Android 14/15 streaming
-  - Sequential piece priority anchored at the playback head plus **first 5% + last 5%** of the file (headers / `moov` atom / MKV cues)
-  - Embedded `127.0.0.1` **NanoHTTPD** proxy server with full HTTP `Range` support (`200`, `206`, `416`, `HEAD`)
-  - Dynamic priority window shifting on play/seek, configurable pre-buffer threshold, DHT/tracker/peer tuning, and cache eviction
+  - Powered by **`NuvioMedia/nuvio-engine` `v0.1.9`** (`libnuvio_engine.so`) — C++20 libtorrent core with POSIX disk I/O (no Android 15 `mmap` abort), zero `libdatachannel`/`RTC worker` Scudo crashes, zero `libc++_shared.so` conflict, and 16KB (`0x4000`) `arm64-v8a` alignment
+  - Built-in playback-aware piece scheduling, block-start, connect boost, Memory/Disk caching, and embedded loopback HTTP `Range` streaming
+  - **P2P Streaming Settings:** toggle on/off, hide stats, `Soft`/`Balanced`/`Fast` profile, `Memory`/`2 GB`/`5 GB`/`10 GB` cache size, and cache clearing
   - **Auto (Best Seed)** vs **Manual** stream selection toggle in both Settings and Detail screens
 - **Tracking & Optional TMDB Enrichment**
   - **Trakt** OAuth2 device-code login, automatic scrobbling (start/pause/stop + watched at 80%), and watched status sync
@@ -48,11 +48,11 @@ app/src/main/java/com/aritraflix/app/
 ├── di/          # Hilt dependency injection modules
 ├── domain/      # Models, repository interfaces, StreamRanker use case
 ├── data/        # Room DB, DataStore, EncryptedSharedPreferences, Retrofit APIs & repositories
-├── engine/      # LibVLC controller/options + libtorrent4j engine, foreground service & NanoHTTPD proxy
+├── engine/      # LibVLC controller/options + Nuvio Engine wrapper & foreground service
 └── ui/          # Compose Material 3 dark theme, navigation, and screens
 ```
 
-**Tech Stack:** Kotlin 2.0 · Jetpack Compose · Material 3 · Hilt · Coroutines/Flow · Retrofit/OkHttp · `kotlinx.serialization` · Room · DataStore · `EncryptedSharedPreferences` · Coil · LibVLC `3.7.8` · `libtorrent4j` `2.1.0-39` · NanoHTTPD `2.3.1`
+**Tech Stack:** Kotlin 2.0 · Jetpack Compose · Material 3 · Hilt · Coroutines/Flow · Retrofit/OkHttp · `kotlinx.serialization` · Room · DataStore · `EncryptedSharedPreferences` · Coil · LibVLC `3.7.8` · **Nuvio Engine `v0.1.9`** (`libnuvio_engine.so`)
 
 **Target:** Android 14 & 15 (`minSdk = 34`, `targetSdk = 35`, `compileSdk = 36`) with `arm64-v8a` and `armeabi-v7a` ABI splits.
 
@@ -97,8 +97,8 @@ Every push of a version tag (`v*`, e.g., `v1.0.1`, `v1.1.0`) triggers [`.github/
 ## Installation
 
 Download the latest signed APK for your device architecture from the [Releases](https://github.com/Dipti926/AritraFlix/releases) page:
-- Most modern Android 14/15 devices: `AritraFlix-v1.0.2-arm64-v8a.apk`
-- Older 32-bit ARM devices: `AritraFlix-v1.0.2-armeabi-v7a.apk`
+- Most modern Android 14/15 devices: `AritraFlix-v1.0.3-arm64-v8a.apk`
+- Older 32-bit ARM devices: `AritraFlix-v1.0.3-armeabi-v7a.apk`
 
 All official releases are signed with the same persistent release certificate so future versions install cleanly as in-place upgrades.
 
@@ -106,10 +106,9 @@ All official releases are signed with the same persistent release certificate so
 
 ## Credits & Open-Source Libraries
 
-AritraFlix is built on top of remarkable open-source projects:
-- **[VideoLAN / LibVLC](https://www.videolan.org/vlc/libvlc.html)** — Cross-platform multimedia engine powering HW/SW decoding and subtitles
-- **[libtorrent4j](https://github.com/aldenml/libtorrent4j)** & **[libtorrent](https://www.libtorrent.org/)** — BitTorrent protocol engine for sequential P2P streaming
-- **[NanoHTTPD](https://github.com/NanoHttpd/nanohttpd)** — Embedded lightweight HTTP Range proxy server
+AritraFlix is built on top of remarkable open-source projects (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
+- **[VideoLAN / LibVLC](https://www.videolan.org/vlc/libvlc.html)** — Cross-platform multimedia engine powering HW/SW decoding and subtitles (`LGPL-2.1-or-later`)
+- **[NuvioMedia / nuvio-engine](https://github.com/NuvioMedia/nuvio-engine)** (`v0.1.9`) & **[libtorrent](https://www.libtorrent.org/)** — Native C++20 torrent streaming engine with POSIX disk I/O and built-in loopback HTTP Range server (`GPL-3.0-or-later`)
 - **[Jetpack Compose](https://developer.android.com/compose)**, **[Hilt](https://dagger.dev/hilt/)**, **[Room](https://developer.android.com/training/data-storage/room)**, & **[DataStore](https://developer.android.com/topic/libraries/architecture/datastore)** — Android architecture & UI stack
 - **[Retrofit](https://square.github.io/retrofit/)**, **[OkHttp](https://square.github.io/okhttp/)**, & **[Coil](https://coil-kt.github.io/coil/)** — Networking and image loading
 - **[Stremio Add-on SDK](https://github.com/Stremio/stremio-addon-sdk)** & **[Nuvio Catalog](https://catalog.nuvio.tv/)** — Open add-on HTTP protocol and default home catalog standard

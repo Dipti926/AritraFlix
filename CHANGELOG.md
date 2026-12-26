@@ -2,6 +2,25 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.0.3] - 2026-12-26
+
+Replaced `libtorrent4j` + `NanoHTTPD` with **Nuvio Engine `v0.1.9`** (`libnuvio_engine.so`) to permanently fix the `"Starting P2P engine…"` force-close on Android 14/15/16.
+
+### Fixed
+- **Root-Cause P2P Force-Close Elimination (`libtorrent4j` → `Nuvio Engine v0.1.9`)**
+  - Replaced `libtorrent4j` (which ships `libdatachannel`/`libjuice` causing `Scudo ERROR: invalid chunk state` `SIGABRT` crashes in `RTC worker` / `juice poll` on Android 15/16 — `aldenml/libtorrent4j#316`, plus default `mmap` disk I/O aborts on Android 15 FUSE — `#317`) with **`NuvioMedia/nuvio-engine` `v0.1.9`** (`libnuvio_engine.so`)
+  - Confirmed zero `RTC worker` / `juice poll` / `libdatachannel` symbols, POSIX disk I/O built-in, zero `libc++_shared.so` conflict (links only `libc.so`, `libm.so`, `libdl.so`), 16KB (`0x4000`) ELF page alignment on `arm64-v8a`, and built-in C++20 playback-aware piece scheduling + loopback HTTP `Range` streaming
+  - Added RFC 4648 Base32 → lowercase hex `infoHash` conversion (`FormatUtils.normalizeInfoHashToHex`) so both hex and Base32 magnet links work seamlessly with `NuvioEngine`
+  - Always appends deduplicated fast public trackers (`Constants.DEFAULT_TRACKERS`) to magnet URIs and hands `http://127.0.0.1:<port>/stream/<token>` directly to LibVLC on prepare for instant Nuvio/Stremio-speed playback startup
+  - Removed obsolete `TorrentProxyServer.kt`, `org.libtorrent4j:*`, and `org.nanohttpd:nanohttpd` dependencies (smaller APK binaries)
+- **Nuvio-Style P2P Streaming Settings**
+  - Added `P2P Streaming` toggle, `Hide torrent stats` toggle (hides buffer/seeds/peers/speed in player overlays), `Torrent profile` (`Soft` / `Balanced` / `Fast`), `Torrent cache size` (`Memory` / `2 GB` / `5 GB` / `10 GB`), and async `Clear torrent cache` showing real used cache size
+
+### Changed
+- Bumped `versionCode` to `4`, `versionName` to `1.0.3`
+- Updated ProGuard keep rules for `com.nuvio.engine.**`
+- Added `THIRD_PARTY_NOTICES.md` and updated `README.md` crediting Nuvio Engine (`GPL-3.0-or-later`)
+
 ## [v1.0.2] - 2026-12-26
 
 Major startup speed, progressive stream loading, and Play force-close fixes modeled on NuvioMobile-Fast patterns.
