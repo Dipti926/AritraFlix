@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
@@ -114,7 +115,10 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(state.results, key = { "${it.type.apiValue}:${it.id}" }) { item ->
+                itemsIndexed(
+                    state.results,
+                    key = { index, item -> "${item.type.apiValue}:${item.id}:$index" }
+                ) { _, item ->
                     PosterCard(
                         item = item,
                         onClick = { onOpenDetail(item.type, item.id, item.addonUrl) }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -97,6 +98,7 @@ fun PlayerScreen(
     val request by viewModel.activeRequest.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val torrentStats by viewModel.torrentStats.collectAsStateWithLifecycle()
+    val expectedTorrentReqId by viewModel.expectedTorrentRequestId.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
@@ -157,10 +159,20 @@ fun PlayerScreen(
         viewModel.prepareStreamIfP2p(req)
     }
 
-    val resolvedPlaybackUrl: String? = if (req.stream.isP2p) {
-        torrentStats.streamUrl
+    val activeTorrentStats = if (expectedTorrentReqId > 0L && torrentStats.requestId == expectedTorrentReqId) {
+        torrentStats
     } else {
-        req.stream.url
+        com.aritraflix.app.domain.model.TorrentStats(
+            requestId = expectedTorrentReqId,
+            isActive = req.stream.isP2p,
+            statusText = if (req.stream.isP2p) "Starting P2P engine…" else ""
+        )
+    }
+
+    val resolvedPlaybackUrl: String? = if (req.stream.isP2p) {
+        activeTorrentStats.streamUrl
+    } else {
+        req.stream.url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
     }
 
     var videoLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
@@ -263,7 +275,7 @@ fun PlayerScreen(
         )
 
         // P2P Pre-buffering Overlay (until local HTTP Range proxy hits threshold)
-        if (req.stream.isP2p && resolvedPlaybackUrl == null && torrentStats.errorMessage == null) {
+        if (req.stream.isP2p && resolvedPlaybackUrl == null && activeTorrentStats.errorMessage == null) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -278,17 +290,17 @@ fun PlayerScreen(
                     Spacer(Modifier.height(16.dp))
                     Text(req.title, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(6.dp))
-                    Text(torrentStats.statusText.ifBlank { "Starting P2P engine…" }, color = Color.White.copy(alpha = 0.85f))
+                    Text(activeTorrentStats.statusText.ifBlank { "Starting P2P engine…" }, color = Color.White.copy(alpha = 0.85f))
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(
-                        progress = { (torrentStats.bufferPercent / 100f).coerceIn(0f, 1f) },
+                        progress = { (activeTorrentStats.bufferPercent / 100f).coerceIn(0f, 1f) },
                         color = NetflixRed,
                         trackColor = Color.White.copy(alpha = 0.2f),
                         modifier = Modifier.fillMaxWidth(0.5f)
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "${FormatUtils.formatSpeed(torrentStats.downloadSpeedBps)} · ${torrentStats.seeds} seeds · ${torrentStats.peers} peers",
+                        "${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds} seeds · ${activeTorrentStats.peers} peers",
                         style = MaterialTheme.typography.bodyMedium,
                         color = NetflixGreen
                     )
@@ -301,7 +313,10 @@ fun PlayerScreen(
         }
 
         // Error overlay
-        val err = torrentStats.errorMessage ?: playerState.errorMessage
+        val invalidDirectErr = if (!req.stream.isP2p && resolvedPlaybackUrl == null) {
+            "Invalid stream URL. Please choose another stream."
+        } else null
+        val err = activeTorrentStats.errorMessage ?: invalidDirectErr ?: playerState.errorMessage
         if (err != null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -389,8 +404,8 @@ fun PlayerScreen(
                             req.subtitle?.let { append(it).append(" · ") }
                             append(if (playerState.activeDecoderIsHardware) "HW" else "SW")
                             if (playerState.fellBackToSoftware) append(" (auto fallback)")
-                            if (req.stream.isP2p && torrentStats.isActive) {
-                                append(" · ${FormatUtils.formatSpeed(torrentStats.downloadSpeedBps)} · ${torrentStats.seeds}s")
+                            if (req.stream.isP2p && activeTorrentStats.isActive) {
+                                append(" · ${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds}s")
                             }
                         }
                         Text(metaLine, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1)
@@ -537,7 +552,10 @@ fun PlayerScreen(
                             Text("Audio Tracks", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
-                    items(playerState.audioTracks, key = { "a:${it.id}" }) { track ->
+                    itemsIndexed(
+                        playerState.audioTracks,
+                        key = { idx, t -> "a:${t.id}:$idx" }
+                    ) { _, track ->
                         Text(
                             text = (if (track.isSelected) "● " else "○ ") + track.name,
                             color = if (track.isSelected) NetflixRed else Color.White,
@@ -558,7 +576,10 @@ fun PlayerScreen(
                             Text("Embedded Subtitles", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
-                    items(playerState.subtitleTracks, key = { "s:${it.id}" }) { track ->
+                    itemsIndexed(
+                        playerState.subtitleTracks,
+                        key = { idx, t -> "s:${t.id}:$idx" }
+                    ) { _, track ->
                         Text(
                             text = (if (track.isSelected) "● " else "○ ") + track.name,
                             color = if (track.isSelected) NetflixRed else Color.White,
@@ -576,7 +597,10 @@ fun PlayerScreen(
                             Spacer(Modifier.height(8.dp))
                             Text("Add-on Subtitles", color = Color.White, fontWeight = FontWeight.Bold)
                         }
-                        items(req.externalSubtitles, key = { "ext:${it.url}" }) { sub ->
+                        itemsIndexed(
+                            req.externalSubtitles,
+                            key = { idx, sub -> "ext:${sub.url}:$idx" }
+                        ) { _, sub ->
                             Text(
                                 text = "${sub.label} (${sub.language})",
                                 color = Color.White.copy(alpha = 0.9f),

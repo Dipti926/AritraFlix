@@ -127,13 +127,36 @@ class TorrentEngine @Inject constructor(
         }
     }
 
+    fun beginRequest(): Long {
+        val nextGen = synchronized(lock) {
+            stopInternal(clearCurrentFiles = false)
+            sessionGeneration += 1L
+            sessionGeneration
+        }
+        _stats.value = TorrentStats(
+            requestId = nextGen,
+            isActive = true,
+            isReady = false,
+            statusText = "Starting P2P engine…"
+        )
+        return nextGen
+    }
+
+    fun stopAsync(clearCache: Boolean = false) {
+        scope.launch {
+            runCatching { stop(clearCache) }
+        }
+    }
+
     suspend fun startStream(
         source: StreamSource,
         prebufferPercent: Float,
-        cacheLimitMb: Int
+        cacheLimitMb: Int,
+        requestId: Long? = null
     ) = withContext(Dispatchers.IO) {
         val magnet = buildMagnetUri(source) ?: run {
             _stats.value = TorrentStats(
+                requestId = requestId ?: sessionGeneration,
                 isActive = false,
                 errorMessage = "Invalid stream: missing valid infoHash or magnet URI."
             )
@@ -141,42 +164,44 @@ class TorrentEngine @Inject constructor(
         }
 
         val myGen: Long
+        val sm: SessionManager
         try {
-            synchronized(lock) {
+            myGen = synchronized(lock) {
                 stopInternal(clearCurrentFiles = false)
-                runCatching { cacheDir.mkdirs() }
-                runCatching { evictCacheIfNeeded(cacheLimitMb) }
-
-                sessionGeneration += 1L
-                myGen = sessionGeneration
-                activeStreamToken = "stream_${myGen}"
+                sessionGeneration = if (requestId != null && requestId > sessionGeneration) requestId else sessionGeneration + 1L
+                activeStreamToken = "stream_${sessionGeneration}"
                 currentHeadPiece = 0
                 lastAppliedHeadPiece = -1
-
-                _stats.value = TorrentStats(
-                    isActive = true,
-                    isReady = false,
-                    statusText = "Connecting to DHT & peers…"
-                )
-
-                ensureSessionStarted()
-                ensureProxyStarted()
-
-                val sm = sessionManager ?: run {
-                    _stats.value = TorrentStats(
-                        isActive = false,
-                        errorMessage = "Failed to initialize P2P session."
-                    )
-                    return@withContext
-                }
                 val parsedFileIdx = source.fileIdx ?: -1
                 if (parsedFileIdx >= 0) {
                     activeFileIndex = parsedFileIdx
                 }
-                sm.download(magnet, cacheDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                sessionGeneration
             }
+
+            _stats.value = TorrentStats(
+                requestId = myGen,
+                isActive = true,
+                isReady = false,
+                statusText = "Connecting to trackers & peers…"
+            )
+
+            runCatching { cacheDir.mkdirs() }
+            runCatching { evictCacheIfNeeded(cacheLimitMb) }
+
+            sm = ensureSessionStarted() ?: run {
+                _stats.value = TorrentStats(
+                    requestId = myGen,
+                    isActive = false,
+                    errorMessage = "Failed to initialize P2P native engine."
+                )
+                return@withContext
+            }
+            ensureProxyStarted()
+            sm.download(magnet, cacheDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
         } catch (t: Throwable) {
             _stats.value = TorrentStats(
+                requestId = requestId ?: sessionGeneration,
                 isActive = false,
                 errorMessage = "Could not start P2P stream: ${t.message ?: "unexpected error"}"
             )
@@ -234,6 +259,7 @@ class TorrentEngine @Inject constructor(
                     }
 
                     _stats.value = TorrentStats(
+                        requestId = myGen,
                         isActive = true,
                         isReady = readySignaled,
                         statusText = when {
@@ -315,35 +341,42 @@ class TorrentEngine @Inject constructor(
         }
     }
 
-    private fun ensureSessionStarted() {
-        if (sessionManager != null) return
-        val pack = SettingsPack().apply {
-            setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(), Constants.DEFAULT_DHT_ROUTERS.joinToString(","))
-            setBoolean(settings_pack.bool_types.enable_dht.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
-            setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
-            setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
-            setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true)
-            setBoolean(settings_pack.bool_types.strict_end_game_mode.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_outgoing_tcp.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_incoming_tcp.swigValue(), true)
-            setBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue(), true)
-            setBoolean(settings_pack.bool_types.validate_https_trackers.swigValue(), false)
-            setInteger(settings_pack.int_types.connections_limit.swigValue(), 280)
-            setInteger(settings_pack.int_types.connection_speed.swigValue(), 50)
-            setInteger(settings_pack.int_types.peer_connect_timeout.swigValue(), 4)
-            setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 2)
-            setInteger(settings_pack.int_types.request_timeout.swigValue(), 6)
-            setInteger(settings_pack.int_types.max_out_request_queue.swigValue(), 2000)
-            setInteger(settings_pack.int_types.aio_threads.swigValue(), 6)
+    private fun ensureSessionStarted(): SessionManager? {
+        synchronized(lock) {
+            sessionManager?.let { return it }
         }
-        val sm = SessionManager()
-        sm.addListener(alertListener)
-        sm.start(SessionParams(pack))
-        sessionManager = sm
+        return runCatching {
+            val pack = SettingsPack().apply {
+                setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(), Constants.DEFAULT_DHT_ROUTERS.joinToString(","))
+                setBoolean(settings_pack.bool_types.enable_dht.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
+                setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
+                setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
+                setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true)
+                setBoolean(settings_pack.bool_types.strict_end_game_mode.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_outgoing_tcp.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_incoming_tcp.swigValue(), true)
+                setBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue(), true)
+                setBoolean(settings_pack.bool_types.validate_https_trackers.swigValue(), false)
+                setInteger(settings_pack.int_types.connections_limit.swigValue(), 280)
+                setInteger(settings_pack.int_types.connection_speed.swigValue(), 50)
+                setInteger(settings_pack.int_types.peer_connect_timeout.swigValue(), 4)
+                setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), 2)
+                setInteger(settings_pack.int_types.request_timeout.swigValue(), 6)
+                setInteger(settings_pack.int_types.max_out_request_queue.swigValue(), 2000)
+                setInteger(settings_pack.int_types.aio_threads.swigValue(), 6)
+            }
+            val sm = SessionManager()
+            sm.addListener(alertListener)
+            sm.start(SessionParams(pack))
+            synchronized(lock) {
+                sessionManager = sm
+            }
+            sm
+        }.getOrNull()
     }
 
     private fun ensureProxyStarted() {
@@ -510,8 +543,8 @@ class TorrentEngine @Inject constructor(
 
     private fun computePrebufferTargetBytes(fileLen: Long, prebufferPercent: Float): Long {
         val pctBytes = (fileLen * (prebufferPercent.coerceIn(0.5f, 15f) / 100.0)).toLong()
-        val floorBytes = min(fileLen, 4L * 1024L * 1024L)
-        val capBytes = min(fileLen, 24L * 1024L * 1024L)
+        val floorBytes = min(fileLen, 1536L * 1024L) // 1.5 MB floor for rapid start
+        val capBytes = min(fileLen, 12L * 1024L * 1024L) // 12 MB cap so large 4K files start quickly
         return pctBytes.coerceIn(floorBytes, capBytes)
     }
 
@@ -537,11 +570,19 @@ class TorrentEngine @Inject constructor(
             }
             else -> return null
         }
-        if (source.trackers.isEmpty()) return baseMagnet
-        val trackerParams = source.trackers.distinct().joinToString("") { tracker ->
+        val mergedTrackers = (source.trackers + Constants.DEFAULT_TRACKERS)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val missingTrackers = mergedTrackers.filter { tracker ->
+            val encoded = URLEncoder.encode(tracker, StandardCharsets.UTF_8.name())
+            !baseMagnet.contains(tracker, ignoreCase = true) && !baseMagnet.contains(encoded, ignoreCase = true)
+        }
+        if (missingTrackers.isEmpty()) return baseMagnet
+        val trackerParams = missingTrackers.joinToString("") { tracker ->
             "&tr=${URLEncoder.encode(tracker, StandardCharsets.UTF_8.name())}"
         }
-        return if (baseMagnet.contains("&tr=")) baseMagnet else "$baseMagnet$trackerParams"
+        return "$baseMagnet$trackerParams"
     }
 
     private fun computeDirSize(dir: File): Long {

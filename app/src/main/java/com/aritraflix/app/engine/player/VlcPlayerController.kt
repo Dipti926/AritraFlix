@@ -283,12 +283,6 @@ class VlcPlayerController(
                 }
             }
 
-            externalSubtitles.firstOrNull()?.let { firstSub ->
-                runCatching {
-                    media.addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, 4, firstSub.url))
-                }
-            }
-
             mp.media = media
             media.release()
             _state.value = _state.value.copy(

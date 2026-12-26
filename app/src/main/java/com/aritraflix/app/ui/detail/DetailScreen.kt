@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -292,7 +293,10 @@ fun DetailScreen(
                                 Text("Cast", style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(8.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(details.cast, key = { "${it.name}:${it.role}" }) { member ->
+                                    itemsIndexed(
+                                        details.cast,
+                                        key = { idx, member -> "${member.name}:${member.role}:$idx" }
+                                    ) { _, member ->
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier.width(82.dp)
@@ -357,7 +361,10 @@ fun DetailScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    items(details.seasons, key = { it.seasonNumber }) { s ->
+                                    itemsIndexed(
+                                        details.seasons,
+                                        key = { idx, s -> "${s.seasonNumber}:$idx" }
+                                    ) { _, s ->
                                         val selected = s.seasonNumber == (activeSeasonObj?.seasonNumber ?: 1)
                                         FilterChip(
                                             selected = selected,
@@ -376,7 +383,10 @@ fun DetailScreen(
                             }
                         }
 
-                        items(activeSeasonObj?.episodes.orEmpty(), key = { it.id }) { ep ->
+                        itemsIndexed(
+                            activeSeasonObj?.episodes.orEmpty(),
+                            key = { idx, ep -> "${ep.id}:$idx" }
+                        ) { _, ep ->
                             Surface(
                                 color = NetflixSurface,
                                 shape = RoundedCornerShape(8.dp),
@@ -447,6 +457,7 @@ fun DetailScreen(
             StreamSelectionBottomSheet(
                 title = titleLabel,
                 streams = state.streams,
+                addonStatuses = state.addonStreamStatuses,
                 isLoading = state.isLoadingStreams,
                 onSelectStream = { stream -> viewModel.selectManualStream(stream, onPlay) },
                 onDismiss = viewModel::dismissStreamSheet

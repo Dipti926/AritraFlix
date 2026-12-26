@@ -59,11 +59,19 @@ class PlayerViewModel @Inject constructor(
 
     val torrentStats: StateFlow<TorrentStats> = torrentEngine.stats
 
+    private val _expectedTorrentRequestId = MutableStateFlow(0L)
+    val expectedTorrentRequestId: StateFlow<Long> = _expectedTorrentRequestId.asStateFlow()
+
     private var hasStartedScrobble = false
     private var lastSavedPosMs = 0L
 
     fun prepareStreamIfP2p(request: PlaybackRequest) {
-        if (!request.stream.isP2p) return
+        if (!request.stream.isP2p) {
+            _expectedTorrentRequestId.value = 0L
+            return
+        }
+        val reqId = runCatching { torrentEngine.beginRequest() }.getOrDefault(0L)
+        _expectedTorrentRequestId.value = reqId
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             if (!com.aritraflix.app.domain.usecase.StreamRanker.isPlayable(request.stream)) {
                 return@launch
@@ -73,7 +81,8 @@ class PlayerViewModel @Inject constructor(
             torrentEngine.startStream(
                 source = request.stream,
                 prebufferPercent = s.prebufferPercent,
-                cacheLimitMb = s.cacheLimitMb
+                cacheLimitMb = s.cacheLimitMb,
+                requestId = reqId
             )
         }
     }
@@ -109,12 +118,11 @@ class PlayerViewModel @Inject constructor(
             scrobble(request, "stop", positionMs, durationMs)
         }
         if (request?.stream?.isP2p == true) {
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val clearOnClose = preferencesStore.settingsFlow.first().clearCacheOnClose
-                TorrentEngineService.stop(context, clearCache = clearOnClose)
-                torrentEngine.stop(clearCache = clearOnClose)
-            }
+            val clearOnClose = settings.value.clearCacheOnClose
+            TorrentEngineService.stop(context, clearCache = clearOnClose)
+            torrentEngine.stopAsync(clearCache = clearOnClose)
         }
+        _expectedTorrentRequestId.value = 0L
         playbackSessionHolder.clear()
     }
 

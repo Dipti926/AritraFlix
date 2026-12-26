@@ -179,4 +179,19 @@ class AddonJsonParserTest {
         assertEquals(321, streams[3].seeders)
         assertEquals(null, streams[3].fileIdx)
     }
+
+    @Test
+    fun `assigns unique ids when addon returns duplicate infoHash entries`() {
+        val json = """
+            {
+              "streams": [
+                { "name": "Mirror 1", "title": "1080p 👤 50", "infoHash": "0123456789abcdef0123456789abcdef01234567" },
+                { "name": "Mirror 2", "title": "1080p 👤 50", "infoHash": "0123456789abcdef0123456789abcdef01234567" }
+              ]
+            }
+        """.trimIndent()
+        val streams = AddonJsonParser.parseStreams(json, "DupProvider")
+        assertEquals(2, streams.size)
+        assertEquals(2, streams.map { it.id }.toSet().size)
+    }
 }

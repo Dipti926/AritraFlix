@@ -39,7 +39,7 @@ data class AppSettings(
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val streamSelectionMode: StreamSelectionMode = StreamSelectionMode.MANUAL,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
-    val prebufferPercent: Float = 3.0f,
+    val prebufferPercent: Float = 1.5f,
     val cacheLimitMb: Int = 2048,
     val clearCacheOnClose: Boolean = false,
     val tmdbEnrichmentEnabled: Boolean = false
@@ -230,6 +230,7 @@ data class TrackingAccountStatus(
 )
 
 data class TorrentStats(
+    val requestId: Long = 0L,
     val isActive: Boolean = false,
     val isReady: Boolean = false,
     val statusText: String = "",
@@ -244,6 +245,19 @@ data class TorrentStats(
     val peers: Int = 0,
     val streamUrl: String? = null,
     val errorMessage: String? = null
+)
+
+data class AddonStreamStatus(
+    val addonName: String,
+    val isLoading: Boolean,
+    val streamCount: Int = 0,
+    val errorMessage: String? = null
+)
+
+data class StreamSearchProgress(
+    val streams: List<StreamSource> = emptyList(),
+    val statuses: List<AddonStreamStatus> = emptyList(),
+    val isAnyLoading: Boolean = false
 )
 
 data class PlaybackRequest(

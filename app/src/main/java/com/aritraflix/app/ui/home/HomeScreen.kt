@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
@@ -204,7 +205,10 @@ fun HomeScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(resumable, key = { "${it.mediaId}:${it.episodeId.orEmpty()}" }) { entry ->
+                                    itemsIndexed(
+                                        resumable,
+                                        key = { idx, entry -> "${entry.mediaId}:${entry.episodeId.orEmpty()}:$idx" }
+                                    ) { _, entry ->
                                         PosterCard(
                                             item = CatalogItem(
                                                 id = entry.mediaId,
@@ -222,7 +226,10 @@ fun HomeScreen(
                     }
 
                     // Catalog carousels from Nuvio Catalog & user-configured add-ons
-                    items(state.rows, key = { it.id }) { row ->
+                    itemsIndexed(
+                        state.rows,
+                        key = { rIdx, row -> "${row.id}:$rIdx" }
+                    ) { _, row ->
                         Column(modifier = Modifier.padding(top = 18.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +252,10 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(row.items, key = { "${row.id}:${it.id}" }) { item ->
+                                itemsIndexed(
+                                    row.items,
+                                    key = { iIdx, item -> "${row.id}:${item.id}:$iIdx" }
+                                ) { _, item ->
                                     PosterCard(
                                         item = item,
                                         onClick = { onOpenDetail(item.type, item.id, item.addonUrl) }

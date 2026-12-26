@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -208,6 +209,7 @@ fun HeroGradientOverlay(modifier: Modifier = Modifier) {
 fun StreamSelectionBottomSheet(
     title: String,
     streams: List<StreamSource>,
+    addonStatuses: List<com.aritraflix.app.domain.model.AddonStreamStatus> = emptyList(),
     isLoading: Boolean,
     onSelectStream: (StreamSource) -> Unit,
     onDismiss: () -> Unit
@@ -243,7 +245,48 @@ fun StreamSelectionBottomSheet(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(12.dp))
+
+            if (addonStatuses.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    addonStatuses.forEach { st ->
+                        val label = when {
+                            st.isLoading -> "${st.addonName}…"
+                            st.errorMessage != null && st.streamCount == 0 -> "${st.addonName}: err"
+                            else -> "${st.addonName}: ${st.streamCount}"
+                        }
+                        Surface(
+                            color = if (st.streamCount > 0) NetflixGreen.copy(alpha = 0.16f) else NetflixSurfaceElevated,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(
+                                0.5.dp,
+                                if (st.streamCount > 0) NetflixGreen.copy(alpha = 0.5f) else NetflixDivider
+                            )
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                color = if (st.streamCount > 0) NetflixGreen else NetflixTextSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isLoading && streams.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    color = NetflixRed,
+                    trackColor = NetflixSurfaceElevated,
+                    modifier = Modifier.fillMaxWidth().height(2.dp)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             when {
                 isLoading && streams.isEmpty() -> {
@@ -275,7 +318,10 @@ fun StreamSelectionBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.height(420.dp)
                     ) {
-                        items(streams, key = { it.id }) { stream ->
+                        itemsIndexed(
+                            streams,
+                            key = { idx, s -> "${s.id}:$idx" }
+                        ) { _, stream ->
                             Surface(
                                 color = NetflixSurfaceElevated,
                                 shape = RoundedCornerShape(10.dp),

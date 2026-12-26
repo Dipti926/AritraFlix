@@ -73,18 +73,22 @@ class HomeViewModel @Inject constructor(
             isRefreshing = true,
             errorMessage = null
         )
+        var receivedAny = false
         runCatching {
-            addonRepository.fetchHomeCatalogRows()
-        }.onSuccess { rows ->
-            if (rows.isNotEmpty()) {
-                _uiState.value = HomeUiState(
-                    isLoading = false,
-                    isRefreshing = false,
-                    rows = rows,
-                    heroItem = pickHero(rows),
-                    errorMessage = null
-                )
-            } else if (!keepExistingOnFailure) {
+            addonRepository.observeHomeCatalogRowsProgressive().collect { rows ->
+                if (rows.isNotEmpty()) {
+                    receivedAny = true
+                    _uiState.value = HomeUiState(
+                        isLoading = false,
+                        isRefreshing = true,
+                        rows = rows,
+                        heroItem = pickHero(rows),
+                        errorMessage = null
+                    )
+                }
+            }
+        }.onSuccess {
+            if (!receivedAny && !keepExistingOnFailure && _uiState.value.rows.isEmpty()) {
                 _uiState.value = HomeUiState(
                     isLoading = false,
                     isRefreshing = false,
@@ -97,7 +101,7 @@ class HomeViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 isRefreshing = false,
-                errorMessage = if (keepExistingOnFailure) null else (err.message ?: "Failed to load home catalogs.")
+                errorMessage = if (keepExistingOnFailure || receivedAny) null else (err.message ?: "Failed to load home catalogs.")
             )
         }
     }

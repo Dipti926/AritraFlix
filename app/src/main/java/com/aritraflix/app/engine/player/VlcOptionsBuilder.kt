@@ -31,15 +31,11 @@ object VlcOptionsBuilder {
         val shadowOpacity = if (subtitleStyle.shadowEnabled) 180 else 0
 
         return arrayListOf(
-            "--no-drop-late-frames",
-            "--no-skip-frames",
             "--clock-jitter=0",
-            "--clock-synchro=0",
             "--avcodec-fast",
             "--network-caching=$networkCachingMs",
             "--file-caching=$fileCachingMs",
             "--live-caching=$networkCachingMs",
-            "--sout-mux-caching=1500",
             "--aout=audiotrack,opensles",
             "--freetype-rel-fontsize=$relFontSize",
             "--freetype-color=$colorInt",
@@ -47,18 +43,21 @@ object VlcOptionsBuilder {
             "--freetype-background-color=0",
             "--freetype-outline-thickness=${subtitleStyle.outlineThickness.coerceIn(0, 6)}",
             "--freetype-shadow-opacity=$shadowOpacity",
-            "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}",
-            "--vout=android-display"
+            "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
     }
 
+    /**
+     * Hardware vs Software decoding is primarily controlled via `media.setHWDecoderEnabled(hw, !hw)`.
+     * Only include valid LibVLC 3.x media-level options here (avoid invalid `:hw-dec=1` / `:mediacodec-all`).
+     */
     fun buildMediaDecoderOptions(mode: DecoderMode, useHardwareNow: Boolean): List<String> = when (mode) {
-        DecoderMode.HARDWARE -> listOf(":hw-dec=1", ":mediacodec-dr", ":mediacodec-all")
-        DecoderMode.SOFTWARE -> listOf(":no-hw-dec", ":codec=all")
+        DecoderMode.HARDWARE -> listOf(":codec=mediacodec_ndk,mediacodec_jni,all", ":mediacodec-dr")
+        DecoderMode.SOFTWARE -> listOf(":codec=avcodec,all", ":no-mediacodec-dr")
         DecoderMode.AUTO -> if (useHardwareNow) {
-            listOf(":hw-dec=1", ":mediacodec-dr")
+            listOf(":codec=mediacodec_ndk,mediacodec_jni,all", ":mediacodec-dr")
         } else {
-            listOf(":no-hw-dec", ":codec=all")
+            listOf(":codec=avcodec,all", ":no-mediacodec-dr")
         }
     }
 

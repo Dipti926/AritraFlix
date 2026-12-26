@@ -1,5 +1,6 @@
 -keep class org.videolan.libvlc.** { *; }
 -keep class org.libtorrent4j.** { *; }
+-keep class org.libtorrent4j.swig.** { *; }
 -keep class fi.iki.elonen.** { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 -keepclassmembers class * {

@@ -13,10 +13,12 @@ import com.aritraflix.app.data.remote.TmdbApi
 import com.aritraflix.app.data.remote.TmdbMetadataMerger
 import com.aritraflix.app.domain.model.AddonConfig
 import com.aritraflix.app.domain.model.AddonManifest
+import com.aritraflix.app.domain.model.AddonStreamStatus
 import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.CatalogRow
 import com.aritraflix.app.domain.model.MediaDetails
 import com.aritraflix.app.domain.model.MediaType
+import com.aritraflix.app.domain.model.StreamSearchProgress
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.repository.AddonRepository
@@ -26,15 +28,27 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private data class CachedStreamEntry(
+    val streams: List<StreamSource>,
+    val statuses: List<AddonStreamStatus>,
+    val timestampMs: Long
+)
 
 @Singleton
 class AddonRepositoryImpl @Inject constructor(
@@ -51,11 +65,92 @@ class AddonRepositoryImpl @Inject constructor(
     private val addonApi: AddonApi get() = addonApiLazy.get()
     private val tmdbApi: TmdbApi get() = tmdbApiLazy.get()
 
+    private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
+
     override fun observeAddons(): Flow<List<AddonConfig>> =
         addonDao.observeAll().map { entities -> entities.mapNotNull { it.toDomainOrNull() } }
 
     override suspend fun getCachedHomeCatalogRows(): List<CatalogRow> =
         homeCatalogCache.load()
+
+    override fun observeHomeCatalogRowsProgressive(): Flow<List<CatalogRow>> = channelFlow {
+        ensureDefaultAddonSeeded()
+        val enabled = addonDao.getAll()
+            .filter { it.isEnabled }
+            .mapNotNull { it.toDomainOrNull() }
+            .filter { it.manifest.supportsCatalog }
+
+        val hydrated = enabled.map { config ->
+            if (config.isDefault && config.manifest.catalogs.isEmpty()) {
+                val fresh = runCatching { fetchManifestFromNetwork(config.manifestUrl) }.getOrNull()
+                if (fresh != null) {
+                    addonDao.upsert(
+                        AddonEntity(
+                            manifestUrl = config.manifestUrl,
+                            manifestJson = json.encodeToString(fresh),
+                            isEnabled = config.isEnabled,
+                            sortOrder = config.sortOrder,
+                            isDefault = config.isDefault
+                        )
+                    )
+                    config.copy(manifest = fresh)
+                } else config
+            } else config
+        }
+
+        val orderedTargets = hydrated.flatMap { addon ->
+            addon.manifest.catalogs.take(10).mapIndexed { catIdx, cat ->
+                Triple(addon, cat, catIdx)
+            }
+        }
+        if (orderedTargets.isEmpty()) {
+            send(emptyList())
+            return@channelFlow
+        }
+
+        val mutex = Mutex()
+        val rowsByIndex = LinkedHashMap<Int, CatalogRow>()
+        val emitOrdered: suspend () -> Unit = {
+            val snapshot = mutex.withLock {
+                rowsByIndex.entries.sortedBy { it.key }.map { it.value }
+            }
+            if (snapshot.isNotEmpty()) {
+                send(snapshot)
+            }
+        }
+
+        coroutineScope {
+            orderedTargets.forEachIndexed { globalIdx, (addon, cat, _) ->
+                launch {
+                    val url = "${addon.baseUrl}/catalog/${encodeSeg(cat.type)}/${encodeSeg(cat.id)}.json"
+                    val raw = runCatching { getText(url) }.getOrNull().orEmpty()
+                    if (raw.isBlank()) return@launch
+                    val items = AddonJsonParser.parseCatalog(raw, addon.manifestUrl)
+                    if (items.isEmpty()) return@launch
+                    val row = CatalogRow(
+                        id = "${addon.manifest.id}:${cat.type}:${cat.id}:$globalIdx",
+                        title = if (cat.name.isNotBlank()) cat.name else "${addon.manifest.name} · ${cat.type}",
+                        addonName = addon.manifest.name,
+                        addonManifestUrl = addon.manifestUrl,
+                        mediaType = MediaType.fromApi(cat.type),
+                        catalogId = cat.id,
+                        items = items
+                    )
+                    mutex.withLock { rowsByIndex[globalIdx] = row }
+                    emitOrdered()
+                }
+            }
+        }
+
+        val finalRows = mutex.withLock {
+            rowsByIndex.entries.sortedBy { it.key }.map { it.value }
+        }
+        if (finalRows.isNotEmpty()) {
+            homeCatalogCache.save(finalRows)
+        } else {
+            send(emptyList())
+        }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun ensureDefaultAddonSeeded() = withContext(Dispatchers.IO) {
         if (addonDao.count() > 0) return@withContext
@@ -97,6 +192,7 @@ class AddonRepositoryImpl @Inject constructor(
                 isDefault = false
             )
             addonDao.upsert(entity)
+            streamCache.clear()
             AddonConfig(
                 manifestUrl = normalized,
                 manifest = manifest,
@@ -109,10 +205,12 @@ class AddonRepositoryImpl @Inject constructor(
 
     override suspend fun removeAddon(manifestUrl: String) = withContext(Dispatchers.IO) {
         addonDao.delete(manifestUrl)
+        streamCache.clear()
     }
 
     override suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         addonDao.setEnabled(manifestUrl, enabled)
+        streamCache.clear()
     }
 
     override suspend fun moveAddon(manifestUrl: String, direction: Int) = withContext(Dispatchers.IO) {
@@ -128,57 +226,9 @@ class AddonRepositoryImpl @Inject constructor(
     }
 
     override suspend fun fetchHomeCatalogRows(): List<CatalogRow> = withContext(Dispatchers.IO) {
-        ensureDefaultAddonSeeded()
-        val enabled = addonDao.getAll()
-            .filter { it.isEnabled }
-            .mapNotNull { it.toDomainOrNull() }
-            .filter { it.manifest.supportsCatalog }
-
-        // Refresh placeholder default manifest if it had no catalogs cached yet
-        val hydrated = enabled.map { config ->
-            if (config.isDefault && config.manifest.catalogs.isEmpty()) {
-                val fresh = runCatching { fetchManifestFromNetwork(config.manifestUrl) }.getOrNull()
-                if (fresh != null) {
-                    addonDao.upsert(
-                        AddonEntity(
-                            manifestUrl = config.manifestUrl,
-                            manifestJson = json.encodeToString(fresh),
-                            isEnabled = config.isEnabled,
-                            sortOrder = config.sortOrder,
-                            isDefault = config.isDefault
-                        )
-                    )
-                    config.copy(manifest = fresh)
-                } else config
-            } else config
-        }
-
-        val rows = coroutineScope {
-            hydrated.flatMap { addon ->
-                addon.manifest.catalogs.take(10).map { cat ->
-                    async {
-                        val url = "${addon.baseUrl}/catalog/${encodeSeg(cat.type)}/${encodeSeg(cat.id)}.json"
-                        val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-                        if (raw.isBlank()) return@async null
-                        val items = AddonJsonParser.parseCatalog(raw, addon.manifestUrl)
-                        if (items.isEmpty()) return@async null
-                        CatalogRow(
-                            id = "${addon.manifest.id}:${cat.type}:${cat.id}",
-                            title = if (cat.name.isNotBlank()) cat.name else "${addon.manifest.name} · ${cat.type}",
-                            addonName = addon.manifest.name,
-                            addonManifestUrl = addon.manifestUrl,
-                            mediaType = MediaType.fromApi(cat.type),
-                            catalogId = cat.id,
-                            items = items
-                        )
-                    }
-                }
-            }.awaitAll().filterNotNull()
-        }
-        if (rows.isNotEmpty()) {
-            homeCatalogCache.save(rows)
-        }
-        rows
+        var latest = emptyList<CatalogRow>()
+        observeHomeCatalogRowsProgressive().collect { latest = it }
+        latest
     }
 
     override suspend fun searchCatalogs(query: String): List<CatalogItem> = withContext(Dispatchers.IO) {
@@ -234,21 +284,97 @@ class AddonRepositoryImpl @Inject constructor(
         enrichWithTmdbIfEnabled(details)
     }
 
-    override suspend fun fetchStreams(type: MediaType, id: String): List<StreamSource> = withContext(Dispatchers.IO) {
+    override fun getCachedStreams(type: MediaType, id: String): List<StreamSource>? {
+        val key = "${type.apiValue}:$id"
+        val entry = streamCache[key] ?: return null
+        return if (System.currentTimeMillis() - entry.timestampMs <= STREAM_CACHE_TTL_MS) {
+            entry.streams
+        } else {
+            streamCache.remove(key)
+            null
+        }
+    }
+
+    override fun observeStreamsProgressive(
+        type: MediaType,
+        id: String,
+        forceRefresh: Boolean
+    ): Flow<StreamSearchProgress> = channelFlow {
+        val key = "${type.apiValue}:$id"
+        if (!forceRefresh) {
+            val cached = streamCache[key]
+            if (cached != null && System.currentTimeMillis() - cached.timestampMs <= STREAM_CACHE_TTL_MS) {
+                send(StreamSearchProgress(streams = cached.streams, statuses = cached.statuses, isAnyLoading = false))
+                return@channelFlow
+            }
+        }
+
         val enabled = addonDao.getAll()
             .filter { it.isEnabled }
             .mapNotNull { it.toDomainOrNull() }
             .filter { it.manifest.supportsStream }
 
-        coroutineScope {
-            enabled.map { addon ->
-                async {
-                    val url = "${addon.baseUrl}/stream/${type.apiValue}/${encodeSeg(id)}.json"
-                    val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-                    if (raw.isBlank()) emptyList() else AddonJsonParser.parseStreams(raw, addon.manifest.name)
-                }
-            }.awaitAll().flatten()
+        if (enabled.isEmpty()) {
+            send(StreamSearchProgress(isAnyLoading = false))
+            return@channelFlow
         }
+
+        val mutex = Mutex()
+        val streamsByAddon = LinkedHashMap<Int, List<StreamSource>>()
+        val statusByAddon = ArrayList<AddonStreamStatus>(enabled.map {
+            AddonStreamStatus(addonName = it.manifest.name, isLoading = true)
+        })
+
+        send(StreamSearchProgress(streams = emptyList(), statuses = statusByAddon.toList(), isAnyLoading = true))
+
+        coroutineScope {
+            enabled.forEachIndexed { idx, addon ->
+                launch {
+                    val url = "${addon.baseUrl}/stream/${type.apiValue}/${encodeSeg(id)}.json"
+                    val result = runCatching {
+                        val raw = getText(url)
+                        if (raw.isBlank()) emptyList() else AddonJsonParser.parseStreams(raw, addon.manifest.name)
+                    }
+                    val parsed = result.getOrDefault(emptyList())
+                    val err = result.exceptionOrNull()?.message
+
+                    val snapshot = mutex.withLock {
+                        streamsByAddon[idx] = parsed
+                        statusByAddon[idx] = AddonStreamStatus(
+                            addonName = addon.manifest.name,
+                            isLoading = false,
+                            streamCount = parsed.size,
+                            errorMessage = err
+                        )
+                        val merged = streamsByAddon.entries.sortedBy { it.key }.flatMap { it.value }
+                        val statusesCopy = statusByAddon.toList()
+                        StreamSearchProgress(
+                            streams = merged,
+                            statuses = statusesCopy,
+                            isAnyLoading = statusesCopy.any { it.isLoading }
+                        )
+                    }
+                    send(snapshot)
+                }
+            }
+        }
+
+        val finalEntry = mutex.withLock {
+            CachedStreamEntry(
+                streams = streamsByAddon.entries.sortedBy { it.key }.flatMap { it.value },
+                statuses = statusByAddon.toList(),
+                timestampMs = System.currentTimeMillis()
+            )
+        }
+        if (finalEntry.streams.isNotEmpty()) {
+            streamCache[key] = finalEntry
+        }
+    }.flowOn(Dispatchers.IO)
+
+    override suspend fun fetchStreams(type: MediaType, id: String): List<StreamSource> = withContext(Dispatchers.IO) {
+        var latest = emptyList<StreamSource>()
+        observeStreamsProgressive(type, id, forceRefresh = false).collect { latest = it.streams }
+        latest
     }
 
     override suspend fun fetchSubtitles(type: MediaType, id: String): List<SubtitleTrack> = withContext(Dispatchers.IO) {
@@ -325,5 +451,9 @@ class AddonRepositoryImpl @Inject constructor(
             sortOrder = sortOrder,
             isDefault = isDefault
         )
+    }
+
+    companion object {
+        private const val STREAM_CACHE_TTL_MS = 5 * 60_000L
     }
 }

@@ -52,7 +52,7 @@ app/src/main/java/com/aritraflix/app/
 └── ui/          # Compose Material 3 dark theme, navigation, and screens
 ```
 
-**Tech Stack:** Kotlin 2.0 · Jetpack Compose · Material 3 · Hilt · Coroutines/Flow · Retrofit/OkHttp · `kotlinx.serialization` · Room · DataStore · `EncryptedSharedPreferences` · Coil · LibVLC `3.7.8` · `libtorrent4j` `2.1.0-35` · NanoHTTPD `2.3.1`
+**Tech Stack:** Kotlin 2.0 · Jetpack Compose · Material 3 · Hilt · Coroutines/Flow · Retrofit/OkHttp · `kotlinx.serialization` · Room · DataStore · `EncryptedSharedPreferences` · Coil · LibVLC `3.7.8` · `libtorrent4j` `2.1.0-39` · NanoHTTPD `2.3.1`
 
 **Target:** Android 14 & 15 (`minSdk = 34`, `targetSdk = 35`, `compileSdk = 36`) with `arm64-v8a` and `armeabi-v7a` ABI splits.
 
@@ -97,8 +97,8 @@ Every push of a version tag (`v*`, e.g., `v1.0.1`, `v1.1.0`) triggers [`.github/
 ## Installation
 
 Download the latest signed APK for your device architecture from the [Releases](https://github.com/Dipti926/AritraFlix/releases) page:
-- Most modern Android 14/15 devices: `AritraFlix-v1.0.1-arm64-v8a.apk`
-- Older 32-bit ARM devices: `AritraFlix-v1.0.1-armeabi-v7a.apk`
+- Most modern Android 14/15 devices: `AritraFlix-v1.0.2-arm64-v8a.apk`
+- Older 32-bit ARM devices: `AritraFlix-v1.0.2-armeabi-v7a.apk`
 
 All official releases are signed with the same persistent release certificate so future versions install cleanly as in-place upgrades.
 

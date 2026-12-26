@@ -41,8 +41,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -180,7 +180,7 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.7.8")
 
     // P2P Torrent Engine + Embedded HTTP Range Proxy
-    val libtorrentVersion = "2.1.0-35"
+    val libtorrentVersion = "2.1.0-39"
     implementation("org.libtorrent4j:libtorrent4j:$libtorrentVersion")
     implementation("org.libtorrent4j:libtorrent4j-android-arm64:$libtorrentVersion")
     implementation("org.libtorrent4j:libtorrent4j-android-arm:$libtorrentVersion")

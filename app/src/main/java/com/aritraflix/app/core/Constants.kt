@@ -26,16 +26,31 @@ object Constants {
     /** P2P Torrent engine defaults */
     const val TORRENT_NOTIFICATION_CHANNEL_ID = "aritraflix_p2p_channel"
     const val TORRENT_NOTIFICATION_ID = 4102
-    const val DEFAULT_PREBUFFER_PERCENT = 3.0f
+    const val DEFAULT_PREBUFFER_PERCENT = 1.5f
     const val DEFAULT_CACHE_LIMIT_MB = 2048
-    const val DEFAULT_NETWORK_CACHING_MS = 1800
-    const val DEFAULT_FILE_CACHING_MS = 1000
+    const val DEFAULT_NETWORK_CACHING_MS = 1500
+    const val DEFAULT_FILE_CACHING_MS = 800
 
-    /** Standard public BitTorrent DHT bootstrap nodes & tracker list fallback for peer discovery. */
+    /** Standard public BitTorrent DHT bootstrap nodes for peer discovery. */
     val DEFAULT_DHT_ROUTERS = listOf(
         "router.bittorrent.com:6881",
         "router.utorrent.com:6881",
         "dht.transmissionbt.com:6881",
         "dht.libtorrent.org:25401"
+    )
+
+    /** Fast public BitTorrent trackers appended to magnets/infoHashes so peer discovery does not stall on cold DHT. */
+    val DEFAULT_TRACKERS = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://explodie.org:6969/announce",
+        "udp://tracker.tiny-vps.com:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://zer0day.ch:1337/announce",
+        "udp://tracker.qu.ax:6969/announce",
+        "http://tracker.renfei.net:8080/announce"
     )
 }

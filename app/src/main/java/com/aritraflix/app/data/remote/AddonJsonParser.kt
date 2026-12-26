@@ -288,7 +288,7 @@ object AddonJsonParser {
                 rawInfoHash.isNotBlank() -> {
                     if (!FormatUtils.isValidInfoHash(rawInfoHash)) return@mapIndexedNotNull null
                     StreamSource(
-                        id = "$addonName:p2p:$rawInfoHash:${fileIdx ?: -1}",
+                        id = "$addonName:p2p:$rawInfoHash:${fileIdx ?: -1}:$idx",
                         kind = StreamKind.TORRENT_INFOHASH,
                         sourceAddonName = addonName,
                         title = streamName.ifBlank { addonName },

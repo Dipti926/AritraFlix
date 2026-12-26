@@ -6,6 +6,7 @@ import com.aritraflix.app.domain.model.CatalogRow
 import com.aritraflix.app.domain.model.DeviceAuthSession
 import com.aritraflix.app.domain.model.MediaDetails
 import com.aritraflix.app.domain.model.MediaType
+import com.aritraflix.app.domain.model.StreamSearchProgress
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.model.TrackingAccountStatus
@@ -22,9 +23,12 @@ interface AddonRepository {
     suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean)
     suspend fun moveAddon(manifestUrl: String, direction: Int)
     suspend fun getCachedHomeCatalogRows(): List<CatalogRow>
+    fun observeHomeCatalogRowsProgressive(): Flow<List<CatalogRow>>
     suspend fun fetchHomeCatalogRows(): List<CatalogRow>
     suspend fun searchCatalogs(query: String): List<CatalogItem>
     suspend fun fetchMeta(type: MediaType, id: String, preferredAddonUrl: String? = null): MediaDetails?
+    fun getCachedStreams(type: MediaType, id: String): List<StreamSource>?
+    fun observeStreamsProgressive(type: MediaType, id: String, forceRefresh: Boolean = false): Flow<StreamSearchProgress>
     suspend fun fetchStreams(type: MediaType, id: String): List<StreamSource>
     suspend fun fetchSubtitles(type: MediaType, id: String): List<SubtitleTrack>
 }

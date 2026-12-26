@@ -2,6 +2,31 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.0.2] - 2026-12-26
+
+Major startup speed, progressive stream loading, and Play force-close fixes modeled on NuvioMobile-Fast patterns.
+
+### Fixed
+- **Play Force-Close & Native Compatibility (Android 14/15)**
+  - Upgraded `libtorrent4j` from `2.1.0-35` to `2.1.0-39` (NDK r29, OpenSSL 3.5.5, Boost 1.90, high-priority tracker announcements, and improved Android mmap/filename stability & 16KB page compatibility)
+  - Fixed Compose `LazyColumn`/`LazyRow`/`LazyVerticalGrid` duplicate-key crashes across `StreamSelectionBottomSheet`, `DetailScreen`, `HomeScreen`, `SearchScreen`, and `PlayerScreen` (`itemsIndexed` keys + unique `:$idx` suffix on `StreamSource.id`)
+  - Removed invalid LibVLC 3.x flags (`:hw-dec=1`, `:mediacodec-all`, `--clock-synchro=0`, `--sout-mux-caching`) and moved HW/SW decoding control strictly to `media.setHWDecoderEnabled(hw, !hw)` with valid `:codec=` options
+  - Removed eager remote subtitle `media.addSlave()` before `mp.play()` so slow/failing subtitle hosts cannot stall or break video playback (external subtitles remain selectable in the Audio & Subtitles dialog)
+  - Fixed `PlayerViewModel.onClosePlayer()` cancelling `torrentEngine.stop()` before teardown completed by adding uncancellable `TorrentEngine.stopAsync()` on the engine's `SupervisorJob` scope
+  - Added `TorrentStats.requestId` session tracking so closing one P2P stream and opening another can never attach LibVLC to a stale loopback URL
+  - Stopped holding `synchronized(lock)` across native `SessionManager.start()` / `download()`, and guarded `ensureSessionStarted()` against native load errors
+- **Faster App Startup & Manual Stream Loading**
+  - Added progressive `observeHomeCatalogRowsProgressive()` Flow so each Home catalog row renders immediately as it finishes instead of waiting for the slowest catalog
+  - Added progressive `observeStreamsProgressive()` Flow + 5-minute in-memory stream cache + live per-add-on status pills inside `StreamSelectionBottomSheet` (streams appear in real time as each add-on responds)
+  - Decoupled external subtitle fetching from stream discovery so slow subtitle add-ons never block the Manual stream picker or Auto (Best Seed) playback
+  - Added speculative movie stream pre-warming on `DetailScreen` load and immediate cancellation of remaining stream HTTP requests when the user presses Play
+  - Tuned OkHttp `ConnectionPool(16, 5m)`, `Dispatcher(maxRequests = 48, maxRequestsPerHost = 12)`, and tighter `6s`/`8s`/`8s` timeouts
+  - Added `Constants.DEFAULT_TRACKERS` (appended deduplicated to every magnet/`infoHash`) and lowered default P2P pre-buffer (`1.5%`, `1.5 MB` floor / `12 MB` cap) for dramatically faster peer discovery and start-to-play latency
+
+### Changed
+- Bumped `versionCode` to `3`, `versionName` to `1.0.2`
+- Added ProGuard keep rule for `org.libtorrent4j.swig.**`
+
 ## [v1.0.1] - 2026-12-26
 
 Stability, startup performance, and stream ranking release.
