@@ -2,6 +2,24 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.2.1] - 2026-12-26
+
+Sleek new **Netflix-style player seekbar**, completely redesigned Aperture-inspired repository homepage &amp; GitHub Pages landing website, flagship **iQOO 13 &amp; Vivo X300** hero banner with authentic screenshots, and full credits.
+
+### Improved
+- **Netflix-Style Player Seekbar**
+  - Replaced stock Material `Slider` with a custom slim rounded crimson track (`3.5dp` resting → `6dp` while scrubbing) with buffered progress indicator and smooth spring-animated circular thumb (`13dp` → `19dp` with soft outer halo while dragging)
+  - Added a **floating live timestamp preview pill** directly above the thumb while scrubbing, showing target time + seek delta (`+1m 25s`), committing cleanly on drag release for zero stutter
+  - Added **Netflix-style remaining time** on the right (`-01:12:04`), tappable to toggle between remaining time and total duration
+- **Repository Homepage &amp; Landing Webpage**
+  - Redesigned `README.md` inspired by [Clash-Projects/aperture](https://github.com/Clash-Projects/aperture) with adaptive dark/light divider, 3-step flow, and 6-card features SVGs
+  - Generated studio **hero banner** showcasing authentic AritraFlix captures inside **iQOO 13** and **Vivo X300** flagship phone mockups, plus a 4-phone **Screenshots** showcase (`Home`, `Library & Watch Stats`, `Trakt & Simkl`, `Playback & LibVLC`)
+  - Added responsive dark landing webpage at `docs/index.html` with interactive screenshot lightbox and live GitHub Releases download links
+  - Added comprehensive **Credits &amp; Acknowledgments**, **Privacy**, **FAQ**, and **Build from Source** sections
+
+### Changed
+- Bumped `versionCode` to `10`, `versionName` to `1.2.1`
+
 ## [v1.2.0] - 2026-12-26
 
 Restored plain, crisp Nuvio-style subtitles (zero drop shadow, zero background box) and introduced the new **Library** tab with custom playlists, categorized Watching/Completed/Movies/Series views, detailed Watch Stats, and Trakt/Simkl/Nuvio Library sync.

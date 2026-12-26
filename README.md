@@ -1,121 +1,235 @@
-# AritraFlix
+<div align="center">
+  <img src="assets/readme/hero_banner.png" width="100%" alt="AritraFlix: Minimalist Android movie & series streaming powered by LibVLC, Nuvio P2P, and your add-ons — showcased on iQOO 13 and Vivo X300" />
+  <br />
+  <br />
+  <sub>An open-source, minimalist movie &amp; TV streaming client for Android 14/15 — powered exclusively by LibVLC and Nuvio P2P.</sub>
+  <br />
+  <br />
+  <p>
+    <a href="https://github.com/Dipti926/AritraFlix/releases/latest">
+      <img src="https://img.shields.io/github/v/release/Dipti926/AritraFlix?style=for-the-badge&label=RELEASE&color=E50914&labelColor=111114&logo=github&logoColor=white" alt="Latest Release" />
+    </a>
+    <a href="https://github.com/Dipti926/AritraFlix/releases">
+      <img src="https://img.shields.io/github/downloads/Dipti926/AritraFlix/total?style=for-the-badge&label=DOWNLOADS&color=22C55E&labelColor=111114&logo=android&logoColor=white" alt="Total Downloads" />
+    </a>
+    <a href="https://github.com/Dipti926/AritraFlix/stargazers">
+      <img src="https://img.shields.io/github/stars/Dipti926/AritraFlix?style=for-the-badge&label=STARS&color=F59E0B&labelColor=111114&logo=github&logoColor=white" alt="GitHub Stars" />
+    </a>
+    <a href="#download">
+      <img src="https://img.shields.io/badge/ANDROID-14%20%7C%2015%2B-38BDF8?style=for-the-badge&labelColor=111114&logo=android&logoColor=38BDF8" alt="Android 14/15+" />
+    </a>
+  </p>
+  <p>
+    <a href="https://github.com/Dipti926/AritraFlix/releases/latest">
+      <img src="https://img.shields.io/badge/Download%20APK-Latest%20Release-E50914?style=for-the-badge&labelColor=111114&logo=android&logoColor=white" alt="Download Latest APK" />
+    </a>
+    &nbsp;
+    <a href="https://dipti926.github.io/AritraFlix/">
+      <img src="https://img.shields.io/badge/Landing%20Page-Live%20Site-1F2937?style=for-the-badge&labelColor=111114&logo=googlechrome&logoColor=white" alt="Landing Page" />
+    </a>
+    &nbsp;
+    <a href="CHANGELOG.md">
+      <img src="https://img.shields.io/badge/Changelog-View%20Notes-1F2937?style=for-the-badge&labelColor=111114&logo=bookstack&logoColor=white" alt="Changelog" />
+    </a>
+  </p>
+</div>
 
-A minimal, native Android movie and TV streaming client built from the ground up with **Kotlin**, **Jetpack Compose**, **LibVLC**, and **`libtorrent4j`**—featuring a clean Netflix-inspired dark UI (`#141414` background, `#E50914` accent) and full support for the **Stremio / Nuvio Add-on HTTP protocol**.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-> **Disclaimer:** AritraFlix is a generic media player and add-on protocol client. It does **not** bundle, host, or hardcode any copyrighted media streams or torrent indexes. Users are responsible for the add-ons they install and for complying with applicable laws in their jurisdiction.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flow-dark.svg" />
+    <img src="assets/readme/flow-light.svg" alt="01 Connect Add-ons, 02 Discover & Pick, 03 Stream & Track" width="100%" />
+  </picture>
+</p>
 
----
+### Features
 
-## Key Features
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg" />
+    <img src="assets/readme/features-light.svg" alt="AritraFlix features: LibVLC Exclusively, Nuvio P2P Engine, Stremio & Nuvio Add-ons, Library & Watch Stats, Trakt & Simkl Sync, M3 Expressive Design" width="100%" />
+  </picture>
+</p>
 
-- **Material 3 Expressive Dark UI**
-  - Deep obsidian `#09090B` theme, bold typography, rounded cards/sheets, pill buttons, and a floating translucent pill bottom nav bar
-  - Full-bleed hero billboard banner (`Play`, `More Info`) and horizontally scrolling big rounded poster carousels (`152.dp`, title + year)
-  - Detail screen with backdrop header, synopsis, cast/crew, year/runtime/rating, Trakt/Simkl watched toggle, episode picker, and stream selection modal
-  - Minimal navigation: **Home**, **Search**, **Add-ons**, and **Settings**
-- **Stremio & Nuvio Add-on Protocol**
-  - Implements `manifest.json`, `/catalog/{type}/{id}.json`, `/meta/{type}/{id}.json`, `/stream/{type}/{id}.json`, and `/subtitles/{type}/{id}.json`
-  - Pre-configured default active home catalog (**Nuvio Catalog**) easily swappable in `Constants.kt`
-  - Add, remove, enable/disable, and reorder any Stremio or Nuvio HTTPS add-on manifest
-  - Supports direct HTTP streams, torrent `infoHash` entries, `magnet:` URIs, and external subtitles
-- **Exclusive LibVLC 3.7.8 Media Engine** *(Zero ExoPlayer / Media3)*
-  - Lifecycle-safe Compose `AndroidView` wrapping `LibVLC`, `MediaPlayer`, and `VLCVideoLayout`
-  - Immersive fullscreen landscape player with brightness/volume vertical gestures and double-tap ±10s seek
-  - **Audio Boost & Night Mode Overlay:** Audio Delay (`±0.100s` + Reset), Amplification (`-6..+12 dB` + `Keep for next videos`), and Night Mode (`Off / Light / Medium / Strong`) using LibVLC's native 10-band Equalizer
-  - **Decoding Toggle:** `Auto` (Hardware → Software fallback), `Hardware` (`MediaCodec`), and `Software` (`:codec=all` / `:no-hw-dec`)
-  - **Subtitles:** Embedded tracks (`SRT`, `ASS/SSA`, `PGS`, `VobSub`), external add-on subtitles, and local `.srt`/`.vtt` files
-  - Persistent subtitle customization: font size, color, background box/opacity, vertical offset, outline thickness, drop shadow, and delay (`+/- ms`)
-  - Low-latency loopback P2P caching (`650ms` network / `350ms` file) for instant start-to-play and smooth buffering
-- **Stutter-Free P2P Streaming (`Nuvio Engine v0.1.9`)**
-  - Dedicated `TorrentEngineService` foreground service for reliable Android 14/15 streaming
-  - Powered by **`NuvioMedia/nuvio-engine` `v0.1.9`** (`libnuvio_engine.so`) — C++20 libtorrent core with POSIX disk I/O (no Android 15 `mmap` abort), zero `libdatachannel`/`RTC worker` Scudo crashes, zero `libc++_shared.so` conflict, and 16KB (`0x4000`) `arm64-v8a` alignment
-  - Built-in playback-aware piece scheduling, block-start, connect boost, Memory/Disk caching, and embedded loopback HTTP `Range` streaming
-  - **P2P Streaming Settings:** toggle on/off, hide stats, `Soft`/`Balanced`/`Fast` profile, `Memory`/`2 GB`/`5 GB`/`10 GB` cache size, and cache clearing
-  - **Auto (Best Seed)** vs **Manual** stream selection toggle in both Settings and Detail screens
-- **Tracking & Optional TMDB Enrichment**
-  - **Trakt** & **Simkl** styled cards with OAuth2 device-code/PIN login, `Sync now` refresh, clear HTTP error diagnostics, automatic scrobbling, and configurable watched threshold (`50%–95%`, default `80%`)
-  - Optional **TMDB** enrichment toggle (API key stored securely in `EncryptedSharedPreferences`) for HD backdrops, logos, cast portraits, ratings, and episode stills
+<details>
+<summary><strong>Full technical specs &amp; engine details</strong></summary>
 
----
+- **Exclusively LibVLC (`3.7.8`):** **Zero ExoPlayer / Media3 dependencies.** Supports Hardware (`MediaCodec`), Software (`FFmpeg/VLC`), and `Auto (HW → SW fallback)` decoding, `TextureView` proportional `Auto` / `Fit` / `Fill` / `Zoom` scaling (zero stretch), real-time GPU `ColorMatrix` **Picture** sliders (**Brightness**, **Contrast**, **Saturation**), Night Mode EQ (`Off` / `Light` / `Medium` / `Strong`) + Amplification (`-6 dB` to `+12 dB`), **Audio & Subtitle Sync**, live **Stream Info** dialog (resolution, FPS, codec, bitrate, channels, sample rate, dropped frames, swarm speed), and a **Netflix-style seekbar** with live floating scrub preview and remaining-time toggle.
+- **Plain, Crisp Nuvio-Style Subtitles:** Zero drop-shadow ghosts and zero background box clutter — FreeType outline rendering with Font (`Default`, `Sans`, `Serif`, `Mono`), **Bold** toggle, Size, Color presets, Outline (`0–4`), Vertical Offset, and live `±0.100s` Sync. Changing subtitle style inside the player uses a live **draft preview** and preserves your exact playback timestamp, paused state, and selected audio/subtitle tracks.
+- **Nuvio P2P Streaming Engine (`v0.1.9`):** Native sequential torrent streaming (`arm64-v8a` & `armeabi-v7a`) behind a foreground `TorrentEngineService` with an embedded local HTTP `Range` loopback proxy, fast public tracker boost, configurable pre-buffer threshold, and **Auto (Best Seed)** ranking that filters out dead `0`-seed torrents.
+- **Stremio & Nuvio Add-on Protocol:** Full HTTP support (`manifest.json`, `/catalog`, `/meta`, `/stream`, `/subtitles`). Pre-configures **Nuvio Catalog** as the default home source; add, toggle, reorder, or remove any compatible add-on manifest URL.
+- **Library, Playlists & Watch Stats:** Dedicated **Library** tab with Watchlist + custom playlists, inline **Save to Playlist** picker on every title's Detail screen, categorized **Watching / Completed / Movies / Series** history, and a live **Watch Stats** dashboard tracking total watch hours, finished titles, series finished, favorite genres, and `4K`/`1080p`/`720p`/`480p` quality breakdown.
+- **Tracking & Metadata Sync:**
+  - **Trakt.tv:** OAuth2 device-code flow (PKCE optional secret), automatic scrobbling, watched sync, custom lists (`users/me/lists`), and Watchlist sync.
+  - **Simkl:** AUTH V2 OAuth2 device flow (with legacy V1 PIN fallback), automatic scrobbling, watched sync, and `plantowatch` Watchlist sync.
+  - **Nuvio Library:** Non-destructive Room v2 local persistence (`MIGRATION_1_2`).
+  - **Optional TMDB Enrichment:** Toggleable API key (stored in `EncryptedSharedPreferences`) for high-resolution backdrops, logos, cast, ratings, and episode thumbnails.
+- **Instant & Tactile UX:** Cached home startup, `0ms` instant Detail preview (`DetailPreviewHolder` + parallel meta/stream fetching), progressive instant search, floating glass pill navigation bar, soft ambient glow, and crisp haptic feedback.
 
-## Architecture
+</details>
 
-Clean Architecture + MVVM with strict modular packages:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-```text
-app/src/main/java/com/aritraflix/app/
-├── core/        # Constants & formatting utilities
-├── di/          # Hilt dependency injection modules
-├── domain/      # Models, repository interfaces, StreamRanker use case
-├── data/        # Room DB, DataStore, EncryptedSharedPreferences, Retrofit APIs & repositories
-├── engine/      # LibVLC controller/options + Nuvio Engine wrapper & foreground service
-└── ui/          # Compose Material 3 dark theme, navigation, and screens
-```
+### Screenshots
 
-**Tech Stack:** Kotlin 2.0 · Jetpack Compose · Material 3 · Hilt · Coroutines/Flow · Retrofit/OkHttp · `kotlinx.serialization` · Room · DataStore · `EncryptedSharedPreferences` · Coil · LibVLC `3.7.8` · **Nuvio Engine `v0.1.9`** (`libnuvio_engine.so`)
+<p align="center">
+  <img src="assets/readme/screenshots_main.png" width="100%" alt="AritraFlix Screenshots: Home & Hero, Library & Watch Stats, Trakt & Simkl Accounts, and Playback & LibVLC Settings" />
+</p>
 
-**Target:** Android 14 & 15 (`minSdk = 34`, `targetSdk = 35`, `compileSdk = 36`) with `arm64-v8a` and `armeabi-v7a` ABI splits.
+<details>
+<summary><strong>View full-resolution individual screenshots</strong></summary>
 
----
+| Home & Hero Billboard | Library & Watch Stats | Connected Accounts | Playback & LibVLC |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/readme/screenshots/home.jpg" width="210" alt="Home Screen" /> | <img src="assets/readme/screenshots/library.jpg" width="210" alt="Library & Watch Stats" /> | <img src="assets/readme/screenshots/accounts.jpg" width="210" alt="Trakt & Simkl Sync" /> | <img src="assets/readme/screenshots/playback.jpg" width="210" alt="Playback & LibVLC Settings" /> |
 
-## Building from Source
+</details>
 
-### Prerequisites
-- JDK 17
-- Android SDK 35 (Build Tools `35.0.0`)
-- Gradle 8.8+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-### Optional API Credentials
-Copy `local.example.properties` to `local.properties` (gitignored) to embed optional defaults—or enter them securely inside **Settings** at runtime:
-```properties
-TRAKT_CLIENT_ID=
-TRAKT_CLIENT_SECRET=
-SIMKL_CLIENT_ID=
-TMDB_API_KEY=
-```
+### Download
 
-### Signed Release Builds
-Copy `keystore.example.properties` to `keystore.properties` (gitignored) or pass `ARITRAFLIX_KEYSTORE_PATH`, `ARITRAFLIX_KEYSTORE_PASSWORD`, `ARITRAFLIX_KEY_ALIAS`, and `ARITRAFLIX_KEY_PASSWORD` as environment variables.
+1. Grab the signed release APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
+   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v1.2.1-arm64-v8a.apk`
+   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v1.2.1-armeabi-v7a.apk`
+   - **Verify integrity:** `SHA256SUMS.txt` is attached to every release.
+2. Requires **Android 14 (API 34) or Android 15/16+**.
+3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your add-ons, playlists, or watch history.
+
+> [!NOTE]
+> AritraFlix ships with **no bundled copyrighted media, streams, or third-party torrent indexes**. You control every external add-on manifest you choose to connect.
+
+### Privacy
+
+Works locally out of the box with no login required. No ads, no analytics, no telemetry.
+
+- **Local-first storage:** Add-ons, playlists, watch history, watch stats, and preferences live on your device in Room and DataStore.
+- **Optional cloud sync:** Connect Trakt.tv or Simkl only if you want scrobbling, watched sync, and playlist syncing. API credentials & OAuth tokens are stored securely with `EncryptedSharedPreferences`.
+- **Optional TMDB key:** Enter your own TMDB API key only if you want enriched metadata; disable anytime to fall back cleanly to add-on metadata.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
+
+### FAQ
+
+<details>
+<summary><strong>Does AritraFlix use ExoPlayer or Media3?</strong></summary>
+No. AritraFlix uses <strong>LibVLC 3.7.8 exclusively</strong> for broad codec compatibility (HEVC, Hi10p, AC3/EAC3/DTS, ASS/SRT/PGS subtitles), software fallback, and built-in equalizer / Night Mode DSP.
+</details>
+
+<details>
+<summary><strong>How does installing updates over an existing version work?</strong></summary>
+Every GitHub Release is automatically built by GitHub Actions and verified via <code>apksigner</code> against the same persistent signing keystore. Just download the latest matching ABI APK and tap install — Room <code>MIGRATION_1_2</code> preserves all your data.
+</details>
+
+<details>
+<summary><strong>How do I add Stremio or Nuvio add-ons?</strong></summary>
+Open the <strong>Add-ons</strong> tab, paste any compatible Stremio or Nuvio <code>manifest.json</code> URL, and tap Add. Toggle add-ons on/off or reorder priority anytime.
+</details>
+
+<details>
+<summary><strong>How do playlists sync with Trakt, Simkl, and Nuvio Library?</strong></summary>
+Custom playlists and the default <strong>Watchlist</strong> sync two-way with <strong>Trakt</strong> (<code>users/me/lists</code> &amp; <code>sync/watchlist</code>). Additions also sync to your <strong>Simkl</strong> Watchlist (<code>plantowatch</code>). All playlists &amp; watch stats persist locally in the Room v2 Nuvio Library database.
+</details>
+
+<details>
+<summary><strong>Why is the banner showcased on iQOO 13 and Vivo X300?</strong></summary>
+Those flagship frames highlight AritraFlix's edge-to-edge dark UI, floating glass navigation pill, and high-density Watch Stats layout on modern tall-aspect OLED Android 14/15 displays.
+</details>
+
+### Build from Source
+
+<details>
+<summary><strong>Requirements &amp; Gradle commands</strong></summary>
+
+Requires **JDK 17**, **Gradle 8.8**, and **Android SDK 36** (`minSdk 34`, `targetSdk 35`).
 
 ```bash
-# Run unit tests & build debug APKs (ABI split)
-gradle testDebugUnitTest assembleDebug
+git clone https://github.com/Dipti926/AritraFlix.git
+cd AritraFlix
 
-# Build signed release APKs (arm64-v8a & armeabi-v7a)
-gradle assembleRelease
+# Run JVM unit tests
+./gradlew testDebugUnitTest
+
+# Build debug APKs (arm64-v8a & armeabi-v7a)
+./gradlew assembleDebug
+
+# Build signed release APKs (configure keystore.properties or env vars)
+./gradlew assembleRelease
 ```
 
-### Automated GitHub Releases
-Every push of a version tag (`v*`, e.g., `v1.0.1`, `v1.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which:
-1. Runs `testDebugUnitTest`
-2. Signs `arm64-v8a` and `armeabi-v7a` APKs using the repository's encrypted `ARITRAFLIX_KEYSTORE_*` secrets
-3. Verifies the signing certificate SHA-256 matches `1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443` (ensuring hassle-free in-place upgrades)
-4. Publishes both APKs and `SHA256SUMS.txt` directly to the GitHub Releases page
+</details>
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-## Installation
+### Credits &amp; Acknowledgments
 
-Download the latest signed APK for your device architecture from the [Releases](https://github.com/Dipti926/AritraFlix/releases) page:
-- Most modern Android 14/15 devices: `AritraFlix-v1.2.0-arm64-v8a.apk`
-- Older 32-bit ARM devices: `AritraFlix-v1.2.0-armeabi-v7a.apk`
+AritraFlix stands on the shoulders of incredible open-source projects and communities:
 
-All official releases are signed with the same persistent release certificate so future versions install cleanly as in-place upgrades.
+- **[VideoLAN / LibVLC](https://www.videolan.org/vlc/libvlc.html)** — Exclusive cross-format media engine powering playback, HW/SW decoding, equalizer/Night Mode DSP, and subtitles.
+- **[Nuvio Ecosystem](https://catalog.nuvio.tv/)** — Default catalog protocol and native **Nuvio Engine v0.1.9** powering fast sequential P2P streaming.
+- **[Stremio Add-on SDK](https://github.com/Stremio/stremio-addon-sdk)** — Open add-on HTTP manifest, catalog, meta, stream, and subtitle protocol.
+- **[Clash-Projects/aperture](https://github.com/Clash-Projects/aperture)** — Major inspiration for this repository's clean dark showcase homepage layout and adaptive visual system.
+- **[Notflix](https://github.com/DaoeZ/notflix)**, **[NuvioMobile-Fast](https://github.com/9000000/NuvioMobile-Fast)**, &amp; **[Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)** — Architectural inspiration for clean subtitle handling, OAuth2 tracking ergonomics, and `0ms` instant Detail previews.
+- **[Trakt.tv](https://trakt.tv/)**, **[Simkl](https://simkl.com/)**, &amp; **[TMDB](https://www.themoviedb.org/)** — Playback scrobbling, watchlist/list sync, and optional rich metadata enrichment.
+- **Android &amp; Kotlin Ecosystem:** Jetpack Compose, Material 3, Dagger Hilt, Room, DataStore, Retrofit, OkHttp, Kotlinx Serialization, and Coil.
+- **Showcase Device Mockups:** Styled hardware frames inspired by **iQOO 13** and **Vivo X300** flagship silhouettes featuring authentic AritraFlix device captures.
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-## Credits & Open-Source Libraries
-
-AritraFlix is built on top of remarkable open-source projects (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
-- **[VideoLAN / LibVLC](https://www.videolan.org/vlc/libvlc.html)** — Cross-platform multimedia engine powering HW/SW decoding and subtitles (`LGPL-2.1-or-later`)
-- **[NuvioMedia / nuvio-engine](https://github.com/NuvioMedia/nuvio-engine)** (`v0.1.9`) & **[libtorrent](https://www.libtorrent.org/)** — Native C++20 torrent streaming engine with POSIX disk I/O and built-in loopback HTTP Range server (`GPL-3.0-or-later`)
-- **[Jetpack Compose](https://developer.android.com/compose)**, **[Hilt](https://dagger.dev/hilt/)**, **[Room](https://developer.android.com/training/data-storage/room)**, & **[DataStore](https://developer.android.com/topic/libraries/architecture/datastore)** — Android architecture & UI stack
-- **[Retrofit](https://square.github.io/retrofit/)**, **[OkHttp](https://square.github.io/okhttp/)**, & **[Coil](https://coil-kt.github.io/coil/)** — Networking and image loading
-- **[Stremio Add-on SDK](https://github.com/Stremio/stremio-addon-sdk)** & **[Nuvio Catalog](https://catalog.nuvio.tv/)** — Open add-on HTTP protocol and default home catalog standard
-- **[Trakt](https://trakt.tv/)**, **[Simkl](https://simkl.com/)**, & **[TMDB](https://www.themoviedb.org/)** — Optional tracking and metadata APIs *(This product uses the TMDB API but is not endorsed or certified by TMDB.)*
-
----
-
-## License
-
-Released under the [MIT License](LICENSE).
+<div align="center">
+  <img src="assets/readme/app_icon.svg" alt="AritraFlix" width="58" height="58" />
+  <br />
+  <br />
+  <a href="https://github.com/Dipti926">
+    <img src="https://img.shields.io/badge/GitHub-Dipti926-18181B?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Profile" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/Dipti926/AritraFlix/releases/latest">
+    <img src="https://img.shields.io/badge/Releases-Latest%20APK-E50914?style=for-the-badge&logo=android&logoColor=white" alt="Latest Releases" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/Dipti926/AritraFlix/issues">
+    <img src="https://img.shields.io/badge/Issues-Report%20Bug-F59E0B?style=for-the-badge&logo=github&logoColor=white" alt="Report Issue" />
+  </a>
+  <br />
+  <br />
+  <sub>
+    Built with care for minimalist Android streaming ·
+    <a href="https://dipti926.github.io/AritraFlix/">Website</a> ·
+    <a href="CHANGELOG.md">Changelog</a> ·
+    <a href="https://github.com/Dipti926/AritraFlix/releases">All Releases</a>
+  </sub>
+  <br />
+  <sub>No copyright infringement is intended. AritraFlix does not host or distribute any media content.</sub>
+</div>

@@ -13,14 +13,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -822,31 +826,23 @@ fun PlayerScreen(
                     }
                 }
 
-                // Bottom Seekbar
-                Column(
+                // Bottom Netflix-Style Seekbar
+                NetflixSeekBar(
+                    positionMs = playerState.positionMs,
+                    durationMs = playerState.durationMs,
+                    bufferedFraction = if (req.stream.isP2p) {
+                        (activeTorrentStats.progressPercent / 100f).coerceIn(0f, 1f)
+                    } else 0f,
+                    onUserInteraction = { controlsInteractionTick += 1 },
+                    onSeekCommit = { targetMs ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controller.seekTo(targetMs)
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
-                ) {
-                    val dur = playerState.durationMs.coerceAtLeast(1L)
-                    Slider(
-                        value = (playerState.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
-                        onValueChange = { frac ->
-                            controlsInteractionTick += 1
-                            controller.seekTo((frac * dur).toLong())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = NetflixRed,
-                            activeTrackColor = NetflixRed,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
-                        )
-                    )
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(FormatUtils.formatDurationMs(playerState.positionMs), color = Color.White, fontSize = 12.sp)
-                        Text(FormatUtils.formatDurationMs(playerState.durationMs), color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp)
-                    }
-                }
+                        .padding(horizontal = 24.dp, vertical = 18.dp)
+                )
             }
         }
 
@@ -1409,6 +1405,212 @@ private fun OverlayReadoutPill(text: String) {
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
             Text(text = text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun NetflixSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    bufferedFraction: Float,
+    onUserInteraction: () -> Unit,
+    onSeekCommit: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val liveFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(liveFraction) }
+    var showRemaining by remember { mutableStateOf(true) }
+
+    val activeFraction = if (isScrubbing) scrubFraction else liveFraction
+    val displayPosMs = (activeFraction * safeDuration).toLong().coerceIn(0L, safeDuration)
+    val remainingMs = (safeDuration - displayPosMs).coerceAtLeast(0L)
+    val deltaMs = displayPosMs - positionMs
+
+    val trackHeight by animateDpAsState(
+        targetValue = if (isScrubbing) 6.dp else 3.5.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seekTrackHeight"
+    )
+    val thumbRadius by animateDpAsState(
+        targetValue = if (isScrubbing) 9.5.dp else 6.5.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "seekThumbRadius"
+    )
+    val haloRadius by animateDpAsState(
+        targetValue = if (isScrubbing) 17.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "seekHaloRadius"
+    )
+
+    Column(modifier = modifier) {
+        // Floating Netflix-style timestamp tooltip above the scrubbing thumb
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+        ) {
+            val density = LocalDensity.current
+            val barWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            if (isScrubbing) {
+                val pillHalfPx = with(density) { 56.dp.toPx() }
+                val rawCenterPx = activeFraction * barWidthPx
+                val clampedX = (rawCenterPx - pillHalfPx).coerceIn(0f, (barWidthPx - pillHalfPx * 2f).coerceAtLeast(0f))
+                Surface(
+                    color = Color(0xFF141418).copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset(clampedX.toInt(), 0) }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = FormatUtils.formatDurationMs(displayPosMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (abs(deltaMs) >= 1_000L) {
+                            Text(
+                                text = VlcOptionsBuilder.formatSeekDeltaMs(deltaMs),
+                                color = NetflixRed,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sleek slim track + elapsed/remaining labels in a single Netflix row
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = FormatUtils.formatDurationMs(displayPosMs),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .pointerInput(safeDuration) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            onUserInteraction()
+                            onSeekCommit((frac * safeDuration).toLong())
+                        }
+                    }
+                    .pointerInput(safeDuration) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                isScrubbing = true
+                                scrubFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                onUserInteraction()
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                scrubFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                onUserInteraction()
+                            },
+                            onDragEnd = {
+                                val targetMs = (scrubFraction * safeDuration).toLong()
+                                isScrubbing = false
+                                onSeekCommit(targetMs)
+                            },
+                            onDragCancel = {
+                                isScrubbing = false
+                            }
+                        )
+                    }
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cy = size.height / 2f
+                    val trackH = trackHeight.toPx()
+                    val strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
+                    val w = size.width
+
+                    // Base unfilled track
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.28f),
+                        start = androidx.compose.ui.geometry.Offset(0f, cy),
+                        end = androidx.compose.ui.geometry.Offset(w, cy),
+                        strokeWidth = trackH,
+                        cap = strokeCap
+                    )
+
+                    // Optional subtle buffered progress (P2P / ahead cache)
+                    val bufFrac = bufferedFraction.coerceIn(0f, 1f)
+                    if (bufFrac > activeFraction && bufFrac > 0.01f) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.42f),
+                            start = androidx.compose.ui.geometry.Offset(0f, cy),
+                            end = androidx.compose.ui.geometry.Offset(w * bufFrac, cy),
+                            strokeWidth = trackH,
+                            cap = strokeCap
+                        )
+                    }
+
+                    // Active Netflix crimson played bar
+                    val thumbX = (w * activeFraction).coerceIn(0f, w)
+                    drawLine(
+                        color = NetflixRed,
+                        start = androidx.compose.ui.geometry.Offset(0f, cy),
+                        end = androidx.compose.ui.geometry.Offset(thumbX, cy),
+                        strokeWidth = trackH,
+                        cap = strokeCap
+                    )
+
+                    // Outer soft halo while dragging
+                    val haloPx = haloRadius.toPx()
+                    if (haloPx > 0f) {
+                        drawCircle(
+                            color = NetflixRed.copy(alpha = 0.28f),
+                            radius = haloPx,
+                            center = androidx.compose.ui.geometry.Offset(thumbX, cy)
+                        )
+                    }
+
+                    // Crisp circular Netflix red thumb
+                    drawCircle(
+                        color = NetflixRed,
+                        radius = thumbRadius.toPx(),
+                        center = androidx.compose.ui.geometry.Offset(thumbX, cy)
+                    )
+                }
+            }
+
+            // Remaining time (Netflix style) — tap to toggle with total duration
+            Text(
+                text = if (showRemaining && durationMs > 0L) {
+                    "-${FormatUtils.formatDurationMs(remainingMs)}"
+                } else {
+                    FormatUtils.formatDurationMs(durationMs)
+                },
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        onUserInteraction()
+                        showRemaining = !showRemaining
+                    }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
     }
 }
