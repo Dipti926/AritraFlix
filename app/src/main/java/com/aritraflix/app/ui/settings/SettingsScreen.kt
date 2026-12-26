@@ -678,7 +678,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
             item(key = "about") {
                 Text(
-                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · LibVLC 3.7.8 · Nuvio Engine v0.1.9",
+                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · A Nuvio fork built with minimalism in mind, using VLC as the media player instead of ExoPlayer · LibVLC 3.7.8 · Nuvio Engine v0.1.9",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NetflixTextSecondary,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp)
