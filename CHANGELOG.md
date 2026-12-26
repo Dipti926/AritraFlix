@@ -2,6 +2,27 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.2.0] - 2026-12-26
+
+Restored plain, crisp Nuvio-style subtitles (zero drop shadow, zero background box) and introduced the new **Library** tab with custom playlists, categorized Watching/Completed/Movies/Series views, detailed Watch Stats, and Trakt/Simkl/Nuvio Library sync.
+
+### Fixed
+- **Plain, Normal Nuvio-Style Subtitles**
+  - Completely removed **Subtle drop shadow** and **Background box / opacity** options that caused LibVLC's detached offset shadow and large grey rectangle
+  - Hard-set `--freetype-shadow-opacity=0`, `--freetype-shadow-distance=0`, and `--freetype-background-opacity=0` unconditionally — leaving crisp outlined text with Font, Bold, Size, Color, Outline (`0–4`), Vertical Offset, and live Sync (`±0.100s`)
+
+### Added
+- **New `Library` Tab** (Home · Search · **Library** · Add-ons · Settings)
+  - **Watch Stats Dashboard:** Total watch time (hours & minutes), Finished Titles, Series Finished, Top Quality (`4K` / `1080p` / `720p` / `480p`), **Favorite Genres** breakdown (top genres by distinct titles), and **Quality Breakdown** share bars
+  - **Categorized History:** Filter cleanly across `All`, `Playlists`, `Watching`, `Completed`, `Movies`, and `Series`
+  - **Playlists & Default Watchlist:** Create/delete custom playlists, browse saved items, and tap the new **Playlist** button on any title's **Detail** screen to add/remove titles or create a playlist inline
+  - **Trakt, Simkl & Nuvio Library Sync:** Two-way sync via the **Sync** button — custom playlists & Watchlist sync with Trakt (`users/me/lists` & `sync/watchlist`), additions sync into Simkl Watchlist (`plantowatch` via `sync/add-to-list` & `sync/all-items`), and all lists persist locally in the Nuvio Library (Room v2 non-destructive `MIGRATION_1_2`)
+- **Pure Stats Engine & Unit Tests:** Added `LibraryStatsCalculator` + `LibraryStatsCalculatorTest`
+
+### Changed
+- Bumped Room database to `version = 2` with non-destructive `MIGRATION_1_2` (preserves all existing add-ons, watch progress, and watched markers)
+- Bumped `versionCode` to `9`, `versionName` to `1.2.0`
+
 ## [v1.1.2] - 2026-12-26
 
 Restored clean normal subtitle rendering (zero ghost/double-vision text), redesigned landscape Subtitle Style panel with draft Apply mode, fixed playback restart & audio track reset when changing subtitle style, and surfaced direct Picture controls (Brightness, Contrast, Saturation) right in the player bar.

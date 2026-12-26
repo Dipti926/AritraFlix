@@ -699,4 +699,250 @@ class TrackingRepositoryImpl @Inject constructor(
             })
         }
     }
+
+    override suspend fun createRemoteTraktList(name: String, description: String): Long? = withContext(Dispatchers.IO) {
+        val traktToken = ensureValidTraktToken() ?: return@withContext null
+        val traktCid = credentials.traktClientId.trim().ifBlank { return@withContext null }
+        runCatching {
+            val body = buildJsonObject {
+                put("name", name)
+                put("description", description)
+                put("privacy", "private")
+                put("display_numbers", false)
+            }
+            val res = traktApi.createUserList(
+                clientId = traktCid,
+                auth = "Bearer $traktToken",
+                body = body
+            )
+            if (res.isSuccessful) {
+                res.body()?.get("ids")?.jsonObject?.get("trakt")?.jsonPrimitive?.content?.toLongOrNull()
+            } else null
+        }.getOrNull()
+    }
+
+    override suspend fun pushItemToRemoteLists(
+        item: com.aritraflix.app.domain.model.PlaylistItem,
+        traktListId: Long?,
+        isDefaultWatchlist: Boolean,
+        remove: Boolean
+    ) = withContext(Dispatchers.IO) {
+        val payload = buildHistoryPayload(
+            mediaType = item.mediaType,
+            title = item.title,
+            year = item.year,
+            imdbId = item.imdbId,
+            tmdbId = item.tmdbId,
+            season = null,
+            episode = null
+        )
+
+        // 1. Sync to Trakt custom list or default Watchlist
+        val traktToken = ensureValidTraktToken()
+        val traktCid = credentials.traktClientId.trim()
+        if (!traktToken.isNullOrBlank() && traktCid.isNotBlank()) {
+            val auth = "Bearer $traktToken"
+            runCatching {
+                when {
+                    isDefaultWatchlist && remove -> traktApi.removeFromWatchlist(clientId = traktCid, auth = auth, body = payload)
+                    isDefaultWatchlist -> traktApi.addToWatchlist(clientId = traktCid, auth = auth, body = payload)
+                    traktListId != null && remove -> traktApi.removeItemsFromList(listId = traktListId, clientId = traktCid, auth = auth, body = payload)
+                    traktListId != null -> traktApi.addItemsToList(listId = traktListId, clientId = traktCid, auth = auth, body = payload)
+                }
+                credentials.traktLastSyncedAtMs = System.currentTimeMillis()
+            }
+        }
+
+        // 2. Sync additions to Simkl Watchlist (plantowatch) — Simkl groups lists by watch status
+        if (!remove) {
+            val simklToken = ensureValidSimklToken()
+            val simklCid = credentials.simklClientId.trim()
+            if (!simklToken.isNullOrBlank() && simklCid.isNotBlank()) {
+                val simklPayload = buildJsonObject {
+                    val key = if (item.mediaType == MediaType.SERIES) "shows" else "movies"
+                    put(key, buildJsonArray {
+                        add(buildJsonObject {
+                            put("to", "plantowatch")
+                            put("title", item.title)
+                            item.year?.let { put("year", it) }
+                            putJsonObject("ids") {
+                                item.imdbId?.takeIf { it.isNotBlank() }?.let { put("imdb", it) }
+                                item.tmdbId?.let { put("tmdb", it) }
+                            }
+                        })
+                    })
+                }
+                runCatching {
+                    simklApi.addToList(
+                        clientId = simklCid,
+                        auth = "Bearer $simklToken",
+                        appName = simklAppName,
+                        appVersion = simklAppVersion,
+                        body = simklPayload
+                    )
+                    credentials.simklLastSyncedAtMs = System.currentTimeMillis()
+                }
+            }
+        }
+    }
+
+    override suspend fun fetchRemoteLibraryPlaylists(): List<com.aritraflix.app.domain.model.Playlist> =
+        withContext(Dispatchers.IO) {
+            val result = mutableListOf<com.aritraflix.app.domain.model.Playlist>()
+
+            // 1. Trakt Watchlist + Custom Lists
+            val traktToken = ensureValidTraktToken()
+            val traktCid = credentials.traktClientId.trim()
+            if (!traktToken.isNullOrBlank() && traktCid.isNotBlank()) {
+                val auth = "Bearer $traktToken"
+                runCatching {
+                    val wlRes = traktApi.getWatchlist(clientId = traktCid, auth = auth)
+                    if (wlRes.isSuccessful) {
+                        val items = parseTraktListItems(wlRes.body(), "watchlist-default")
+                        if (items.isNotEmpty()) {
+                            result.add(
+                                com.aritraflix.app.domain.model.Playlist(
+                                    id = "watchlist-default",
+                                    name = "Watchlist",
+                                    description = "Synced with Trakt & Simkl",
+                                    isDefault = true,
+                                    items = items
+                                )
+                            )
+                        }
+                    }
+                }
+                runCatching {
+                    val listsRes = traktApi.getUserLists(clientId = traktCid, auth = auth)
+                    if (listsRes.isSuccessful) {
+                        val arr = listsRes.body() ?: JsonArray(emptyList())
+                        for (el in arr) {
+                            val obj = runCatching { el.jsonObject }.getOrNull() ?: continue
+                            val name = obj["name"]?.jsonPrimitive?.content ?: continue
+                            val desc = obj["description"]?.jsonPrimitive?.content.orEmpty()
+                            val traktId = obj["ids"]?.jsonObject?.get("trakt")?.jsonPrimitive?.content?.toLongOrNull() ?: continue
+                            val itemsRes = runCatching {
+                                traktApi.getUserListItems(listId = traktId, clientId = traktCid, auth = auth)
+                            }.getOrNull()
+                            val items = if (itemsRes?.isSuccessful == true) {
+                                parseTraktListItems(itemsRes.body(), "trakt-$traktId")
+                            } else emptyList()
+                            result.add(
+                                com.aritraflix.app.domain.model.Playlist(
+                                    id = "trakt-$traktId",
+                                    name = name,
+                                    description = desc,
+                                    traktListId = traktId,
+                                    isDefault = false,
+                                    items = items
+                                )
+                            )
+                        }
+                    }
+                    credentials.traktLastSyncedAtMs = System.currentTimeMillis()
+                }
+            }
+
+            // 2. Simkl Watchlist (plantowatch)
+            val simklToken = ensureValidSimklToken()
+            val simklCid = credentials.simklClientId.trim()
+            if (!simklToken.isNullOrBlank() && simklCid.isNotBlank()) {
+                runCatching {
+                    val allRes = simklApi.getAllItems(
+                        clientId = simklCid,
+                        auth = "Bearer $simklToken",
+                        appName = simklAppName,
+                        appVersion = simklAppVersion
+                    )
+                    if (allRes.isSuccessful) {
+                        val root = allRes.body() ?: return@runCatching
+                        val simklItems = mutableListOf<com.aritraflix.app.domain.model.PlaylistItem>()
+                        listOf("movies" to MediaType.MOVIE, "shows" to MediaType.SERIES).forEach { (key, type) ->
+                            val arr = root[key] as? JsonArray ?: return@forEach
+                            for (el in arr) {
+                                val entry = runCatching { el.jsonObject }.getOrNull() ?: continue
+                                val status = entry["status"]?.jsonPrimitive?.content.orEmpty()
+                                if (status != "plantowatch" && status != "watching") continue
+                                val mediaObj = (if (type == MediaType.SERIES) entry["show"] else entry["movie"])
+                                    ?.let { runCatching { it.jsonObject }.getOrNull() } ?: continue
+                                val title = mediaObj["title"]?.jsonPrimitive?.content ?: continue
+                                val year = mediaObj["year"]?.jsonPrimitive?.intOrNull
+                                val ids = mediaObj["ids"]?.jsonObject
+                                val imdb = ids?.get("imdb")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                                val tmdb = ids?.get("tmdb")?.jsonPrimitive?.intOrNull
+                                val poster = mediaObj["poster"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let {
+                                    if (it.startsWith("http")) it else "https://simkl.in/posters/${it}_m.jpg"
+                                }
+                                val mediaId = imdb ?: tmdb?.let { "tmdb:$it" } ?: "simkl:$title"
+                                simklItems.add(
+                                    com.aritraflix.app.domain.model.PlaylistItem(
+                                        playlistId = "watchlist-default",
+                                        mediaId = mediaId,
+                                        mediaType = type,
+                                        title = title,
+                                        posterUrl = poster,
+                                        year = year,
+                                        imdbId = imdb,
+                                        tmdbId = tmdb
+                                    )
+                                )
+                            }
+                        }
+                        if (simklItems.isNotEmpty()) {
+                            val existingWl = result.indexOfFirst { it.id == "watchlist-default" }
+                            if (existingWl >= 0) {
+                                val merged = (result[existingWl].items + simklItems).distinctBy { it.mediaId }
+                                result[existingWl] = result[existingWl].copy(items = merged)
+                            } else {
+                                result.add(
+                                    com.aritraflix.app.domain.model.Playlist(
+                                        id = "watchlist-default",
+                                        name = "Watchlist",
+                                        description = "Synced with Simkl",
+                                        isDefault = true,
+                                        items = simklItems
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    credentials.simklLastSyncedAtMs = System.currentTimeMillis()
+                }
+            }
+
+            result
+        }
+
+    private fun parseTraktListItems(
+        arr: JsonArray?,
+        playlistId: String
+    ): List<com.aritraflix.app.domain.model.PlaylistItem> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<com.aritraflix.app.domain.model.PlaylistItem>()
+        for (el in arr) {
+            val obj = runCatching { el.jsonObject }.getOrNull() ?: continue
+            val typeStr = obj["type"]?.jsonPrimitive?.content.orEmpty()
+            val isShow = typeStr.equals("show", true) || obj.containsKey("show")
+            val mediaObj = (if (isShow) obj["show"] else obj["movie"])
+                ?.let { runCatching { it.jsonObject }.getOrNull() } ?: continue
+            val title = mediaObj["title"]?.jsonPrimitive?.content ?: continue
+            val year = mediaObj["year"]?.jsonPrimitive?.intOrNull
+            val ids = mediaObj["ids"]?.jsonObject
+            val imdb = ids?.get("imdb")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            val tmdb = ids?.get("tmdb")?.jsonPrimitive?.intOrNull
+            val mediaId = imdb ?: tmdb?.let { "tmdb:$it" } ?: continue
+            out.add(
+                com.aritraflix.app.domain.model.PlaylistItem(
+                    playlistId = playlistId,
+                    mediaId = mediaId,
+                    mediaType = if (isShow) MediaType.SERIES else MediaType.MOVIE,
+                    title = title,
+                    year = year,
+                    imdbId = imdb,
+                    tmdbId = tmdb
+                )
+            )
+        }
+        return out
+    }
 }

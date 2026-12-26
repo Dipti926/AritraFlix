@@ -51,6 +51,9 @@ data class DetailUiState(
     val details: MediaDetails? = null,
     val selectedSeason: Int = 1,
     val isWatched: Boolean = false,
+    val playlists: List<com.aritraflix.app.domain.model.Playlist> = emptyList(),
+    val mediaPlaylistIds: Set<String> = emptySet(),
+    val showPlaylistSheet: Boolean = false,
     val isLoadingStreams: Boolean = false,
     val streams: List<StreamSource> = emptyList(),
     val addonStreamStatuses: List<AddonStreamStatus> = emptyList(),
@@ -66,6 +69,7 @@ class DetailViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val trackingRepository: TrackingRepository,
+    private val libraryRepository: com.aritraflix.app.domain.repository.LibraryRepository,
     private val preferencesStore: PreferencesStore,
     private val detailPreviewHolder: DetailPreviewHolder
 ) : ViewModel() {
@@ -121,9 +125,20 @@ class DetailViewModel @Inject constructor(
         }
 
         viewModelScope.launch(Dispatchers.IO) {
+            libraryRepository.ensureDefaultWatchlistSeeded()
             launch {
                 watchHistoryRepository.observeWatchedStatus(id, null).collect { watched ->
                     _uiState.value = _uiState.value.copy(isWatched = watched)
+                }
+            }
+            launch {
+                libraryRepository.observePlaylists().collect { lists ->
+                    _uiState.value = _uiState.value.copy(playlists = lists)
+                }
+            }
+            launch {
+                libraryRepository.observePlaylistIdsForMedia(id).collect { ids ->
+                    _uiState.value = _uiState.value.copy(mediaPlaylistIds = ids)
                 }
             }
 
@@ -308,8 +323,74 @@ class DetailViewModel @Inject constructor(
             posterUrl = details.posterUrl ?: details.backdropUrl,
             stream = stream,
             externalSubtitles = mergedSubs,
-            startPositionMs = saved?.positionMs ?: 0L
+            startPositionMs = saved?.positionMs ?: 0L,
+            genres = details.genres
         )
+    }
+
+    fun openPlaylistSheet() {
+        _uiState.value = _uiState.value.copy(showPlaylistSheet = true)
+    }
+
+    fun dismissPlaylistSheet() {
+        _uiState.value = _uiState.value.copy(showPlaylistSheet = false)
+    }
+
+    fun toggleInPlaylist(playlistId: String) {
+        val details = _uiState.value.details ?: return
+        val inList = playlistId in _uiState.value.mediaPlaylistIds
+        viewModelScope.launch(Dispatchers.IO) {
+            if (inList) {
+                libraryRepository.removeItemFromPlaylist(playlistId, details.id)
+                _uiState.value = _uiState.value.copy(toastMessage = "Removed from playlist")
+            } else {
+                libraryRepository.addItemToPlaylist(
+                    playlistId,
+                    com.aritraflix.app.domain.model.PlaylistItem(
+                        playlistId = playlistId,
+                        mediaId = details.id,
+                        mediaType = details.type,
+                        title = details.title,
+                        posterUrl = details.posterUrl,
+                        backdropUrl = details.backdropUrl,
+                        year = details.year,
+                        rating = details.rating,
+                        genres = details.genres,
+                        imdbId = details.imdbId,
+                        tmdbId = details.tmdbId
+                    )
+                )
+                _uiState.value = _uiState.value.copy(toastMessage = "Saved to playlist & synced")
+            }
+        }
+    }
+
+    fun createPlaylistAndAdd(name: String) {
+        val details = _uiState.value.details ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = libraryRepository.createPlaylist(name)
+            res.onSuccess { created ->
+                libraryRepository.addItemToPlaylist(
+                    created.id,
+                    com.aritraflix.app.domain.model.PlaylistItem(
+                        playlistId = created.id,
+                        mediaId = details.id,
+                        mediaType = details.type,
+                        title = details.title,
+                        posterUrl = details.posterUrl,
+                        backdropUrl = details.backdropUrl,
+                        year = details.year,
+                        rating = details.rating,
+                        genres = details.genres,
+                        imdbId = details.imdbId,
+                        tmdbId = details.tmdbId
+                    )
+                )
+                _uiState.value = _uiState.value.copy(toastMessage = "Added to \"${created.name}\"")
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(toastMessage = err.message ?: "Could not create playlist")
+            }
+        }
     }
 
     fun selectManualStream(stream: StreamSource, onLaunchPlayer: (PlaybackRequest) -> Unit) {

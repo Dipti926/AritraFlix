@@ -36,11 +36,8 @@ data class SubtitleStyle(
     val fontColorHex: String = "#FFFFFF",
     val fontFamily: SubtitleFont = SubtitleFont.DEFAULT,
     val isBold: Boolean = false,
-    val backgroundOpacity: Float = 0.55f,
-    val showBackgroundBox: Boolean = false,
     val verticalOffsetPx: Int = 48,
     val outlineThickness: Int = 2,
-    val shadowEnabled: Boolean = false,
     val delayMs: Long = 0L
 )
 
@@ -343,5 +340,77 @@ data class PlaybackRequest(
     val posterUrl: String? = null,
     val stream: StreamSource,
     val externalSubtitles: List<SubtitleTrack> = emptyList(),
-    val startPositionMs: Long = 0L
+    val startPositionMs: Long = 0L,
+    val genres: List<String> = emptyList()
 )
+
+data class PlaylistItem(
+    val playlistId: String,
+    val mediaId: String,
+    val mediaType: MediaType,
+    val title: String,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val year: Int? = null,
+    val rating: Double? = null,
+    val genres: List<String> = emptyList(),
+    val imdbId: String? = null,
+    val tmdbId: Int? = null,
+    val addedAtMs: Long = System.currentTimeMillis()
+)
+
+data class Playlist(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val traktListId: Long? = null,
+    val isDefault: Boolean = false,
+    val items: List<PlaylistItem> = emptyList(),
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class WatchStatsRecord(
+    val mediaId: String,
+    val episodeId: String? = null,
+    val mediaType: MediaType,
+    val title: String,
+    val posterUrl: String? = null,
+    val genres: List<String> = emptyList(),
+    val qualityLabel: String = "Auto",
+    val watchedMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val isCompleted: Boolean = false,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class GenreStat(
+    val genre: String,
+    val count: Int,
+    val shareFraction: Float
+)
+
+data class QualityStat(
+    val quality: String,
+    val count: Int,
+    val shareFraction: Float
+)
+
+data class LibraryStats(
+    val totalWatchTimeMs: Long = 0L,
+    val totalTitlesFinished: Int = 0,
+    val moviesFinished: Int = 0,
+    val seriesFinished: Int = 0,
+    val inProgressCount: Int = 0,
+    val topQuality: String = "—",
+    val favoriteGenres: List<GenreStat> = emptyList(),
+    val qualityBreakdown: List<QualityStat> = emptyList()
+)
+
+enum class LibraryFilter(val label: String) {
+    ALL("All"),
+    PLAYLISTS("Playlists"),
+    WATCHING("Watching"),
+    COMPLETED("Completed"),
+    MOVIES("Movies"),
+    SERIES("Series")
+}

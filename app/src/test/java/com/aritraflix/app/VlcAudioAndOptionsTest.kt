@@ -146,9 +146,10 @@ class VlcAudioAndOptionsTest {
     }
 
     @Test
-    fun `subtitle options use clean normal FreeType rendering without colored ghost shadows`() {
+    fun `subtitle options always disable shadow and background box for plain Nuvio-style rendering`() {
         val defaultOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle())
         assertTrue(defaultOpts.contains("--freetype-shadow-opacity=0"))
+        assertTrue(defaultOpts.contains("--freetype-shadow-distance=0"))
         assertTrue(defaultOpts.contains("--freetype-shadow-color=0"))
         assertTrue(defaultOpts.contains("--freetype-background-opacity=0"))
         assertTrue(defaultOpts.contains("--freetype-outline-color=0"))
@@ -159,17 +160,15 @@ class VlcAudioAndOptionsTest {
             fontFamily = com.aritraflix.app.domain.model.SubtitleFont.SERIF,
             fontColorHex = "#FFE066",
             isBold = true,
-            showBackgroundBox = true,
-            backgroundOpacity = 0.6f,
-            shadowEnabled = true
+            outlineThickness = 3
         )
         val opts = VlcOptionsBuilder.buildLibVlcOptions(styled)
         assertTrue(opts.contains("--freetype-font=serif"))
         assertTrue(opts.contains("--freetype-bold"))
-        assertTrue(opts.contains("--freetype-shadow-opacity=128"))
-        assertTrue(opts.contains("--freetype-shadow-distance=1"))
-        assertTrue(opts.contains("--freetype-shadow-color=0"))
-        assertTrue(opts.any { it.startsWith("--freetype-background-opacity=") && it != "--freetype-background-opacity=0" })
+        assertTrue(opts.contains("--freetype-outline-thickness=3"))
+        assertTrue(opts.contains("--freetype-shadow-opacity=0"))
+        assertTrue(opts.contains("--freetype-shadow-distance=0"))
+        assertTrue(opts.contains("--freetype-background-opacity=0"))
     }
 
     @Test

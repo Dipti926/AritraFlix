@@ -519,7 +519,7 @@ fun SubtitleCustomizationDialog(
                     }
                 }
 
-                // Live crisp preview card (matches normal LibVLC FreeType rendering)
+                // Live plain preview card (crisp outline only — no background box or offset shadow)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -530,33 +530,22 @@ fun SubtitleCustomizationDialog(
                             Brush.horizontalGradient(listOf(Color(0xFF181C24), Color(0xFF2B3240), Color(0xFF181C24)))
                         )
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                color = if (activeStyle.showBackgroundBox) {
-                                    Color.Black.copy(alpha = activeStyle.backgroundOpacity.coerceIn(0.15f, 0.95f))
-                                } else Color.Transparent,
-                                shape = RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "Sample subtitle preview",
-                            color = previewColor,
-                            fontFamily = previewFont,
-                            fontWeight = if (activeStyle.isBold) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = activeStyle.fontSizeSp.coerceIn(13, 24).sp,
-                            style = androidx.compose.ui.text.TextStyle(
-                                shadow = if (activeStyle.outlineThickness > 0 || activeStyle.shadowEnabled) {
-                                    androidx.compose.ui.graphics.Shadow(
-                                        color = Color.Black.copy(alpha = if (activeStyle.outlineThickness > 0) 0.9f else 0.55f),
-                                        offset = androidx.compose.ui.geometry.Offset(1f, 1f),
-                                        blurRadius = if (activeStyle.outlineThickness > 0) 2.5f else 1.5f
-                                    )
-                                } else null
-                            )
+                    Text(
+                        text = "Sample subtitle preview",
+                        color = previewColor,
+                        fontFamily = previewFont,
+                        fontWeight = if (activeStyle.isBold) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = activeStyle.fontSizeSp.coerceIn(13, 24).sp,
+                        style = androidx.compose.ui.text.TextStyle(
+                            shadow = if (activeStyle.outlineThickness > 0) {
+                                androidx.compose.ui.graphics.Shadow(
+                                    color = Color.Black,
+                                    offset = androidx.compose.ui.geometry.Offset.Zero,
+                                    blurRadius = activeStyle.outlineThickness.toFloat().coerceIn(1f, 3f)
+                                )
+                            } else null
                         )
-                    }
+                    )
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -619,19 +608,6 @@ fun SubtitleCustomizationDialog(
                                 )
                             }
 
-                            Column {
-                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Size", color = Color.White, fontSize = 13.sp)
-                                    Text("${activeStyle.fontSizeSp} sp", color = NetflixTextSecondary, fontSize = 12.sp)
-                                }
-                                Slider(
-                                    value = activeStyle.fontSizeSp.toFloat(),
-                                    onValueChange = { applyChange(activeStyle.copy(fontSizeSp = it.toInt())) },
-                                    valueRange = 14f..32f,
-                                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                                )
-                            }
-
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -665,34 +641,17 @@ fun SubtitleCustomizationDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = colMod
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Background box", color = Color.White, fontSize = 13.sp)
-                                Switch(
-                                    checked = activeStyle.showBackgroundBox,
-                                    onCheckedChange = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        applyChange(activeStyle.copy(showBackgroundBox = it))
-                                    }
-                                )
-                            }
-
-                            if (activeStyle.showBackgroundBox) {
-                                Column {
-                                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                        Text("Box opacity", color = Color.White, fontSize = 13.sp)
-                                        Text("${(activeStyle.backgroundOpacity * 100).toInt()}%", color = NetflixTextSecondary, fontSize = 12.sp)
-                                    }
-                                    Slider(
-                                        value = activeStyle.backgroundOpacity,
-                                        onValueChange = { applyChange(activeStyle.copy(backgroundOpacity = it)) },
-                                        valueRange = 0.15f..0.95f,
-                                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                                    )
+                            Column {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Size", color = Color.White, fontSize = 13.sp)
+                                    Text("${activeStyle.fontSizeSp} sp", color = NetflixTextSecondary, fontSize = 12.sp)
                                 }
+                                Slider(
+                                    value = activeStyle.fontSizeSp.toFloat(),
+                                    onValueChange = { applyChange(activeStyle.copy(fontSizeSp = it.toInt())) },
+                                    valueRange = 14f..32f,
+                                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
+                                )
                             }
 
                             Column {
@@ -703,7 +662,7 @@ fun SubtitleCustomizationDialog(
                                 Slider(
                                     value = activeStyle.outlineThickness.toFloat(),
                                     onValueChange = { applyChange(activeStyle.copy(outlineThickness = it.toInt())) },
-                                    valueRange = 0f..5f,
+                                    valueRange = 0f..4f,
                                     colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
                                 )
                             }
@@ -718,21 +677,6 @@ fun SubtitleCustomizationDialog(
                                     onValueChange = { applyChange(activeStyle.copy(verticalOffsetPx = it.toInt())) },
                                     valueRange = 0f..180f,
                                     colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Subtle drop shadow", color = Color.White, fontSize = 13.sp)
-                                Switch(
-                                    checked = activeStyle.shadowEnabled,
-                                    onCheckedChange = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        applyChange(activeStyle.copy(shadowEnabled = it))
-                                    }
                                 )
                             }
 

@@ -214,11 +214,8 @@ class VlcPlayerController(
                 newStyle.fontColorHex != subtitleStyle.fontColorHex ||
                 newStyle.fontFamily != subtitleStyle.fontFamily ||
                 newStyle.isBold != subtitleStyle.isBold ||
-                newStyle.backgroundOpacity != subtitleStyle.backgroundOpacity ||
-                newStyle.showBackgroundBox != subtitleStyle.showBackgroundBox ||
                 newStyle.verticalOffsetPx != subtitleStyle.verticalOffsetPx ||
-                newStyle.outlineThickness != subtitleStyle.outlineThickness ||
-                newStyle.shadowEnabled != subtitleStyle.shadowEnabled
+                newStyle.outlineThickness != subtitleStyle.outlineThickness
         val prevDelay = subtitleStyle.delayMs
         subtitleStyle = newStyle
 

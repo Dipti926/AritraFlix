@@ -36,7 +36,7 @@ interface AddonDao {
 
 @Dao
 interface WatchProgressDao {
-    @Query("SELECT * FROM watch_progress ORDER BY updatedAtMs DESC LIMIT 30")
+    @Query("SELECT * FROM watch_progress ORDER BY updatedAtMs DESC LIMIT 200")
     fun observeAll(): Flow<List<WatchProgressEntity>>
 
     @Query("SELECT * FROM watch_progress WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
@@ -51,9 +51,66 @@ interface WatchProgressDao {
 
 @Dao
 interface WatchedStatusDao {
+    @Query("SELECT * FROM watched_status ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<WatchedStatusEntity>>
+
     @Query("SELECT isWatched FROM watched_status WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
     fun observeIsWatched(mediaId: String, episodeKey: String): Flow<Boolean?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchedStatusEntity)
+}
+
+@Dao
+interface WatchStatsDao {
+    @Query("SELECT * FROM watch_stats ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<WatchStatsRecordEntity>>
+
+    @Query("SELECT * FROM watch_stats WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
+    suspend fun getOne(mediaId: String, episodeKey: String): WatchStatsRecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: WatchStatsRecordEntity)
+}
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY isDefault DESC, updatedAtMs DESC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlists ORDER BY isDefault DESC, updatedAtMs DESC")
+    suspend fun getPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE id = :id LIMIT 1")
+    suspend fun getPlaylist(id: String): PlaylistEntity?
+
+    @Query("SELECT * FROM playlists WHERE traktListId = :traktListId LIMIT 1")
+    suspend fun getPlaylistByTraktId(traktListId: Long): PlaylistEntity?
+
+    @Query("SELECT * FROM playlists WHERE LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun getPlaylistByName(name: String): PlaylistEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaylist(entity: PlaylistEntity)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: String)
+
+    @Query("SELECT * FROM playlist_items ORDER BY addedAtMs DESC")
+    fun observeAllItems(): Flow<List<PlaylistItemEntity>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY addedAtMs DESC")
+    suspend fun getItemsForPlaylist(playlistId: String): List<PlaylistItemEntity>
+
+    @Query("SELECT playlistId FROM playlist_items WHERE mediaId = :mediaId")
+    fun observePlaylistIdsForMedia(mediaId: String): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertItem(item: PlaylistItemEntity)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND mediaId = :mediaId")
+    suspend fun deleteItem(playlistId: String, mediaId: String)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun deleteAllItemsInPlaylist(playlistId: String)
 }

@@ -97,8 +97,8 @@ Every push of a version tag (`v*`, e.g., `v1.0.1`, `v1.1.0`) triggers [`.github/
 ## Installation
 
 Download the latest signed APK for your device architecture from the [Releases](https://github.com/Dipti926/AritraFlix/releases) page:
-- Most modern Android 14/15 devices: `AritraFlix-v1.1.2-arm64-v8a.apk`
-- Older 32-bit ARM devices: `AritraFlix-v1.1.2-armeabi-v7a.apk`
+- Most modern Android 14/15 devices: `AritraFlix-v1.2.0-arm64-v8a.apk`
+- Older 32-bit ARM devices: `AritraFlix-v1.2.0-armeabi-v7a.apk`
 
 All official releases are signed with the same persistent release certificate so future versions install cleanly as in-place upgrades.
 

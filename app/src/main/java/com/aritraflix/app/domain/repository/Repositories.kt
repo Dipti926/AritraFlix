@@ -71,4 +71,38 @@ interface TrackingRepository {
         episode: Int?,
         watched: Boolean
     ): Result<Unit>
+
+    suspend fun createRemoteTraktList(name: String, description: String): Long?
+    suspend fun pushItemToRemoteLists(
+        item: com.aritraflix.app.domain.model.PlaylistItem,
+        traktListId: Long?,
+        isDefaultWatchlist: Boolean,
+        remove: Boolean = false
+    )
+    suspend fun fetchRemoteLibraryPlaylists(): List<com.aritraflix.app.domain.model.Playlist>
+}
+
+interface LibraryRepository {
+    fun observePlaylists(): Flow<List<com.aritraflix.app.domain.model.Playlist>>
+    fun observePlaylistIdsForMedia(mediaId: String): Flow<Set<String>>
+    fun observeWatchStats(): Flow<List<com.aritraflix.app.domain.model.WatchStatsRecord>>
+    fun observeAllWatchedStatuses(): Flow<List<WatchedStatus>>
+    suspend fun ensureDefaultWatchlistSeeded()
+    suspend fun createPlaylist(name: String, description: String = ""): Result<com.aritraflix.app.domain.model.Playlist>
+    suspend fun deletePlaylist(playlistId: String)
+    suspend fun addItemToPlaylist(playlistId: String, item: com.aritraflix.app.domain.model.PlaylistItem)
+    suspend fun removeItemFromPlaylist(playlistId: String, mediaId: String)
+    suspend fun recordPlaybackDelta(
+        mediaId: String,
+        episodeId: String?,
+        mediaType: MediaType,
+        title: String,
+        posterUrl: String?,
+        genres: List<String>,
+        qualityLabel: String,
+        deltaMs: Long,
+        durationMs: Long,
+        isCompleted: Boolean
+    )
+    suspend fun syncWithConnectedProfiles(): Result<String>
 }

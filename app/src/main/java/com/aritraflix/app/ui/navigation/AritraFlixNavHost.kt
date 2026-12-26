@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.ui.addons.AddonsScreen
 import com.aritraflix.app.ui.detail.DetailScreen
 import com.aritraflix.app.ui.home.HomeScreen
+import com.aritraflix.app.ui.library.LibraryScreen
 import com.aritraflix.app.ui.player.PlaybackSessionHolder
 import com.aritraflix.app.ui.player.PlayerScreen
 import com.aritraflix.app.ui.search.SearchScreen
@@ -75,6 +77,7 @@ import java.nio.charset.StandardCharsets
 private enum class BottomTab(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Rounded.Home),
     SEARCH("search", "Search", Icons.Rounded.Search),
+    LIBRARY("library", "Library", Icons.Rounded.VideoLibrary),
     ADDONS("addons", "Add-ons", Icons.Rounded.Extension),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings)
 }
@@ -137,6 +140,9 @@ fun AritraFlixNavHost(
                     onOpenDetail = openDetail,
                     onOpenItem = openDetailItem
                 )
+            }
+            composable(BottomTab.LIBRARY.route) {
+                LibraryScreen(onOpenDetail = openDetail)
             }
             composable(BottomTab.ADDONS.route) {
                 AddonsScreen()

@@ -174,4 +174,23 @@ interface SimklApi {
         @Query("app-version") appVersion: String,
         @Body body: JsonObject
     ): Response<Unit>
+
+    @GET("sync/all-items")
+    suspend fun getAllItems(
+        @Header("simkl-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Query("client_id") clientIdQuery: String = clientId,
+        @Query("app-name") appName: String,
+        @Query("app-version") appVersion: String
+    ): Response<JsonObject>
+
+    @POST("sync/add-to-list")
+    suspend fun addToList(
+        @Header("simkl-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Query("client_id") clientIdQuery: String = clientId,
+        @Query("app-name") appName: String,
+        @Query("app-version") appVersion: String,
+        @Body body: JsonObject
+    ): Response<Unit>
 }

@@ -36,11 +36,6 @@ object VlcOptionsBuilder {
         fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS
     ): ArrayList<String> {
         val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
-        val bgOpacity = if (subtitleStyle.showBackgroundBox) {
-            (subtitleStyle.backgroundOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
-        } else {
-            0
-        }
         val relFontSize = when {
             subtitleStyle.fontSizeSp <= 14 -> 22
             subtitleStyle.fontSizeSp <= 18 -> 18
@@ -48,8 +43,7 @@ object VlcOptionsBuilder {
             subtitleStyle.fontSizeSp <= 26 -> 14
             else -> 12
         }
-        val outlineThickness = subtitleStyle.outlineThickness.coerceIn(0, 5)
-        val shadowOpacity = if (subtitleStyle.shadowEnabled) 128 else 0
+        val outlineThickness = subtitleStyle.outlineThickness.coerceIn(0, 4)
 
         val options = arrayListOf(
             "--clock-jitter=0",
@@ -62,13 +56,13 @@ object VlcOptionsBuilder {
             "--freetype-font=${subtitleStyle.fontFamily.vlcFont}",
             "--freetype-rel-fontsize=$relFontSize",
             "--freetype-color=$colorInt",
-            "--freetype-background-opacity=$bgOpacity",
+            "--freetype-background-opacity=0",
             "--freetype-background-color=0",
             "--freetype-outline-thickness=$outlineThickness",
             "--freetype-outline-color=0",
             "--freetype-outline-opacity=${if (outlineThickness > 0) 255 else 0}",
-            "--freetype-shadow-opacity=$shadowOpacity",
-            "--freetype-shadow-distance=1",
+            "--freetype-shadow-opacity=0",
+            "--freetype-shadow-distance=0",
             "--freetype-shadow-color=0",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )

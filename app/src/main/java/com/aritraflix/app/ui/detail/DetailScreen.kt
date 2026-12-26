@@ -27,9 +27,14 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -37,11 +42,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -225,7 +235,22 @@ fun DetailScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (state.isWatched) "Watched" else "Mark Watched", color = Color.White)
+                                    Text(if (state.isWatched) "Watched" else "Watched?", color = Color.White)
+                                }
+
+                                val inAnyList = state.mediaPlaylistIds.isNotEmpty()
+                                OutlinedButton(
+                                    onClick = viewModel::openPlaylistSheet,
+                                    border = BorderStroke(1.dp, if (inAnyList) NetflixRed else NetflixDivider),
+                                    shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (inAnyList) Icons.Rounded.PlaylistAddCheck else Icons.Rounded.PlaylistAdd,
+                                        contentDescription = "Save to Playlist",
+                                        tint = if (inAnyList) NetflixRed else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
 
@@ -461,6 +486,78 @@ fun DetailScreen(
                 isLoading = state.isLoadingStreams,
                 onSelectStream = { stream -> viewModel.selectManualStream(stream, onPlay) },
                 onDismiss = viewModel::dismissStreamSheet
+            )
+        }
+
+        if (state.showPlaylistSheet) {
+            var newPlaylistName by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = viewModel::dismissPlaylistSheet,
+                containerColor = NetflixSurfaceElevated,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text("Save to Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Playlists sync locally with Nuvio Library and push to connected Trakt & Simkl profiles.",
+                            fontSize = 12.sp,
+                            color = NetflixTextSecondary
+                        )
+                        state.playlists.forEach { playlist ->
+                            val checked = playlist.id in state.mediaPlaylistIds
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { viewModel.toggleInPlaylist(playlist.id) }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { viewModel.toggleInPlaylist(playlist.id) },
+                                    colors = CheckboxDefaults.colors(checkedColor = NetflixRed)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(playlist.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text("${playlist.items.size} items", color = NetflixTextSecondary, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = newPlaylistName,
+                                onValueChange = { newPlaylistName = it },
+                                placeholder = { Text("New playlist…", fontSize = 13.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    val trimmed = newPlaylistName.trim()
+                                    if (trimmed.isNotBlank()) {
+                                        viewModel.createPlaylistAndAdd(trimmed)
+                                        newPlaylistName = ""
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = NetflixRed, contentColor = Color.White),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Add", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::dismissPlaylistSheet) {
+                        Text("Done", color = NetflixRed, fontWeight = FontWeight.Bold)
+                    }
+                }
             )
         }
     }

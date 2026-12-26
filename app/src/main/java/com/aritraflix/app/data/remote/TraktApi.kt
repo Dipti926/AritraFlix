@@ -136,4 +136,68 @@ interface TraktApi {
         @Header("Authorization") auth: String,
         @Body body: JsonObject
     ): Response<Unit>
+
+    @GET("users/me/lists")
+    suspend fun getUserLists(
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String
+    ): Response<JsonArray>
+
+    @POST("users/me/lists")
+    suspend fun createUserList(
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Body body: JsonObject
+    ): Response<JsonObject>
+
+    @GET("users/me/lists/{id}/items")
+    suspend fun getUserListItems(
+        @retrofit2.http.Path("id") listId: Long,
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String
+    ): Response<JsonArray>
+
+    @POST("users/me/lists/{id}/items")
+    suspend fun addItemsToList(
+        @retrofit2.http.Path("id") listId: Long,
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Body body: JsonObject
+    ): Response<Unit>
+
+    @POST("users/me/lists/{id}/items/remove")
+    suspend fun removeItemsFromList(
+        @retrofit2.http.Path("id") listId: Long,
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Body body: JsonObject
+    ): Response<Unit>
+
+    @GET("sync/watchlist")
+    suspend fun getWatchlist(
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String
+    ): Response<JsonArray>
+
+    @POST("sync/watchlist")
+    suspend fun addToWatchlist(
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Body body: JsonObject
+    ): Response<Unit>
+
+    @POST("sync/watchlist/remove")
+    suspend fun removeFromWatchlist(
+        @Header("trakt-api-version") version: String = "2",
+        @Header("trakt-api-key") clientId: String,
+        @Header("Authorization") auth: String,
+        @Body body: JsonObject
+    ): Response<Unit>
 }

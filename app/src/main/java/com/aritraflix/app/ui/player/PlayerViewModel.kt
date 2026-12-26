@@ -49,6 +49,7 @@ class PlayerViewModel @Inject constructor(
     private val preferencesStore: PreferencesStore,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val trackingRepository: TrackingRepository,
+    private val libraryRepository: com.aritraflix.app.domain.repository.LibraryRepository,
     private val torrentEngine: TorrentEngine
 ) : ViewModel() {
 
@@ -64,6 +65,7 @@ class PlayerViewModel @Inject constructor(
 
     private var hasStartedScrobble = false
     private var lastSavedPosMs = 0L
+    private var lastRecordedStatsPosMs = 0L
 
     fun prepareStreamIfP2p(request: PlaybackRequest) {
         if (!request.stream.isP2p) {
@@ -72,6 +74,7 @@ class PlayerViewModel @Inject constructor(
         }
         val reqId = runCatching { torrentEngine.beginRequest() }.getOrDefault(0L)
         _expectedTorrentRequestId.value = reqId
+        lastRecordedStatsPosMs = request.startPositionMs.coerceAtLeast(0L)
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             if (!com.aritraflix.app.domain.usecase.StreamRanker.isPlayable(request.stream)) {
                 return@launch
@@ -131,6 +134,7 @@ class PlayerViewModel @Inject constructor(
         if (durationMs <= 0L) return
         if (isPlaying && !hasStartedScrobble) {
             hasStartedScrobble = true
+            lastRecordedStatsPosMs = positionMs.coerceAtLeast(0L)
             scrobble(request, "start", positionMs, durationMs)
         }
         if (kotlin.math.abs(positionMs - lastSavedPosMs) >= 10_000L) {
@@ -159,6 +163,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun saveProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long) {
+        val deltaMs = (positionMs - lastRecordedStatsPosMs).coerceIn(0L, 60_000L)
+        if (positionMs > lastRecordedStatsPosMs || positionMs + 30_000L < lastRecordedStatsPosMs) {
+            lastRecordedStatsPosMs = positionMs.coerceAtLeast(0L)
+        }
+        val quality = com.aritraflix.app.domain.usecase.LibraryStatsCalculator.normalizeQuality(
+            request.stream.resolution,
+            request.stream.tags
+        )
         viewModelScope.launch {
             watchHistoryRepository.saveProgress(
                 WatchProgress(
@@ -173,7 +185,20 @@ class PlayerViewModel @Inject constructor(
             )
             val pct = (positionMs.toDouble() / durationMs.toDouble()) * 100.0
             val threshold = settings.value.watchedThresholdPercent.toDouble()
-            if (pct >= threshold) {
+            val completed = pct >= threshold
+            libraryRepository.recordPlaybackDelta(
+                mediaId = request.mediaId,
+                episodeId = request.episodeId,
+                mediaType = request.mediaType,
+                title = request.title,
+                posterUrl = request.posterUrl,
+                genres = request.genres,
+                qualityLabel = quality,
+                deltaMs = deltaMs,
+                durationMs = durationMs,
+                isCompleted = completed
+            )
+            if (completed) {
                 watchHistoryRepository.setWatchedStatus(
                     WatchedStatus(
                         mediaId = request.mediaId,

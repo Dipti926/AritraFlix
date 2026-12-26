@@ -119,6 +119,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AritraFlixDatabase =
         Room.databaseBuilder(context, AritraFlixDatabase::class.java, "aritraflix.db")
+            .addMigrations(AritraFlixDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration()
             .build()
 
@@ -130,6 +131,12 @@ object AppModule {
 
     @Provides
     fun provideWatchedStatusDao(db: AritraFlixDatabase): WatchedStatusDao = db.watchedStatusDao()
+
+    @Provides
+    fun provideWatchStatsDao(db: AritraFlixDatabase): com.aritraflix.app.data.local.WatchStatsDao = db.watchStatsDao()
+
+    @Provides
+    fun providePlaylistDao(db: AritraFlixDatabase): com.aritraflix.app.data.local.PlaylistDao = db.playlistDao()
 }
 
 @Module
@@ -146,4 +153,10 @@ abstract class RepositoryBindModule {
     @Binds
     @Singleton
     abstract fun bindTrackingRepository(impl: TrackingRepositoryImpl): TrackingRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindLibraryRepository(
+        impl: com.aritraflix.app.data.repository.LibraryRepositoryImpl
+    ): com.aritraflix.app.domain.repository.LibraryRepository
 }
