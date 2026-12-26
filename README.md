@@ -85,6 +85,13 @@ gradle testDebugUnitTest assembleDebug
 gradle assembleRelease
 ```
 
+### Automated GitHub Releases
+Every push of a version tag (`v*`, e.g., `v1.0.1`, `v1.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which:
+1. Runs `testDebugUnitTest`
+2. Signs `arm64-v8a` and `armeabi-v7a` APKs using the repository's encrypted `ARITRAFLIX_KEYSTORE_*` secrets
+3. Verifies the signing certificate SHA-256 matches `1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443` (ensuring hassle-free in-place upgrades)
+4. Publishes both APKs and `SHA256SUMS.txt` directly to the GitHub Releases page
+
 ---
 
 ## Installation
