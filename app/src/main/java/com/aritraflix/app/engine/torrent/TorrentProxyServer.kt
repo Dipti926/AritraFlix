@@ -9,8 +9,11 @@ import java.util.Locale
 import kotlin.math.min
 
 /**
- * Embedded loopback HTTP server (`127.0.0.1`) serving sequential pieces from the active
+ * Resilient embedded loopback HTTP server (`127.0.0.1`) serving sequential pieces from the active
  * torrent file with full HTTP `Range` support (`200`, `206`, `416`, `HEAD`).
+ *
+ * Wraps every request and read in strict error handling so buffering/seek failures return clean
+ * HTTP errors instead of crashing the app.
  */
 class TorrentProxyServer(
     private val fileProvider: () -> File?,
@@ -30,12 +33,28 @@ class TorrentProxyServer(
     fun getStreamUrl(): String = "http://127.0.0.1:$listeningPort/$activeToken"
 
     override fun serve(session: IHTTPSession): Response {
+        return try {
+            handleServe(session)
+        } catch (t: Throwable) {
+            newFixedLengthResponse(
+                Response.Status.INTERNAL_ERROR,
+                MIME_PLAINTEXT,
+                "Proxy error: ${t.message ?: "unexpected failure"}"
+            )
+        }
+    }
+
+    private fun handleServe(session: IHTTPSession): Response {
         if (session.method != Method.GET && session.method != Method.HEAD) {
             return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, MIME_PLAINTEXT, "Method Not Allowed")
         }
 
+        if (!isActiveSession()) {
+            return newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, MIME_PLAINTEXT, "No active torrent session")
+        }
+
         val file = fileProvider()
-        val totalLength = fileSizeProvider().takeIf { it > 0L } ?: file?.length() ?: 0L
+        val totalLength = fileSizeProvider().takeIf { it > 0L } ?: runCatching { file?.length() ?: 0L }.getOrDefault(0L)
         if (file == null || totalLength <= 0L) {
             return newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, MIME_PLAINTEXT, "Torrent file not ready")
         }
@@ -76,7 +95,7 @@ class TorrentProxyServer(
         }
 
         val contentLength = (end - start) + 1L
-        onSeekOrRead(start)
+        runCatching { onSeekOrRead(start) }
 
         val response = if (session.method == Method.HEAD) {
             val status = if (isPartial) Response.Status.PARTIAL_CONTENT else Response.Status.OK
@@ -151,14 +170,14 @@ class TorrentProxyServer(
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (position > endOffsetInclusive) return -1
-            if (len == 0) return 0
+            if (len <= 0 || off < 0 || off + len > b.size) return 0
 
             val remaining = (endOffsetInclusive - position) + 1L
             val toRead = min(len.toLong(), remaining).toInt()
 
             if (position - lastPriorityNotify >= PRIORITY_NOTIFY_STEP_BYTES) {
                 lastPriorityNotify = position
-                onAdvance(position)
+                runCatching { onAdvance(position) }
             }
 
             if (!awaitPieceAvailable(position, toRead.toLong())) {
@@ -174,17 +193,18 @@ class TorrentProxyServer(
                 val readCount = handle.read(b, off, toRead)
                 if (readCount > 0) position += readCount.toLong()
                 readCount
-            } catch (_: IOException) {
+            } catch (_: Throwable) {
                 -1
             }
         }
 
         private fun awaitPieceAvailable(offset: Long, length: Long): Boolean {
             val deadline = System.currentTimeMillis() + PIECE_WAIT_TIMEOUT_MS
-            while (isActiveSession()) {
-                if (file.exists() && isRangeReady(offset, length)) return true
+            while (runCatching { isActiveSession() }.getOrDefault(false)) {
+                val ready = runCatching { file.exists() && isRangeReady(offset, length) }.getOrDefault(false)
+                if (ready) return true
                 if (System.currentTimeMillis() >= deadline) return false
-                onAdvance(offset)
+                runCatching { onAdvance(offset) }
                 try {
                     Thread.sleep(100L)
                 } catch (_: InterruptedException) {

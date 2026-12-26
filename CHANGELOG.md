@@ -2,6 +2,33 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.0.1] - 2026-12-26
+
+Stability, startup performance, and stream ranking release.
+
+### Fixed
+- **Instantaneous App Startup**
+  - Deferred notification channel creation off the main thread in `AritraFlixApp`
+  - Added atomic disk cache (`HomeCatalogCache`) for instant repeat-launch Home catalog rendering with background refresh
+  - Added dark pulsing hero and poster carousel skeleton for cold first-ever launches
+  - Switched `AddonDao`, `AddonApi`, and `TmdbApi` injections to `dagger.Lazy` and tightened OkHttp connect/read/write timeouts (`8s`/`12s`/`12s`)
+- **Auto (Best Seed) Stream Selection**
+  - Rewrote multi-format seed parser (`FormatUtils.parseSeeders`) to handle emoji (`👤`/`👥`/`🌱`/`⬆`/`▲`), labels (`seeders:`, `seeds:`, trailing `142 seeders`), compact `S: 142` / `[S: 42]`, comma-separated counts (`1,245`), and explicit JSON `seeders` / `behaviorHints.seeders` fields
+  - Added strict 40-hex / 32-Base32 `infoHash` validation and rejected malformed `magnet:` URIs and negative `fileIdx` values
+  - Strictly filtered out dead `0`-seed torrents and unplayable entries in `StreamRanker.rankForAutoBestSeed`, ranking healthy seeded P2P streams strictly by highest active seed count (resolution/HDR/size as tie-breakers only)
+- **Manual Play Crash & Proxy Stability**
+  - Moved `TorrentEngine.startStream()`, `TorrentEngineService` teardown, and `PlayerViewModel` P2P preparation off the main thread onto `Dispatchers.IO`
+  - Hardened `TorrentEngineService` against Android 14/15 `ForegroundServiceStartNotAllowedException` / `SecurityException` crashes
+  - Wrapped `TorrentProxyServer.serve()`, seek/read hooks, and range checks in strict error handling returning clean HTTP `500`/`503` responses instead of crashing
+  - Hardened `TorrentEngine` alert listeners, metadata handling, status polling, seek deadline resets, `validate_https_trackers` tuning, and real file extension tokens for faster LibVLC demuxing
+  - Dispatched LibVLC `Playing`, `ES*`, and `EncounteredError` HW→SW fallback callbacks off the native callback thread onto `mainHandler`, cleared listeners before teardown, enforced forced software decoding (`force = true`) on fallback, retained external subtitles across reloads, and added `--avcodec-fast`
+  - Added duplicate teardown guard (`hasExited`) and switched deprecated `Icons.Rounded.VolumeUp` to `Icons.AutoMirrored.Rounded.VolumeUp` in `PlayerScreen`
+  - Parallelized `fetchStreams` and `fetchSubtitles` in `DetailViewModel` on `Dispatchers.IO`
+
+### Changed
+- Upgraded `org.videolan.android:libvlc-all` from `3.7.6` to `3.7.8`
+- Expanded unit tests for `StreamRanker` and `AddonJsonParser`
+
 ## [v1.0.0] - 2026-12-26
 
 Complete ground-up rebuild following Clean Architecture + MVVM with a strict, minimal feature set.

@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.ClosedCaption
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -199,9 +199,13 @@ fun PlayerScreen(
         }
     }
 
+    var hasExited by remember { mutableStateOf(false) }
     val exitPlayer: () -> Unit = {
-        viewModel.onClosePlayer(req, playerState.positionMs, playerState.durationMs)
-        onExit()
+        if (!hasExited) {
+            hasExited = true
+            viewModel.onClosePlayer(req, playerState.positionMs, playerState.durationMs)
+            onExit()
+        }
     }
     BackHandler(onBack = exitPlayer)
 
@@ -342,7 +346,7 @@ fun PlayerScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     if (hud.startsWith("Brightness")) Icon(Icons.Rounded.Brightness6, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    if (hud.startsWith("Volume")) Icon(Icons.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    if (hud.startsWith("Volume")) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(hud, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }

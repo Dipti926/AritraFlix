@@ -39,7 +39,7 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `auto best seed prioritizes highest healthy seed count`() {
+    fun `auto best seed filters dead torrents and prioritizes highest healthy seed count`() {
         val dead4k = p2p("dead4k", seeds = 0, res = "4K")
         val low1080 = p2p("low1080", seeds = 5, res = "1080p")
         val healthy720 = p2p("healthy720", seeds = 180, res = "720p")
@@ -47,8 +47,44 @@ class StreamRankerTest {
         val directHttp = http("direct", res = "1080p")
 
         val ranked = StreamRanker.rankForAutoBestSeed(listOf(dead4k, low1080, directHttp, healthy720, best1080))
-        assertEquals(listOf("best1080", "healthy720", "low1080", "direct", "dead4k"), ranked.map { it.id })
+        assertEquals(listOf("best1080", "healthy720", "low1080", "direct"), ranked.map { it.id })
         assertEquals("best1080", StreamRanker.pickBest(ranked)?.id)
+    }
+
+    @Test
+    fun `auto best seed rejects invalid infoHashes and malformed URLs`() {
+        val badHash = p2p("badHash", seeds = 999, res = "4K").copy(infoHash = "not-a-valid-hash")
+        val badMagnet = StreamSource(
+            id = "badMagnet",
+            kind = StreamKind.MAGNET,
+            sourceAddonName = "TestAddon",
+            title = "bad",
+            magnetUri = "magnet:?xt=urn:btih:short",
+            seeders = 500
+        )
+        val badHttp = http("badHttp", res = "1080p").copy(url = "ftp://invalid.example.com/v.mp4")
+        val validBase32 = StreamSource(
+            id = "validBase32",
+            kind = StreamKind.MAGNET,
+            sourceAddonName = "TestAddon",
+            title = "ok",
+            magnetUri = "magnet:?xt=urn:btih:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+            seeders = 12
+        )
+
+        val ranked = StreamRanker.rankForAutoBestSeed(listOf(badHash, badMagnet, badHttp, validBase32))
+        assertEquals(listOf("validBase32"), ranked.map { it.id })
+        assertEquals("validBase32", StreamRanker.pickBest(listOf(badHash, badMagnet, badHttp, validBase32))?.id)
+        assertEquals(listOf("validBase32"), StreamRanker.sortForManualPicker(listOf(badHash, badMagnet, badHttp, validBase32)).map { it.id })
+    }
+
+    @Test
+    fun `auto best seed returns null when only dead zero-seed torrents exist`() {
+        val dead1 = p2p("dead1", seeds = 0, res = "4K")
+        val dead2 = p2p("dead2", seeds = 0, res = "1080p")
+
+        assertEquals(emptyList<StreamSource>(), StreamRanker.rankForAutoBestSeed(listOf(dead1, dead2)))
+        assertNull(StreamRanker.pickBest(listOf(dead1, dead2)))
     }
 
     @Test

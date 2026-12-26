@@ -8,16 +8,19 @@ import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.repository.WatchHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class HomeUiState(
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val rows: List<CatalogRow> = emptyList(),
     val heroItem: CatalogItem? = null,
     val errorMessage: String? = null
@@ -34,34 +37,74 @@ class HomeViewModel @Inject constructor(
 
     val continueWatching: StateFlow<List<WatchProgress>> =
         watchHistoryRepository.observeAllProgress()
+            .flowOn(Dispatchers.IO)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        refresh()
+        loadCachedThenRefresh()
+    }
+
+    private fun loadCachedThenRefresh() {
+        viewModelScope.launch(Dispatchers.IO) {
+            // 1. Show cached Nuvio/add-on home catalog rows instantaneously on repeat launches
+            val cached = runCatching { addonRepository.getCachedHomeCatalogRows() }.getOrDefault(emptyList())
+            if (cached.isNotEmpty()) {
+                _uiState.value = HomeUiState(
+                    isLoading = false,
+                    isRefreshing = true,
+                    rows = cached,
+                    heroItem = pickHero(cached)
+                )
+            }
+            // 2. Refresh live catalogs silently in the background
+            fetchFreshRows(keepExistingOnFailure = cached.isNotEmpty())
+        }
     }
 
     fun refresh() {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
-            runCatching {
-                addonRepository.fetchHomeCatalogRows()
-            }.onSuccess { rows ->
-                val hero = rows.asSequence()
-                    .flatMap { it.items.asSequence() }
-                    .firstOrNull { !it.backdropUrl.isNullOrBlank() }
-                    ?: rows.firstOrNull()?.items?.firstOrNull()
-                _uiState.value = HomeUiState(
-                    isLoading = false,
-                    rows = rows,
-                    heroItem = hero,
-                    errorMessage = if (rows.isEmpty()) "No catalog rows loaded yet. Check your Add-ons or connection." else null
-                )
-            }.onFailure { err ->
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    errorMessage = err.message ?: "Failed to load home catalogs."
-                )
-            }
+        viewModelScope.launch(Dispatchers.IO) {
+            fetchFreshRows(keepExistingOnFailure = _uiState.value.rows.isNotEmpty())
         }
     }
+
+    private suspend fun fetchFreshRows(keepExistingOnFailure: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            isLoading = _uiState.value.rows.isEmpty(),
+            isRefreshing = true,
+            errorMessage = null
+        )
+        runCatching {
+            addonRepository.fetchHomeCatalogRows()
+        }.onSuccess { rows ->
+            if (rows.isNotEmpty()) {
+                _uiState.value = HomeUiState(
+                    isLoading = false,
+                    isRefreshing = false,
+                    rows = rows,
+                    heroItem = pickHero(rows),
+                    errorMessage = null
+                )
+            } else if (!keepExistingOnFailure) {
+                _uiState.value = HomeUiState(
+                    isLoading = false,
+                    isRefreshing = false,
+                    errorMessage = "No catalog rows loaded yet. Check your Add-ons or connection."
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, isRefreshing = false)
+            }
+        }.onFailure { err ->
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                isRefreshing = false,
+                errorMessage = if (keepExistingOnFailure) null else (err.message ?: "Failed to load home catalogs.")
+            )
+        }
+    }
+
+    private fun pickHero(rows: List<CatalogRow>): CatalogItem? =
+        rows.asSequence()
+            .flatMap { it.items.asSequence() }
+            .firstOrNull { !it.backdropUrl.isNullOrBlank() }
+            ?: rows.firstOrNull()?.items?.firstOrNull()
 }

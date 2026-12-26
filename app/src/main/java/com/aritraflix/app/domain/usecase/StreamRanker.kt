@@ -4,55 +4,64 @@ import com.aritraflix.app.core.FormatUtils
 import com.aritraflix.app.domain.model.StreamSource
 
 /**
- * Ranks available streams for **Auto (Best Seed)** mode.
+ * Validates and ranks streams for **Auto (Best Seed)** and **Manual** modes.
  *
- * Strategy:
- * 1. P2P streams with active seeds rank ahead of 0-seed torrents.
- * 2. Among healthy P2P streams (>= 10 seeds), prefer highest seed count with a healthy
- *    resolution preference (1080p/4K favored over SD when seeds are strong).
- * 3. Direct HTTP streams serve as reliable fallbacks when no seeded P2P stream exists,
- *    or can be picked directly in Manual mode.
+ * Auto (Best Seed) rules:
+ * 1. Strictly filters OUT dead torrents (`0` seeds) and entries with invalid `infoHash` / missing URLs.
+ * 2. Healthy P2P streams (`seeders > 0`) are ranked strictly by **highest active seed count**
+ *    descending, with resolution, HDR/codec tags, and reasonable file size used only as tie-breakers.
+ * 3. Direct valid HTTP/HTTPS streams remain as fallbacks when no healthy seeded torrent is available.
  */
 object StreamRanker {
-    private const val HEALTHY_SEED_THRESHOLD = 10
+    private val btihRegex = Regex("""btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})""", RegexOption.IGNORE_CASE)
+
+    fun isPlayable(stream: StreamSource): Boolean {
+        return if (stream.isP2p) {
+            val validHash = FormatUtils.isValidInfoHash(stream.infoHash)
+            val validMagnetHash = stream.magnetUri
+                ?.takeIf { it.startsWith("magnet:", ignoreCase = true) }
+                ?.let { btihRegex.find(it)?.groupValues?.getOrNull(1) }
+                ?.let { FormatUtils.isValidInfoHash(it) }
+                ?: false
+            validHash || validMagnetHash
+        } else {
+            val u = stream.url?.trim().orEmpty()
+            u.startsWith("https://", ignoreCase = true) || u.startsWith("http://", ignoreCase = true)
+        }
+    }
 
     fun rankForAutoBestSeed(streams: List<StreamSource>): List<StreamSource> {
         if (streams.isEmpty()) return emptyList()
-        return streams.sortedWith(
-            compareByDescending<StreamSource> { stream ->
-                when {
-                    stream.isP2p && stream.seeders >= HEALTHY_SEED_THRESHOLD -> 3
-                    stream.isP2p && stream.seeders > 0 -> 2
-                    !stream.isP2p -> 1
-                    else -> 0
-                }
+        return streams
+            .filter { stream ->
+                isPlayable(stream) && (!stream.isP2p || stream.seeders > 0)
             }
-                .thenByDescending { stream ->
-                    if (stream.isP2p) stream.seeders else 0
-                }
-                .thenByDescending { stream ->
-                    FormatUtils.resolutionScore(stream.resolution)
-                }
-                .thenByDescending { stream ->
-                    hdrBonus(stream.tags)
-                }
-                .thenBy { stream ->
-                    // Slight preference for reasonably sized streams over extreme bloat on exact ties
-                    if (stream.sizeBytes > 0L) stream.sizeBytes else Long.MAX_VALUE
-                }
-        )
+            .sortedWith(
+                // 1. Healthy seeded P2P first, direct HTTP fallback second
+                compareByDescending<StreamSource> { if (it.isP2p && it.seeders > 0) 1 else 0 }
+                    // 2. Strictly highest active seed count first
+                    .thenByDescending { if (it.isP2p) it.seeders else 0 }
+                    // 3. Resolution tie-breaker
+                    .thenByDescending { FormatUtils.resolutionScore(it.resolution) }
+                    // 4. HDR / modern codec tie-breaker
+                    .thenByDescending { hdrBonus(it.tags) }
+                    // 5. Compact reasonable size tie-breaker
+                    .thenBy { if (it.sizeBytes > 0L) it.sizeBytes else Long.MAX_VALUE }
+            )
     }
 
     fun pickBest(streams: List<StreamSource>): StreamSource? =
         rankForAutoBestSeed(streams).firstOrNull()
 
     fun sortForManualPicker(streams: List<StreamSource>): List<StreamSource> =
-        streams.sortedWith(
-            compareByDescending<StreamSource> { FormatUtils.resolutionScore(it.resolution) }
-                .thenByDescending { it.seeders }
-                .thenByDescending { if (it.isP2p) 1 else 0 }
-                .thenByDescending { hdrBonus(it.tags) }
-        )
+        streams
+            .filter(::isPlayable)
+            .sortedWith(
+                compareByDescending<StreamSource> { FormatUtils.resolutionScore(it.resolution) }
+                    .thenByDescending { it.seeders }
+                    .thenByDescending { if (it.isP2p) 1 else 0 }
+                    .thenByDescending { hdrBonus(it.tags) }
+            )
 
     private fun hdrBonus(tags: List<String>): Int {
         var score = 0

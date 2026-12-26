@@ -4,12 +4,28 @@ import java.util.Locale
 
 object FormatUtils {
     private val resolutionRegex = Regex("""\b(2160p|4k|uhd|1440p|1080p|720p|480p|360p)\b""", RegexOption.IGNORE_CASE)
-    private val seedersRegex = Regex("""(?:👤|👥|seed(?:er)?s?[:\s]*|S:\s*)\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val infoHashHexRegex = Regex("""^[a-fA-F0-9]{40}$""")
+    private val infoHashBase32Regex = Regex("""^[a-zA-Z2-7]{32}$""")
+    private val seedersPatterns = listOf(
+        // Emoji style: 👤 142, 👥 1,245, 🌱 88, 👤142
+        Regex("""(?:👤|👥|🌱|⬆|▲)\s*([\d,]+)"""),
+        // Word labels: seeders: 142, seeds: 1,245, seed 42, seeder: 12
+        Regex("""\bseed(?:er)?s?\s*[:=\-]?\s*([\d,]+)\b""", RegexOption.IGNORE_CASE),
+        // Trailing labels: 142 seeders, 88 seeds
+        Regex("""\b([\d,]+)\s*seed(?:er)?s?\b""", RegexOption.IGNORE_CASE),
+        // Compact labels: S: 142, S:142, [S: 42], | S 142 |
+        Regex("""(?:^|[\s\[(|•·])S\s*[:=\s]\s*([\d,]+)(?=$|[\s\])|/•·])""", RegexOption.IGNORE_CASE)
+    )
     private val sizeRegex = Regex("""(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB)\b""", RegexOption.IGNORE_CASE)
     private val codecRegex = Regex("""\b(x265|h\.?265|hevc|x264|h\.?264|avc|av1|vp9|xvid)\b""", RegexOption.IGNORE_CASE)
     private val hdrRegex = Regex("""\b(dolby[\s.-]?vision|dovi|dv|hdr10\+|hdr10|hdr|hlg|imax)\b""", RegexOption.IGNORE_CASE)
     private val audioRegex = Regex("""\b(atmos|truehd|dts-hd|dts|ddp[\s.]?5\.1|dd\+|eac3|ac3|flac|aac)\b""", RegexOption.IGNORE_CASE)
     private val yearRegex = Regex("""\b(19|20)\d{2}\b""")
+
+    fun isValidInfoHash(raw: String?): Boolean {
+        val clean = raw?.trim().orEmpty()
+        return infoHashHexRegex.matches(clean) || infoHashBase32Regex.matches(clean)
+    }
 
     fun parseResolution(text: String): String {
         val m = resolutionRegex.find(text)?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT) ?: return "Auto"
@@ -34,8 +50,14 @@ object FormatUtils {
         else -> 1
     }
 
-    fun parseSeeders(text: String): Int =
-        seedersRegex.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    fun parseSeeders(text: String): Int {
+        for (pattern in seedersPatterns) {
+            val match = pattern.find(text) ?: continue
+            val value = match.groupValues.getOrNull(1)?.replace(",", "")?.toIntOrNull()
+            if (value != null && value >= 0) return value
+        }
+        return 0
+    }
 
     fun parseFileSizeBytes(text: String): Long {
         val m = sizeRegex.find(text) ?: return 0L

@@ -21,6 +21,7 @@ interface AddonRepository {
     suspend fun removeAddon(manifestUrl: String)
     suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean)
     suspend fun moveAddon(manifestUrl: String, direction: Int)
+    suspend fun getCachedHomeCatalogRows(): List<CatalogRow>
     suspend fun fetchHomeCatalogRows(): List<CatalogRow>
     suspend fun searchCatalogs(query: String): List<CatalogItem>
     suspend fun fetchMeta(type: MediaType, id: String, preferredAddonUrl: String? = null): MediaDetails?

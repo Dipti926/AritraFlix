@@ -4,6 +4,7 @@ import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
 import com.aritraflix.app.data.local.AddonDao
 import com.aritraflix.app.data.local.AddonEntity
+import com.aritraflix.app.data.local.HomeCatalogCache
 import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.data.local.SecureCredentialStore
 import com.aritraflix.app.data.remote.AddonApi
@@ -19,6 +20,7 @@ import com.aritraflix.app.domain.model.MediaType
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.repository.AddonRepository
+import dagger.Lazy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,16 +38,24 @@ import javax.inject.Singleton
 
 @Singleton
 class AddonRepositoryImpl @Inject constructor(
-    private val addonDao: AddonDao,
-    private val addonApi: AddonApi,
-    private val tmdbApi: TmdbApi,
+    private val addonDaoLazy: Lazy<AddonDao>,
+    private val addonApiLazy: Lazy<AddonApi>,
+    private val tmdbApiLazy: Lazy<TmdbApi>,
+    private val homeCatalogCache: HomeCatalogCache,
     private val preferencesStore: PreferencesStore,
     private val secureCredentialStore: SecureCredentialStore,
     private val json: Json
 ) : AddonRepository {
 
+    private val addonDao: AddonDao get() = addonDaoLazy.get()
+    private val addonApi: AddonApi get() = addonApiLazy.get()
+    private val tmdbApi: TmdbApi get() = tmdbApiLazy.get()
+
     override fun observeAddons(): Flow<List<AddonConfig>> =
         addonDao.observeAll().map { entities -> entities.mapNotNull { it.toDomainOrNull() } }
+
+    override suspend fun getCachedHomeCatalogRows(): List<CatalogRow> =
+        homeCatalogCache.load()
 
     override suspend fun ensureDefaultAddonSeeded() = withContext(Dispatchers.IO) {
         if (addonDao.count() > 0) return@withContext
@@ -143,7 +153,7 @@ class AddonRepositoryImpl @Inject constructor(
             } else config
         }
 
-        coroutineScope {
+        val rows = coroutineScope {
             hydrated.flatMap { addon ->
                 addon.manifest.catalogs.take(10).map { cat ->
                     async {
@@ -165,6 +175,10 @@ class AddonRepositoryImpl @Inject constructor(
                 }
             }.awaitAll().filterNotNull()
         }
+        if (rows.isNotEmpty()) {
+            homeCatalogCache.save(rows)
+        }
+        rows
     }
 
     override suspend fun searchCatalogs(query: String): List<CatalogItem> = withContext(Dispatchers.IO) {

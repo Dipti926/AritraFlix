@@ -82,6 +82,7 @@ data class AddonConfig(
     val baseUrl: String get() = manifestUrl.substringBefore('?').removeSuffix("/manifest.json").removeSuffix("manifest.json").trimEnd('/')
 }
 
+@Serializable
 data class CatalogItem(
     val id: String,
     val type: MediaType,
@@ -96,6 +97,7 @@ data class CatalogItem(
     val addonUrl: String = ""
 )
 
+@Serializable
 data class CatalogRow(
     val id: String,
     val title: String,

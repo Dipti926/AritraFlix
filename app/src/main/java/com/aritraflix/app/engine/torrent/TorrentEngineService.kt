@@ -1,6 +1,7 @@
 package com.aritraflix.app.engine.torrent
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -8,7 +9,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.aritraflix.app.R
+import com.aritraflix.app.AritraFlixApp
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
 import dagger.hilt.android.AndroidEntryPoint
@@ -22,8 +23,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Foreground service keeping `libtorrent4j` and the local `127.0.0.1` HTTP Range proxy
- * alive smoothly while streaming P2P content.
+ * Crash-safe foreground service keeping `libtorrent4j` and the local `127.0.0.1` HTTP Range proxy
+ * alive smoothly while streaming P2P content on Android 14/15.
  */
 @AndroidEntryPoint
 class TorrentEngineService : Service() {
@@ -31,26 +32,42 @@ class TorrentEngineService : Service() {
     @Inject
     lateinit var torrentEngine: TorrentEngine
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var statsJob: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        AritraFlixApp.createNotificationChannels(this)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             val clearCache = intent.getBooleanExtra(EXTRA_CLEAR_CACHE, false)
-            torrentEngine.stop(clearCache)
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            serviceScope.launch {
+                runCatching { torrentEngine.stop(clearCache) }
+            }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
         }
 
         val initial = buildNotification("AritraFlix P2P Engine", "Preparing sequential stream…")
-        startForeground(
-            Constants.TORRENT_NOTIFICATION_ID,
-            initial,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        )
+        val startedForeground = runCatching {
+            startForeground(
+                Constants.TORRENT_NOTIFICATION_ID,
+                initial,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+            true
+        }.getOrDefault(false)
+
+        if (!startedForeground) {
+            // Avoid ForegroundServiceDidNotStartInTimeException crash if OS blocked foreground start
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         statsJob?.cancel()
         statsJob = serviceScope.launch {
@@ -61,8 +78,10 @@ class TorrentEngineService : Service() {
                 } else {
                     st.errorMessage ?: "Idle"
                 }
-                val mgr = getSystemService(android.app.NotificationManager::class.java)
-                mgr?.notify(Constants.TORRENT_NOTIFICATION_ID, buildNotification(title, text))
+                runCatching {
+                    val mgr = getSystemService(NotificationManager::class.java)
+                    mgr?.notify(Constants.TORRENT_NOTIFICATION_ID, buildNotification(title, text))
+                }
             }
         }
         return START_NOT_STICKY
@@ -88,17 +107,23 @@ class TorrentEngineService : Service() {
         private const val ACTION_STOP = "com.aritraflix.app.ACTION_STOP_TORRENT_SERVICE"
         private const val EXTRA_CLEAR_CACHE = "extra_clear_cache"
 
-        fun start(context: Context) {
-            val intent = Intent(context, TorrentEngineService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+        fun start(context: Context): Boolean {
+            return runCatching {
+                AritraFlixApp.createNotificationChannels(context)
+                val intent = Intent(context, TorrentEngineService::class.java)
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context, clearCache: Boolean = false) {
-            val intent = Intent(context, TorrentEngineService::class.java).apply {
-                action = ACTION_STOP
-                putExtra(EXTRA_CLEAR_CACHE, clearCache)
+            runCatching {
+                val intent = Intent(context, TorrentEngineService::class.java).apply {
+                    action = ACTION_STOP
+                    putExtra(EXTRA_CLEAR_CACHE, clearCache)
+                }
+                context.startService(intent)
             }
-            context.startService(intent)
         }
     }
 }

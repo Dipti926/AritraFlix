@@ -252,7 +252,11 @@ object AddonJsonParser {
             val parsedSizeBytes = if (hintSize > 0L) hintSize else FormatUtils.parseFileSizeBytes(combinedText)
             val sizeLabel = FormatUtils.parseFileSizeLabel(combinedText)
                 .ifBlank { if (parsedSizeBytes > 0L) FormatUtils.formatBytes(parsedSizeBytes) else "" }
-            val seeders = FormatUtils.parseSeeders(combinedText)
+            val explicitSeeders = obj["seeders"]?.jsonPrimitive?.intOrNull
+                ?: obj["seeds"]?.jsonPrimitive?.intOrNull
+                ?: obj["seeders"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: behaviorHints?.get("seeders")?.jsonPrimitive?.intOrNull
+            val seeders = (explicitSeeders ?: FormatUtils.parseSeeders(combinedText)).coerceAtLeast(0)
             val resolution = FormatUtils.parseResolution(combinedText)
             val tags = FormatUtils.parseCodecTags(combinedText)
 
@@ -261,15 +265,16 @@ object AddonJsonParser {
                     val hash = rawInfoHash.ifBlank {
                         infoHashRegex.find(rawUrl)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
                     }
+                    if (!FormatUtils.isValidInfoHash(hash)) return@mapIndexedNotNull null
                     val magnetTrackers = extractMagnetTrackers(rawUrl)
                     StreamSource(
-                        id = "$addonName:magnet:$hash:$idx",
+                        id = "$addonName:magnet:$hash:${fileIdx ?: idx}",
                         kind = StreamKind.MAGNET,
                         sourceAddonName = addonName,
                         title = streamName.ifBlank { addonName },
                         description = externalTitle,
-                        infoHash = hash.ifBlank { null },
-                        fileIdx = fileIdx,
+                        infoHash = hash,
+                        fileIdx = fileIdx?.takeIf { it >= 0 },
                         magnetUri = rawUrl,
                         trackers = (trackers + magnetTrackers).distinct(),
                         embeddedSubtitles = embeddedSubs,
@@ -281,6 +286,7 @@ object AddonJsonParser {
                     )
                 }
                 rawInfoHash.isNotBlank() -> {
+                    if (!FormatUtils.isValidInfoHash(rawInfoHash)) return@mapIndexedNotNull null
                     StreamSource(
                         id = "$addonName:p2p:$rawInfoHash:${fileIdx ?: -1}",
                         kind = StreamKind.TORRENT_INFOHASH,
@@ -288,7 +294,7 @@ object AddonJsonParser {
                         title = streamName.ifBlank { addonName },
                         description = externalTitle,
                         infoHash = rawInfoHash,
-                        fileIdx = fileIdx,
+                        fileIdx = fileIdx?.takeIf { it >= 0 },
                         trackers = trackers,
                         embeddedSubtitles = embeddedSubs,
                         resolution = resolution,

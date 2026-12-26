@@ -64,7 +64,10 @@ class PlayerViewModel @Inject constructor(
 
     fun prepareStreamIfP2p(request: PlaybackRequest) {
         if (!request.stream.isP2p) return
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            if (!com.aritraflix.app.domain.usecase.StreamRanker.isPlayable(request.stream)) {
+                return@launch
+            }
             val s = preferencesStore.settingsFlow.first()
             TorrentEngineService.start(context)
             torrentEngine.startStream(
@@ -106,9 +109,10 @@ class PlayerViewModel @Inject constructor(
             scrobble(request, "stop", positionMs, durationMs)
         }
         if (request?.stream?.isP2p == true) {
-            viewModelScope.launch {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val clearOnClose = preferencesStore.settingsFlow.first().clearCacheOnClose
                 TorrentEngineService.stop(context, clearCache = clearOnClose)
+                torrentEngine.stop(clearCache = clearOnClose)
             }
         }
         playbackSessionHolder.clear()

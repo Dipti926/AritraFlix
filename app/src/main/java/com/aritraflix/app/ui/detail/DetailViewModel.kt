@@ -3,6 +3,7 @@ package com.aritraflix.app.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aritraflix.app.data.local.PreferencesStore
+import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.Episode
 import com.aritraflix.app.domain.model.MediaDetails
 import com.aritraflix.app.domain.model.MediaType
@@ -16,6 +17,9 @@ import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.domain.repository.WatchHistoryRepository
 import com.aritraflix.app.domain.usecase.StreamRanker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,17 +54,17 @@ class DetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DetailUiState())
     val uiState: StateFlow<DetailUiState> = _uiState.asStateFlow()
 
-    val settings = preferencesStore.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.aritraflix.app.domain.model.AppSettings())
+    val settings: StateFlow<AppSettings> = preferencesStore.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     private var loadedKey: String? = null
 
-    fun load(type: MediaType, id: String, preferredAddonUrl: String?, autoStartPlay: Boolean = false) {
+    fun load(type: MediaType, id: String, preferredAddonUrl: String?) {
         val key = "${type.apiValue}:$id"
         if (loadedKey == key && _uiState.value.details != null) return
         loadedKey = key
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _uiState.value = DetailUiState(isLoading = true)
             val details = runCatching {
                 addonRepository.fetchMeta(type, id, preferredAddonUrl)
@@ -85,10 +89,6 @@ class DetailViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(isWatched = watched)
                 }
             }
-
-            if (autoStartPlay && details.type == MediaType.MOVIE) {
-                requestPlay(episode = null, onLaunchPlayer = {})
-            }
         }
     }
 
@@ -97,13 +97,13 @@ class DetailViewModel @Inject constructor(
     }
 
     fun setStreamSelectionMode(mode: StreamSelectionMode) {
-        viewModelScope.launch { preferencesStore.setStreamSelectionMode(mode) }
+        viewModelScope.launch(Dispatchers.IO) { preferencesStore.setStreamSelectionMode(mode) }
     }
 
     fun toggleWatched() {
         val details = _uiState.value.details ?: return
         val next = !_uiState.value.isWatched
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             watchHistoryRepository.setWatchedStatus(
                 WatchedStatus(
                     mediaId = details.id,
@@ -134,7 +134,7 @@ class DetailViewModel @Inject constructor(
     ) {
         val details = _uiState.value.details ?: return
         val targetStreamId = episode?.id ?: details.id
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val mode = preferencesStore.settingsFlow.first().streamSelectionMode
             _uiState.value = _uiState.value.copy(
                 isLoadingStreams = true,
@@ -144,13 +144,15 @@ class DetailViewModel @Inject constructor(
                 toastMessage = if (mode == StreamSelectionMode.AUTO_BEST_SEED) "Selecting best-seeded stream…" else null
             )
 
-            val rawStreams = runCatching {
-                addonRepository.fetchStreams(details.type, targetStreamId)
-            }.getOrDefault(emptyList())
-
-            val subs = runCatching {
-                addonRepository.fetchSubtitles(details.type, targetStreamId)
-            }.getOrDefault(emptyList())
+            val (rawStreams, subs) = coroutineScope {
+                val sDeferred = async {
+                    runCatching { addonRepository.fetchStreams(details.type, targetStreamId) }.getOrDefault(emptyList())
+                }
+                val subDeferred = async {
+                    runCatching { addonRepository.fetchSubtitles(details.type, targetStreamId) }.getOrDefault(emptyList())
+                }
+                sDeferred.await() to subDeferred.await()
+            }
 
             val rankedForAuto = StreamRanker.rankForAutoBestSeed(rawStreams)
             val sortedForManual = StreamRanker.sortForManualPicker(rawStreams)
@@ -165,11 +167,16 @@ class DetailViewModel @Inject constructor(
                 val best = rankedForAuto.firstOrNull()
                 if (best != null) {
                     val req = buildRequest(details, episode, best, subs)
-                    onLaunchPlayer(req)
+                    _uiState.value = _uiState.value.copy(toastMessage = null)
+                    launch(Dispatchers.Main.immediate) { onLaunchPlayer(req) }
                 } else {
                     _uiState.value = _uiState.value.copy(
-                        showStreamSheet = true,
-                        toastMessage = "No streams found from active add-ons."
+                        showStreamSheet = sortedForManual.isNotEmpty(),
+                        toastMessage = if (rawStreams.isEmpty()) {
+                            "No streams returned by active add-ons."
+                        } else {
+                            "No healthy seeded streams found (0-seed torrents filtered out)."
+                        }
                     )
                 }
             }
@@ -182,7 +189,7 @@ class DetailViewModel @Inject constructor(
         stream: StreamSource,
         externalSubs: List<SubtitleTrack>
     ): PlaybackRequest {
-        val saved = watchHistoryRepository.getProgress(details.id, episode?.id)
+        val saved = runCatching { watchHistoryRepository.getProgress(details.id, episode?.id) }.getOrNull()
         val mergedSubs = (stream.embeddedSubtitles + externalSubs).distinctBy { it.url }
         return PlaybackRequest(
             mediaId = details.id,
@@ -202,13 +209,19 @@ class DetailViewModel @Inject constructor(
     }
 
     fun selectManualStream(stream: StreamSource, onLaunchPlayer: (PlaybackRequest) -> Unit) {
+        if (!StreamRanker.isPlayable(stream)) {
+            _uiState.value = _uiState.value.copy(
+                toastMessage = "Selected stream has an invalid link or infoHash."
+            )
+            return
+        }
         val details = _uiState.value.details ?: return
         val episode = _uiState.value.activeEpisodeForStreams
         val subs = _uiState.value.externalSubtitles
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(showStreamSheet = false)
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.value = _uiState.value.copy(showStreamSheet = false, toastMessage = null)
             val req = buildRequest(details, episode, stream, subs)
-            onLaunchPlayer(req)
+            launch(Dispatchers.Main.immediate) { onLaunchPlayer(req) }
         }
     }
 

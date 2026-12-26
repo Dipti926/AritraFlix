@@ -35,6 +35,7 @@ object VlcOptionsBuilder {
             "--no-skip-frames",
             "--clock-jitter=0",
             "--clock-synchro=0",
+            "--avcodec-fast",
             "--network-caching=$networkCachingMs",
             "--file-caching=$fileCachingMs",
             "--live-caching=$networkCachingMs",

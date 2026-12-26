@@ -1,5 +1,6 @@
 package com.aritraflix.app.ui.home
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -69,9 +70,7 @@ fun HomeScreen(
     ) {
         when {
             state.isLoading && state.rows.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = NetflixRed)
-                }
+                HomeSkeleton()
             }
             else -> {
                 LazyColumn(
@@ -299,5 +298,98 @@ private fun MetadataTag(label: String) {
             color = Color.White,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
+    }
+}
+
+@Composable
+private fun HomeSkeleton() {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.85f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(900),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "skeletonAlpha"
+    )
+    val shimmer = Color(0xFF242424).copy(alpha = alpha)
+
+    Column(modifier = Modifier.fillMaxSize().background(NetflixBg)) {
+        // Hero placeholder
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(440.dp)
+                .background(shimmer)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                BrandWordmark()
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(18.dp)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.58f)
+                        .height(28.dp)
+                        .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(6.dp))
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.82f)
+                        .height(14.dp)
+                        .background(Color.White.copy(alpha = 0.06f * alpha), RoundedCornerShape(4.dp))
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .background(Color.White.copy(alpha = 0.12f * alpha), RoundedCornerShape(6.dp))
+                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(6.dp))
+                    )
+                }
+            }
+        }
+
+        // Poster carousel placeholders
+        repeat(2) {
+            Column(modifier = Modifier.padding(top = 20.dp)) {
+                Box(
+                    Modifier
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .width(160.dp)
+                        .height(18.dp)
+                        .background(shimmer, RoundedCornerShape(4.dp))
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    repeat(4) {
+                        Box(
+                            Modifier
+                                .width(122.dp)
+                                .height(183.dp)
+                                .background(shimmer, RoundedCornerShape(8.dp))
+                        )
+                    }
+                }
+            }
+        }
     }
 }

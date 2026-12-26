@@ -129,4 +129,54 @@ class AddonJsonParserTest {
         assertEquals(99999, meta.tmdbId)
         assertEquals(listOf(1, 2), meta.seasons.first().episodes.map { it.episodeNumber })
     }
+
+    @Test
+    fun `parses seed counts across emoji, label, compact, comma, and JSON formats`() {
+        val json = """
+            {
+              "streams": [
+                {
+                  "name": "Comma Emoji",
+                  "title": "Movie 1080p 👤 1,245 💾 4.2 GB",
+                  "infoHash": "0123456789abcdef0123456789abcdef01234567"
+                },
+                {
+                  "name": "Seeders Label",
+                  "title": "Movie 1080p | seeders: 142 | 3.1 GB",
+                  "infoHash": "0123456789abcdef0123456789abcdef01234568"
+                },
+                {
+                  "name": "Compact S",
+                  "title": "Movie 720p [S: 89] 1.5 GB",
+                  "infoHash": "0123456789abcdef0123456789abcdef01234569"
+                },
+                {
+                  "name": "Explicit JSON Field",
+                  "title": "Movie 4K HEVC",
+                  "infoHash": "0123456789abcdef0123456789abcdef0123456a",
+                  "fileIdx": -1,
+                  "behaviorHints": { "seeders": 321 }
+                },
+                {
+                  "name": "Invalid Hash",
+                  "title": "Broken 👤 999",
+                  "infoHash": "deadbeef"
+                },
+                {
+                  "name": "Malformed Magnet",
+                  "title": "Broken Magnet",
+                  "url": "magnet:?dn=MissingHash"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val streams = AddonJsonParser.parseStreams(json, "SeedProvider")
+        assertEquals(4, streams.size)
+        assertEquals(1245, streams[0].seeders)
+        assertEquals(142, streams[1].seeders)
+        assertEquals(89, streams[2].seeders)
+        assertEquals(321, streams[3].seeders)
+        assertEquals(null, streams[3].fileIdx)
+    }
 }
