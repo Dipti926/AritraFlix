@@ -67,4 +67,33 @@ class TrackingErrorParserTest {
         )
         assertTrue(msg.contains("Missing client_id parameter"))
     }
+
+    @Test
+    fun `simkl oauth2 poll maps rfc8628 errors accurately`() {
+        assertEquals(
+            PollDecision.Pending,
+            TrackingErrorParser.parseSimklOAuth2PollStatus(400, """{"error":"authorization_pending"}""")
+        )
+        assertEquals(
+            PollDecision.SlowDown,
+            TrackingErrorParser.parseSimklOAuth2PollStatus(400, """{"error":"slow_down"}""")
+        )
+        val expired = TrackingErrorParser.parseSimklOAuth2PollStatus(400, """{"error":"expired_token"}""")
+        assertTrue(expired is PollDecision.Error)
+        assertTrue((expired as PollDecision.Error).message.contains("expired", ignoreCase = true))
+
+        val denied = TrackingErrorParser.parseSimklOAuth2PollStatus(400, """{"error":"access_denied"}""")
+        assertTrue(denied is PollDecision.Error)
+    }
+
+    @Test
+    fun `detects legacy simkl v1 only client id for automatic fallback`() {
+        assertTrue(
+            TrackingErrorParser.isSimklV1OnlyClientError(
+                401,
+                """{"error":"invalid_client","error_description":"This client_id is not enabled for OAuth 2.0"}"""
+            )
+        )
+        assertTrue(!TrackingErrorParser.isSimklV1OnlyClientError(429, """{"error":"rate_limit"}"""))
+    }
 }

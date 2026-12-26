@@ -123,24 +123,28 @@ fun PlayerScreen(
             context = context,
             subtitleStyle = settings.subtitleStyle,
             initialNightMode = settings.nightMode,
-            initialAmplificationDb = if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0
+            initialAmplificationDb = if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0,
+            initialVideoScaleMode = settings.videoScaleMode
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    // Sync persisted audio preferences once DataStore emits
-    var hasSyncedInitialAudio by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.nightMode, settings.audioAmplificationDb, settings.keepAudioAmplification) {
-        if (!hasSyncedInitialAudio) {
+    // Sync persisted audio & aspect preferences once DataStore emits
+    var hasSyncedInitialPrefs by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.nightMode, settings.audioAmplificationDb, settings.keepAudioAmplification, settings.videoScaleMode) {
+        if (!hasSyncedInitialPrefs) {
             controller.setNightMode(settings.nightMode)
             controller.setAudioAmplificationDb(
                 if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0
             )
-            hasSyncedInitialAudio = true
+            controller.setVideoScaleMode(settings.videoScaleMode)
+            hasSyncedInitialPrefs = true
         }
     }
 
     var showControls by remember { mutableStateOf(true) }
+    var controlsInteractionTick by remember { mutableStateOf(0) }
     var showAudioPanel by remember { mutableStateOf(false) }
     var showTracksDialog by remember { mutableStateOf(false) }
     var showSubtitleStyleDialog by remember { mutableStateOf(false) }
@@ -227,10 +231,10 @@ fun PlayerScreen(
         viewModel.onPlaybackProgress(req, playerState.positionMs, playerState.durationMs, playerState.isPlaying)
     }
 
-    // Auto-hide controls & gesture badge (never hide while Audio Panel is open)
-    LaunchedEffect(showControls, playerState.isPlaying, showAudioPanel) {
+    // Auto-hide controls after 3 seconds of inactivity (never hide while Audio Panel is open)
+    LaunchedEffect(showControls, playerState.isPlaying, showAudioPanel, controlsInteractionTick) {
         if (showControls && playerState.isPlaying && !showAudioPanel) {
-            delay(4_500L)
+            delay(Constants.PLAYER_CONTROLS_AUTOHIDE_MS)
             showControls = false
         }
     }
@@ -453,6 +457,34 @@ fun PlayerScreen(
                         }
                         Text(metaLine, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1)
                     }
+                    // Video Aspect / Scale toggle pill (Auto / Fit / Fill / Zoom — zero stretch)
+                    Surface(
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                val next = controller.cycleVideoScaleMode()
+                                viewModel.onVideoScaleModeChanged(next)
+                                val label = if (next == com.aritraflix.app.domain.model.VideoScaleMode.AUTO) {
+                                    "Aspect: Auto (${controller.state.value.effectiveScaleMode.label})"
+                                } else {
+                                    "Aspect: ${next.label}"
+                                }
+                                gestureHudText = label
+                            }
+                    ) {
+                        Text(
+                            text = playerState.videoScaleMode.label.uppercase(),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
                     // Audio Boost & Night Mode pill
                     Surface(
                         color = if (playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0) {
@@ -464,7 +496,11 @@ fun PlayerScreen(
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .clip(RoundedCornerShape(50))
-                            .clickable { showAudioPanel = true }
+                            .clickable {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                showAudioPanel = true
+                            }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -520,11 +556,20 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
-                    IconButton(onClick = { controller.seekRelative(-10_000L) }, modifier = Modifier.size(56.dp)) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            controlsInteractionTick += 1
+                            controller.seekRelative(-10_000L)
+                        },
+                        modifier = Modifier.size(56.dp)
+                    ) {
                         Icon(Icons.Rounded.FastRewind, "Rewind 10s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                     IconButton(
                         onClick = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            controlsInteractionTick += 1
                             if (playerState.isPlaying) {
                                 viewModel.onPauseScrobble(req, playerState.positionMs, playerState.durationMs)
                             }
@@ -539,7 +584,14 @@ fun PlayerScreen(
                             modifier = Modifier.size(52.dp)
                         )
                     }
-                    IconButton(onClick = { controller.seekRelative(10_000L) }, modifier = Modifier.size(56.dp)) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            controlsInteractionTick += 1
+                            controller.seekRelative(10_000L)
+                        },
+                        modifier = Modifier.size(56.dp)
+                    ) {
                         Icon(Icons.Rounded.FastForward, "Forward 10s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                 }
@@ -555,6 +607,7 @@ fun PlayerScreen(
                     Slider(
                         value = (playerState.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
                         onValueChange = { frac ->
+                            controlsInteractionTick += 1
                             controller.seekTo((frac * dur).toLong())
                         },
                         colors = SliderDefaults.colors(

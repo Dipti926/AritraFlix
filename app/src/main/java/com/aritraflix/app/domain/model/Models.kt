@@ -48,6 +48,19 @@ enum class NightMode(val label: String) {
     STRONG("Strong")
 }
 
+enum class VideoScaleMode(val label: String, val description: String) {
+    AUTO("Auto", "Smartly opens in Fit or Fill based on the video ratio without stretching."),
+    FIT("Fit", "Shows the entire frame without cropping or stretching."),
+    FILL("Fill", "Fills the screen proportionally without stretching."),
+    ZOOM("Zoom", "Slightly zooms in proportionally to remove thin black bars.")
+}
+
+enum class WatchProgressSource(val label: String, val description: String) {
+    NUVIO_SYNC("Nuvio Sync", "Resume with progress stored locally & synced across sessions."),
+    TRAKT("Trakt", "Resume with playback progress from Trakt."),
+    SIMKL("Simkl", "Resume with playback progress from Simkl.")
+}
+
 data class AppSettings(
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val streamSelectionMode: StreamSelectionMode = StreamSelectionMode.MANUAL,
@@ -62,7 +75,9 @@ data class AppSettings(
     val nightMode: NightMode = NightMode.OFF,
     val audioAmplificationDb: Int = 0,
     val keepAudioAmplification: Boolean = true,
-    val watchedThresholdPercent: Int = 80
+    val watchedThresholdPercent: Int = 80,
+    val watchProgressSource: WatchProgressSource = WatchProgressSource.NUVIO_SYNC,
+    val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO
 )
 
 @Serializable

@@ -71,4 +71,44 @@ class VlcAudioAndOptionsTest {
         assertEquals("+2 dB", VlcOptionsBuilder.formatAmplificationDb(2))
         assertEquals("-3 dB", VlcOptionsBuilder.formatAmplificationDb(-3))
     }
+
+    @Test
+    fun `auto scale mode chooses fill for near-matching ratios and fit for ultrawide or 4by3`() {
+        // 16:9 on 16:9 -> FILL (zero distortion, clean full screen)
+        assertEquals(
+            com.aritraflix.app.domain.model.VideoScaleMode.FILL,
+            VlcOptionsBuilder.resolveEffectiveScaleMode(
+                com.aritraflix.app.domain.model.VideoScaleMode.AUTO, 1920, 1080, 2400, 1350
+            )
+        )
+        // 2.39:1 ultrawide on 16:9 -> FIT (preserves cinema framing)
+        assertEquals(
+            com.aritraflix.app.domain.model.VideoScaleMode.FIT,
+            VlcOptionsBuilder.resolveEffectiveScaleMode(
+                com.aritraflix.app.domain.model.VideoScaleMode.AUTO, 1920, 804, 1920, 1080
+            )
+        )
+        // 4:3 classic on 20:9 phone -> FIT
+        assertEquals(
+            com.aritraflix.app.domain.model.VideoScaleMode.FIT,
+            VlcOptionsBuilder.resolveEffectiveScaleMode(
+                com.aritraflix.app.domain.model.VideoScaleMode.AUTO, 1440, 1080, 2400, 1080
+            )
+        )
+        // Explicit user selection always wins
+        assertEquals(
+            com.aritraflix.app.domain.model.VideoScaleMode.ZOOM,
+            VlcOptionsBuilder.resolveEffectiveScaleMode(
+                com.aritraflix.app.domain.model.VideoScaleMode.ZOOM, 1920, 804, 1920, 1080
+            )
+        )
+    }
+
+    @Test
+    fun `zoom scale factor scales proportionally above viewport fill`() {
+        val factor = VlcOptionsBuilder.computeZoomScaleFactor(1920, 804, 1920, 1080, extraZoom = 1.18f)
+        // Needs 1080 / 804 ~= 1.343 to fill vertically, times 1.18 ~= 1.585
+        assertTrue(factor > 1.5f && factor < 1.7f)
+        assertEquals(0f, VlcOptionsBuilder.computeZoomScaleFactor(0, 0, 1920, 1080), 0.001f)
+    }
 }

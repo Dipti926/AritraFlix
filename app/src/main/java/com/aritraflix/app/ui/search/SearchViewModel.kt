@@ -32,15 +32,24 @@ class SearchViewModel @Inject constructor(
     fun onQueryChanged(query: String) {
         _uiState.value = _uiState.value.copy(query = query)
         searchJob?.cancel()
-        if (query.trim().length < 2) {
+        val clean = query.trim()
+        if (clean.length < 2) {
             _uiState.value = _uiState.value.copy(isSearching = false, results = emptyList())
             return
         }
         searchJob = viewModelScope.launch {
-            delay(280L)
+            // Very tight debounce so typing feels instant while avoiding wasted requests mid-keystroke
+            delay(100L)
             _uiState.value = _uiState.value.copy(isSearching = true)
-            val found = runCatching { addonRepository.searchCatalogs(query.trim()) }.getOrDefault(emptyList())
-            _uiState.value = _uiState.value.copy(isSearching = false, results = found)
+            runCatching {
+                addonRepository.observeSearchProgressive(clean).collect { partial ->
+                    _uiState.value = _uiState.value.copy(
+                        results = partial,
+                        isSearching = true
+                    )
+                }
+            }
+            _uiState.value = _uiState.value.copy(isSearching = false)
         }
     }
 }

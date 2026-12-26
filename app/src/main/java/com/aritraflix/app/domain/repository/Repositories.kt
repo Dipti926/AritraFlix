@@ -26,6 +26,7 @@ interface AddonRepository {
     fun observeHomeCatalogRowsProgressive(): Flow<List<CatalogRow>>
     suspend fun fetchHomeCatalogRows(): List<CatalogRow>
     suspend fun searchCatalogs(query: String): List<CatalogItem>
+    fun observeSearchProgressive(query: String): Flow<List<CatalogItem>>
     suspend fun fetchMeta(type: MediaType, id: String, preferredAddonUrl: String? = null): MediaDetails?
     fun getCachedStreams(type: MediaType, id: String): List<StreamSource>?
     fun observeStreamsProgressive(type: MediaType, id: String, forceRefresh: Boolean = false): Flow<StreamSearchProgress>
@@ -47,6 +48,7 @@ interface TrackingRepository {
     suspend fun startDeviceAuth(provider: TrackingProvider): Result<DeviceAuthSession>
     suspend fun pollDeviceToken(session: DeviceAuthSession): Result<Boolean>
     suspend fun syncAccount(provider: TrackingProvider): Result<Unit>
+    suspend fun fetchPlaybackProgress(source: com.aritraflix.app.domain.model.WatchProgressSource): List<WatchProgress>
     suspend fun disconnect(provider: TrackingProvider)
     suspend fun scrobble(
         action: String,

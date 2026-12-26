@@ -119,6 +119,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun onVideoScaleModeChanged(mode: com.aritraflix.app.domain.model.VideoScaleMode) {
+        viewModelScope.launch { preferencesStore.setVideoScaleMode(mode) }
+    }
+
     fun onPlaybackProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         if (durationMs <= 0L) return
         if (isPlaying && !hasStartedScrobble) {

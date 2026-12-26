@@ -9,6 +9,7 @@ import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.SubtitleTrack
+import com.aritraflix.app.domain.model.VideoScaleMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +39,8 @@ data class PlayerRuntimeState(
     val audioDelayMs: Long = 0L,
     val audioAmplificationDb: Int = 0,
     val nightMode: NightMode = NightMode.OFF,
+    val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO,
+    val effectiveScaleMode: VideoScaleMode = VideoScaleMode.FIT,
     val hasEnded: Boolean = false
 )
 
@@ -55,7 +58,8 @@ class VlcPlayerController(
     private val context: Context,
     private var subtitleStyle: SubtitleStyle,
     initialNightMode: NightMode = NightMode.OFF,
-    initialAmplificationDb: Int = 0
+    initialAmplificationDb: Int = 0,
+    initialVideoScaleMode: VideoScaleMode = VideoScaleMode.AUTO
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var libVlc: LibVLC? = null
@@ -74,6 +78,7 @@ class VlcPlayerController(
     private var audioDelayMs: Long = 0L
     private var audioAmplificationDb: Int = initialAmplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
     private var nightMode: NightMode = initialNightMode
+    private var videoScaleMode: VideoScaleMode = initialVideoScaleMode
 
     @Volatile
     private var isReleased: Boolean = false
@@ -81,7 +86,8 @@ class VlcPlayerController(
     private val _state = MutableStateFlow(
         PlayerRuntimeState(
             audioAmplificationDb = audioAmplificationDb,
-            nightMode = nightMode
+            nightMode = nightMode,
+            videoScaleMode = videoScaleMode
         )
     )
     val state: StateFlow<PlayerRuntimeState> = _state.asStateFlow()
@@ -220,6 +226,7 @@ class VlcPlayerController(
                             activeMp.setAudioDelay(audioDelayMs * 1000L)
                         }
                         applyAudioProcessingLocked(activeMp)
+                        applyVideoScaleLocked(activeMp)
                         refreshTracks()
                         _state.value = _state.value.copy(
                             isPlaying = true,
@@ -246,7 +253,10 @@ class VlcPlayerController(
                 MediaPlayer.Event.ESDeleted,
                 MediaPlayer.Event.ESSelected -> {
                     mainHandler.post {
-                        if (!isReleased) refreshTracks()
+                        if (!isReleased) {
+                            refreshTracks()
+                            mediaPlayer?.let { applyVideoScaleLocked(it) }
+                        }
                     }
                 }
                 MediaPlayer.Event.EndReached -> {
@@ -391,6 +401,68 @@ class VlcPlayerController(
         nightMode = mode
         mediaPlayer?.let { applyAudioProcessingLocked(it) }
         _state.value = _state.value.copy(nightMode = mode)
+    }
+
+    fun setVideoScaleMode(mode: VideoScaleMode) {
+        if (isReleased) return
+        videoScaleMode = mode
+        mediaPlayer?.let { applyVideoScaleLocked(it) }
+        _state.value = _state.value.copy(videoScaleMode = mode)
+    }
+
+    fun cycleVideoScaleMode(): VideoScaleMode {
+        val next = when (videoScaleMode) {
+            VideoScaleMode.AUTO -> VideoScaleMode.FIT
+            VideoScaleMode.FIT -> VideoScaleMode.FILL
+            VideoScaleMode.FILL -> VideoScaleMode.ZOOM
+            VideoScaleMode.ZOOM -> VideoScaleMode.AUTO
+        }
+        setVideoScaleMode(next)
+        return next
+    }
+
+    private fun applyVideoScaleLocked(mp: MediaPlayer) {
+        runCatching {
+            val dm = context.resources.displayMetrics
+            val screenW = attachedLayout?.width?.takeIf { it > 0 } ?: dm.widthPixels
+            val screenH = attachedLayout?.height?.takeIf { it > 0 } ?: dm.heightPixels
+            val vt = runCatching { mp.currentVideoTrack }.getOrNull()
+            val vw = vt?.width ?: 0
+            val vh = vt?.height ?: 0
+            val effective = VlcOptionsBuilder.resolveEffectiveScaleMode(
+                requested = videoScaleMode,
+                videoWidth = vw,
+                videoHeight = vh,
+                screenWidth = screenW,
+                screenHeight = screenH
+            )
+            // Always clear custom aspectRatio override so LibVLC NEVER stretches the image!
+            mp.aspectRatio = null
+            when (effective) {
+                VideoScaleMode.FIT, VideoScaleMode.AUTO -> {
+                    mp.scale = 0f
+                    mp.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                }
+                VideoScaleMode.FILL -> {
+                    mp.scale = 0f
+                    mp.videoScale = MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
+                }
+                VideoScaleMode.ZOOM -> {
+                    val zoomFactor = VlcOptionsBuilder.computeZoomScaleFactor(vw, vh, screenW, screenH)
+                    if (zoomFactor > 0f) {
+                        mp.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                        mp.scale = zoomFactor
+                    } else {
+                        mp.scale = 0f
+                        mp.videoScale = MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
+                    }
+                }
+            }
+            _state.value = _state.value.copy(
+                videoScaleMode = videoScaleMode,
+                effectiveScaleMode = effective
+            )
+        }
     }
 
     private fun applyAudioProcessingLocked(mp: MediaPlayer) {

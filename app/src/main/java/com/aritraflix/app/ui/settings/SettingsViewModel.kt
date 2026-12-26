@@ -91,6 +91,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setWatchedThresholdPercent(percent) }
     }
 
+    fun setWatchProgressSource(source: com.aritraflix.app.domain.model.WatchProgressSource) {
+        viewModelScope.launch { preferencesStore.setWatchProgressSource(source) }
+    }
+
+    fun setVideoScaleMode(mode: com.aritraflix.app.domain.model.VideoScaleMode) {
+        viewModelScope.launch { preferencesStore.setVideoScaleMode(mode) }
+    }
+
     fun setP2pEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setP2pEnabled(enabled) }
     }

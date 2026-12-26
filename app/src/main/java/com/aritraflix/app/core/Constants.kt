@@ -14,8 +14,10 @@ object Constants {
 
     /** Tracking & Metadata API base URLs */
     const val TRAKT_BASE_URL = "https://api.trakt.tv/"
+    const val TRAKT_AUTH_BASE_URL = "https://auth.trakt.tv/"
     const val TRAKT_API_VERSION = "2"
     const val SIMKL_BASE_URL = "https://api.simkl.com/"
+    const val SIMKL_OAUTH2_SCOPE = "media:read media:write"
     const val TMDB_BASE_URL = "https://api.themoviedb.org/3/"
     const val TMDB_IMAGE_BASE_W500 = "https://image.tmdb.org/t/p/w500"
     const val TMDB_IMAGE_BASE_ORIGINAL = "https://image.tmdb.org/t/p/original"
@@ -32,17 +34,20 @@ object Constants {
     const val AUDIO_DELAY_MIN_MS = -5000L
     const val AUDIO_DELAY_MAX_MS = 5000L
 
+    /** Player UI timings */
+    const val PLAYER_CONTROLS_AUTOHIDE_MS = 3_000L
+
     /** P2P Torrent engine defaults */
     const val TORRENT_NOTIFICATION_CHANNEL_ID = "aritraflix_p2p_channel"
     const val TORRENT_NOTIFICATION_ID = 4102
     const val DEFAULT_PREBUFFER_PERCENT = 1.5f
     const val DEFAULT_CACHE_LIMIT_MB = 2048
     /** Comfortable buffer for remote HTTPS streams. */
-    const val DEFAULT_NETWORK_CACHING_MS = 1500
-    const val DEFAULT_FILE_CACHING_MS = 800
-    /** Tight low-latency buffer for local 127.0.0.1 P2P proxy streams so playback starts immediately. */
-    const val LOOPBACK_NETWORK_CACHING_MS = 650
-    const val LOOPBACK_FILE_CACHING_MS = 350
+    const val DEFAULT_NETWORK_CACHING_MS = 1200
+    const val DEFAULT_FILE_CACHING_MS = 600
+    /** Ultra-low-latency buffer for local 127.0.0.1 P2P proxy streams for fastest start-to-play. */
+    const val LOOPBACK_NETWORK_CACHING_MS = 500
+    const val LOOPBACK_FILE_CACHING_MS = 250
 
     /** Standard public BitTorrent DHT bootstrap nodes for peer discovery. */
     val DEFAULT_DHT_ROUTERS = listOf(

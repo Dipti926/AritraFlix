@@ -2,10 +2,13 @@ package com.aritraflix.app.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.CatalogRow
 import com.aritraflix.app.domain.model.WatchProgress
+import com.aritraflix.app.domain.model.WatchProgressSource
 import com.aritraflix.app.domain.repository.AddonRepository
+import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.domain.repository.WatchHistoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -29,24 +33,58 @@ data class HomeUiState(
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
+    private val trackingRepository: TrackingRepository,
+    preferencesStore: PreferencesStore,
     watchHistoryRepository: WatchHistoryRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private val _remoteProgress = MutableStateFlow<List<WatchProgress>>(emptyList())
+
     val continueWatching: StateFlow<List<WatchProgress>> =
-        watchHistoryRepository.observeAllProgress()
+        combine(
+            watchHistoryRepository.observeAllProgress(),
+            _remoteProgress,
+            preferencesStore.settingsFlow
+        ) { local, remote, settings ->
+            when (settings.watchProgressSource) {
+                WatchProgressSource.NUVIO_SYNC -> local
+                WatchProgressSource.TRAKT, WatchProgressSource.SIMKL -> {
+                    val merged = LinkedHashMap<String, WatchProgress>()
+                    remote.forEach { merged["${it.mediaId}:${it.episodeId.orEmpty()}"] = it }
+                    local.forEach { localItem ->
+                        val k = "${localItem.mediaId}:${localItem.episodeId.orEmpty()}"
+                        val existing = merged[k]
+                        merged[k] = if (existing != null && existing.posterUrl.isNullOrBlank()) {
+                            existing.copy(posterUrl = localItem.posterUrl, durationMs = localItem.durationMs.takeIf { it > 0L } ?: existing.durationMs)
+                        } else localItem
+                    }
+                    merged.values.toList()
+                }
+            }
+        }
             .flowOn(Dispatchers.IO)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         loadCachedThenRefresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            preferencesStore.settingsFlow.collect { s ->
+                if (s.watchProgressSource != WatchProgressSource.NUVIO_SYNC) {
+                    val pulled = runCatching { trackingRepository.fetchPlaybackProgress(s.watchProgressSource) }
+                        .getOrDefault(emptyList())
+                    _remoteProgress.value = pulled
+                } else {
+                    _remoteProgress.value = emptyList()
+                }
+            }
+        }
     }
 
     private fun loadCachedThenRefresh() {
         viewModelScope.launch(Dispatchers.IO) {
-            // 1. Show cached Nuvio/add-on home catalog rows instantaneously on repeat launches
             val cached = runCatching { addonRepository.getCachedHomeCatalogRows() }.getOrDefault(emptyList())
             if (cached.isNotEmpty()) {
                 _uiState.value = HomeUiState(
@@ -56,7 +94,6 @@ class HomeViewModel @Inject constructor(
                     heroItem = pickHero(cached)
                 )
             }
-            // 2. Refresh live catalogs silently in the background
             fetchFreshRows(keepExistingOnFailure = cached.isNotEmpty())
         }
     }

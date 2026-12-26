@@ -50,6 +50,7 @@ object VlcOptionsBuilder {
         val options = arrayListOf(
             "--clock-jitter=0",
             "--avcodec-fast",
+            "--no-stats",
             "--network-caching=$networkCachingMs",
             "--file-caching=$fileCachingMs",
             "--live-caching=$networkCachingMs",
@@ -63,6 +64,53 @@ object VlcOptionsBuilder {
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
         return options
+    }
+
+    /**
+     * Picks Fit vs Fill automatically for a media file without stretching:
+     * uses Fill (proportional crop) when video and display ratios are close (<= 14% diff),
+     * and Fit for ultrawide cinema or classic 4:3 so important framing is never lost.
+     */
+    fun resolveEffectiveScaleMode(
+        requested: com.aritraflix.app.domain.model.VideoScaleMode,
+        videoWidth: Int,
+        videoHeight: Int,
+        screenWidth: Int,
+        screenHeight: Int
+    ): com.aritraflix.app.domain.model.VideoScaleMode {
+        if (requested != com.aritraflix.app.domain.model.VideoScaleMode.AUTO) return requested
+        if (videoWidth <= 0 || videoHeight <= 0 || screenWidth <= 0 || screenHeight <= 0) {
+            return com.aritraflix.app.domain.model.VideoScaleMode.FIT
+        }
+        val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+        val maxScreen = maxOf(screenWidth, screenHeight).toFloat()
+        val minScreen = minOf(screenWidth, screenHeight).toFloat()
+        val screenRatio = maxScreen / minScreen
+        val relDiff = kotlin.math.abs(videoRatio - screenRatio) / screenRatio
+        return if (relDiff <= 0.14f) {
+            com.aritraflix.app.domain.model.VideoScaleMode.FILL
+        } else {
+            com.aritraflix.app.domain.model.VideoScaleMode.FIT
+        }
+    }
+
+    /**
+     * Computes a proportional (zero-stretch) scale factor for LibVLC `MediaPlayer.setScale`
+     * that fills the viewport and zooms slightly further (~18%) to clear thin letterboxing.
+     */
+    fun computeZoomScaleFactor(
+        videoWidth: Int,
+        videoHeight: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+        extraZoom: Float = 1.18f
+    ): Float {
+        if (videoWidth <= 0 || videoHeight <= 0 || screenWidth <= 0 || screenHeight <= 0) return 0f
+        val maxScreen = maxOf(screenWidth, screenHeight).toFloat()
+        val minScreen = minOf(screenWidth, screenHeight).toFloat()
+        val scaleX = maxScreen / videoWidth.toFloat()
+        val scaleY = minScreen / videoHeight.toFloat()
+        return (maxOf(scaleX, scaleY) * extraZoom).coerceIn(0.25f, 8.0f)
     }
 
     /**

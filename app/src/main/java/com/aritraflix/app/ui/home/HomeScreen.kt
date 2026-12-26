@@ -63,6 +63,7 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val progressList by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     Box(
         modifier = Modifier
@@ -75,7 +76,7 @@ fun HomeScreen(
             }
             else -> {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 116.dp),
+                    contentPadding = PaddingValues(bottom = 124.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     // Full-bleed expressive Hero Billboard Banner
@@ -108,7 +109,10 @@ fun HomeScreen(
                                         shape = RoundedCornerShape(50),
                                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                                     ) {
-                                        IconButton(onClick = viewModel::refresh) {
+                                        IconButton(onClick = {
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            viewModel.refresh()
+                                        }) {
                                             Icon(Icons.Rounded.Refresh, "Refresh", tint = Color.White)
                                         }
                                     }
@@ -133,6 +137,7 @@ fun HomeScreen(
                                         Text(
                                             text = hero.title,
                                             style = MaterialTheme.typography.displaySmall,
+                                            color = Color.White,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -165,7 +170,10 @@ fun HomeScreen(
                                     Spacer(Modifier.height(16.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Button(
-                                            onClick = { onQuickPlay(hero.type, hero.id, hero.addonUrl) },
+                                            onClick = {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                onQuickPlay(hero.type, hero.id, hero.addonUrl)
+                                            },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = Color.White,
                                                 contentColor = Color.Black
@@ -174,12 +182,15 @@ fun HomeScreen(
                                             contentPadding = PaddingValues(vertical = 13.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, null)
+                                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.Black)
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text("Play", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
                                         OutlinedButton(
-                                            onClick = { onOpenDetail(hero.type, hero.id, hero.addonUrl) },
+                                            onClick = {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                onOpenDetail(hero.type, hero.id, hero.addonUrl)
+                                            },
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 containerColor = Color.White.copy(alpha = 0.14f),
                                                 contentColor = Color.White
@@ -189,9 +200,9 @@ fun HomeScreen(
                                             contentPadding = PaddingValues(vertical = 13.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Icon(Icons.Rounded.Info, null)
+                                            Icon(Icons.Rounded.Info, null, tint = Color.White)
                                             Spacer(Modifier.width(6.dp))
-                                            Text("More Info", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                            Text("More Info", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                         }
                                     }
                                 }

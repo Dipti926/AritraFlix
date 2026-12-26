@@ -16,6 +16,8 @@ import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.TorrentProfile
+import com.aritraflix.app.domain.model.VideoScaleMode
+import com.aritraflix.app.domain.model.WatchProgressSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -45,6 +47,8 @@ class PreferencesStore @Inject constructor(
     private val audioAmpDbKey = intPreferencesKey("audio_amplification_db")
     private val keepAudioAmpKey = booleanPreferencesKey("keep_audio_amplification")
     private val watchedThresholdKey = intPreferencesKey("watched_threshold_percent")
+    private val watchProgressSourceKey = stringPreferencesKey("watch_progress_source")
+    private val videoScaleModeKey = stringPreferencesKey("video_scale_mode")
 
     val settingsFlow: Flow<AppSettings> = context.aritraSettingsStore.data.map { prefs ->
         val decoder = runCatching {
@@ -62,6 +66,14 @@ class PreferencesStore @Inject constructor(
         val nightMode = runCatching {
             NightMode.valueOf(prefs[nightModeKey] ?: NightMode.OFF.name)
         }.getOrDefault(NightMode.OFF)
+
+        val progressSource = runCatching {
+            WatchProgressSource.valueOf(prefs[watchProgressSourceKey] ?: WatchProgressSource.NUVIO_SYNC.name)
+        }.getOrDefault(WatchProgressSource.NUVIO_SYNC)
+
+        val scaleMode = runCatching {
+            VideoScaleMode.valueOf(prefs[videoScaleModeKey] ?: VideoScaleMode.AUTO.name)
+        }.getOrDefault(VideoScaleMode.AUTO)
 
         val subStyle = prefs[subtitleStyleKey]?.let { raw ->
             runCatching { json.decodeFromString<SubtitleStyle>(raw) }.getOrNull()
@@ -82,7 +94,9 @@ class PreferencesStore @Inject constructor(
             audioAmplificationDb = (prefs[audioAmpDbKey] ?: 0).coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB),
             keepAudioAmplification = prefs[keepAudioAmpKey] ?: true,
             watchedThresholdPercent = (prefs[watchedThresholdKey] ?: Constants.WATCHED_THRESHOLD_PERCENT.toInt())
-                .coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX)
+                .coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX),
+            watchProgressSource = progressSource,
+            videoScaleMode = scaleMode
         )
     }
 
@@ -144,5 +158,13 @@ class PreferencesStore @Inject constructor(
         context.aritraSettingsStore.edit {
             it[watchedThresholdKey] = percent.coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX)
         }
+    }
+
+    suspend fun setWatchProgressSource(source: WatchProgressSource) {
+        context.aritraSettingsStore.edit { it[watchProgressSourceKey] = source.name }
+    }
+
+    suspend fun setVideoScaleMode(mode: VideoScaleMode) {
+        context.aritraSettingsStore.edit { it[videoScaleModeKey] = mode.name }
     }
 }

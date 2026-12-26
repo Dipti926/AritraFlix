@@ -4,6 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,10 +37,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,7 +64,9 @@ import com.aritraflix.app.ui.player.PlayerScreen
 import com.aritraflix.app.ui.search.SearchScreen
 import com.aritraflix.app.ui.settings.SettingsScreen
 import com.aritraflix.app.ui.theme.FloatingNavBg
+import com.aritraflix.app.ui.theme.GlassBorder
 import com.aritraflix.app.ui.theme.NetflixBg
+import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -95,6 +105,16 @@ fun AritraFlixNavHost(playbackSessionHolder: PlaybackSessionHolder) {
         NavHost(
             navController = navController,
             startDestination = BottomTab.HOME.route,
+            // Ultra-snappy expressive transitions (fast open feel)
+            enterTransition = {
+                fadeIn(animationSpec = tween(140)) + scaleIn(
+                    initialScale = 0.98f,
+                    animationSpec = tween(160)
+                )
+            },
+            exitTransition = { fadeOut(animationSpec = tween(110)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(120)) },
+            popExitTransition = { fadeOut(animationSpec = tween(100)) },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(BottomTab.HOME.route) {
@@ -136,24 +156,44 @@ fun AritraFlixNavHost(playbackSessionHolder: PlaybackSessionHolder) {
             }
         }
 
-        // Expressive floating dark pill bottom navigation bar (strictly 4 tabs)
+        // Soft blurred bottom scrim + floating translucent pill nav bar (strictly 4 tabs)
         if (showBottomBar) {
-            FloatingPillBottomBar(
-                currentRoute = currentRoute,
-                onSelect = { tab ->
-                    if (currentRoute != tab.route) {
-                        navController.navigate(tab.route) {
-                            popUpTo(BottomTab.HOME.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-                },
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-            )
+                    .fillMaxWidth()
+            ) {
+                // Soft ambient gradient scrim for clean separation over scrolled content
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.55f to NetflixBg.copy(alpha = 0.65f),
+                                1f to NetflixBg.copy(alpha = 0.94f)
+                            )
+                        )
+                )
+                FloatingPillBottomBar(
+                    currentRoute = currentRoute,
+                    onSelect = { tab ->
+                        if (currentRoute != tab.route) {
+                            navController.navigate(tab.route) {
+                                popUpTo(BottomTab.HOME.route) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                )
+            }
         }
     }
 }
@@ -164,68 +204,95 @@ private fun FloatingPillBottomBar(
     onSelect: (BottomTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = FloatingNavBg,
-        shape = RoundedCornerShape(36.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
-        shadowElevation = 18.dp,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+    val haptic = LocalHapticFeedback.current
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Subtle soft-blurred ambient glow behind the floating pill
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .matchParentSize()
+                .blur(26.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.03f),
+                            NetflixRed.copy(alpha = 0.09f),
+                            Color.White.copy(alpha = 0.03f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(36.dp)
+                )
+        )
+        Surface(
+            color = FloatingNavBg,
+            shape = RoundedCornerShape(36.dp),
+            border = BorderStroke(1.dp, GlassBorder),
+            shadowElevation = 20.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            BottomTab.entries.forEach { tab ->
-                val selected = currentRoute == tab.route
-                val bg by animateColorAsState(
-                    targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
-                    label = "tabBg"
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (selected) Color.White else NetflixTextSecondary,
-                    label = "tabFg"
-                )
-                val scale by animateFloatAsState(
-                    targetValue = if (selected) 1.04f else 1f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "tabScale"
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                BottomTab.entries.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                        animationSpec = tween(160),
+                        label = "tabBg"
+                    )
+                    val fg by animateColorAsState(
+                        targetValue = if (selected) Color.White else NetflixTextSecondary,
+                        animationSpec = tween(160),
+                        label = "tabFg"
+                    )
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.05f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "tabScale"
+                    )
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(bg)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(tab)
+                                }
+                            )
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = fg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = fg,
+                                maxLines = 1
+                            )
                         }
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(bg)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onSelect(tab) }
-                        )
-                        .padding(vertical = 8.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = fg,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = fg,
-                            maxLines = 1
-                        )
                     }
                 }
             }

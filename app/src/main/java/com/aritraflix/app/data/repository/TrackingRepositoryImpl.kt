@@ -1,6 +1,7 @@
 package com.aritraflix.app.data.repository
 
 import com.aritraflix.app.BuildConfig
+import com.aritraflix.app.core.Constants
 import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.data.local.SecureCredentialStore
 import com.aritraflix.app.data.remote.PollDecision
@@ -8,23 +9,34 @@ import com.aritraflix.app.data.remote.SimklApi
 import com.aritraflix.app.data.remote.TrackingErrorParser
 import com.aritraflix.app.data.remote.TraktApi
 import com.aritraflix.app.data.remote.TraktDeviceCodeRequest
+import com.aritraflix.app.data.remote.TraktRefreshTokenRequest
 import com.aritraflix.app.data.remote.TraktTokenPollRequest
 import com.aritraflix.app.domain.model.DeviceAuthSession
 import com.aritraflix.app.domain.model.MediaType
 import com.aritraflix.app.domain.model.TrackingAccountStatus
 import com.aritraflix.app.domain.model.TrackingProvider
+import com.aritraflix.app.domain.model.WatchProgress
+import com.aritraflix.app.domain.model.WatchProgressSource
 import com.aritraflix.app.domain.repository.TrackingRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,6 +50,10 @@ class TrackingRepositoryImpl @Inject constructor(
 
     private val simklAppName: String get() = BuildConfig.SIMKL_APP_NAME.ifBlank { "aritraflix" }
     private val simklAppVersion: String get() = BuildConfig.VERSION_NAME
+    private val refreshMutex = Mutex()
+
+    /** Tracks whether an active Simkl device session was started via AUTH V2 (true) or legacy V1 PIN (false). */
+    private val simklSessionIsV2 = ConcurrentHashMap<String, Boolean>()
 
     override fun observeAccountStatuses(): Flow<List<TrackingAccountStatus>> =
         credentials.authChangeTick.map {
@@ -64,9 +80,10 @@ class TrackingRepositoryImpl @Inject constructor(
                     TrackingProvider.TRAKT -> {
                         val cid = credentials.traktClientId.trim()
                         require(cid.isNotBlank()) {
-                            "Enter your Trakt Client ID first (create a free app at trakt.tv/oauth/applications)."
+                            "Paste your Trakt Client ID below (free at trakt.tv/oauth/applications — Client Secret is optional for new apps)."
                         }
                         val response = traktApi.requestDeviceCode(
+                            url = "${Constants.TRAKT_AUTH_BASE_URL}oauth/device/code",
                             clientId = cid,
                             body = TraktDeviceCodeRequest(clientId = cid)
                         )
@@ -78,7 +95,7 @@ class TrackingRepositoryImpl @Inject constructor(
                         DeviceAuthSession(
                             provider = TrackingProvider.TRAKT,
                             userCode = res.userCode,
-                            verificationUrl = res.verificationUrl.ifBlank { "https://trakt.tv/activate" },
+                            verificationUrl = res.verificationUrl.ifBlank { "https://auth.trakt.tv/activate" },
                             deviceCode = res.deviceCode,
                             intervalSeconds = res.interval.coerceAtLeast(5),
                             expiresInSeconds = res.expiresIn.coerceAtLeast(60)
@@ -87,28 +104,60 @@ class TrackingRepositoryImpl @Inject constructor(
                     TrackingProvider.SIMKL -> {
                         val cid = credentials.simklClientId.trim()
                         require(cid.isNotBlank()) {
-                            "Enter your Simkl Client ID first (create a free app at simkl.com/settings/developer)."
+                            "Paste your Simkl Client ID below (free at simkl.com/settings/developer — choose 'TV, devices & command line')."
                         }
-                        val response = simklApi.requestPin(
+                        // 1. Try Simkl AUTH V2 (OAuth 2.0 Device Flow) first — required for all newly created Simkl apps
+                        val v2Response = simklApi.requestOAuth2DeviceCode(
                             clientId = cid,
+                            scope = Constants.SIMKL_OAUTH2_SCOPE,
                             appName = simklAppName,
                             appVersion = simklAppVersion
                         )
-                        if (!response.isSuccessful) {
-                            val errBody = runCatching { response.errorBody()?.string() }.getOrNull()
-                            error(TrackingErrorParser.parseSimklStartError(response.code(), errBody))
+                        if (v2Response.isSuccessful) {
+                            val res = v2Response.body() ?: error("Simkl returned an empty OAuth2 response.")
+                            simklSessionIsV2[res.deviceCode] = true
+                            val verifyUrl = res.verificationUriComplete
+                                ?: res.verificationUri
+                                ?: res.verificationUrl
+                                ?: "https://simkl.com/pin"
+                            DeviceAuthSession(
+                                provider = TrackingProvider.SIMKL,
+                                userCode = res.userCode,
+                                verificationUrl = verifyUrl,
+                                deviceCode = res.deviceCode,
+                                intervalSeconds = res.interval.coerceAtLeast(5),
+                                expiresInSeconds = res.expiresIn.coerceAtLeast(60)
+                            )
+                        } else {
+                            val v2Err = runCatching { v2Response.errorBody()?.string() }.getOrNull()
+                            // 2. Automatically fall back to legacy V1 PIN flow if user entered a V1 Client ID
+                            if (TrackingErrorParser.isSimklV1OnlyClientError(v2Response.code(), v2Err)) {
+                                val v1Response = simklApi.requestPin(
+                                    clientId = cid,
+                                    appName = simklAppName,
+                                    appVersion = simklAppVersion
+                                )
+                                if (!v1Response.isSuccessful) {
+                                    val v1Err = runCatching { v1Response.errorBody()?.string() }.getOrNull()
+                                    error(TrackingErrorParser.parseSimklStartError(v1Response.code(), v1Err))
+                                }
+                                val res = v1Response.body() ?: error("Simkl returned an empty PIN response.")
+                                val userCode = res.userCode?.takeIf { it.isNotBlank() }
+                                    ?: error("Simkl did not return a PIN code. Check your Client ID.")
+                                val devCode = res.deviceCode ?: userCode
+                                simklSessionIsV2[devCode] = false
+                                DeviceAuthSession(
+                                    provider = TrackingProvider.SIMKL,
+                                    userCode = userCode,
+                                    verificationUrl = res.verificationUrl?.takeIf { it.isNotBlank() } ?: "https://simkl.com/pin",
+                                    deviceCode = devCode,
+                                    intervalSeconds = res.interval.coerceAtLeast(5),
+                                    expiresInSeconds = res.expiresIn.coerceAtLeast(60)
+                                )
+                            } else {
+                                error(TrackingErrorParser.parseSimklStartError(v2Response.code(), v2Err))
+                            }
                         }
-                        val res = response.body() ?: error("Simkl returned an empty response.")
-                        val userCode = res.userCode?.takeIf { it.isNotBlank() }
-                            ?: error("Simkl did not return a PIN code. Check your Client ID.")
-                        DeviceAuthSession(
-                            provider = TrackingProvider.SIMKL,
-                            userCode = userCode,
-                            verificationUrl = res.verificationUrl?.takeIf { it.isNotBlank() } ?: "https://simkl.com/pin",
-                            deviceCode = res.deviceCode ?: userCode,
-                            intervalSeconds = res.interval.coerceAtLeast(5),
-                            expiresInSeconds = res.expiresIn.coerceAtLeast(60)
-                        )
                     }
                 }
             }
@@ -120,11 +169,10 @@ class TrackingRepositoryImpl @Inject constructor(
                 when (session.provider) {
                     TrackingProvider.TRAKT -> {
                         val cid = credentials.traktClientId.trim()
-                        val secret = credentials.traktClientSecret.trim()
-                        require(cid.isNotBlank() && secret.isNotBlank()) {
-                            "Trakt Client ID & Client Secret are required to finish login."
-                        }
+                        val secret = credentials.traktClientSecret.trim().ifBlank { null }
+                        require(cid.isNotBlank()) { "Trakt Client ID is required." }
                         val res = traktApi.pollToken(
+                            url = "${Constants.TRAKT_AUTH_BASE_URL}oauth/device/token",
                             clientId = cid,
                             body = TraktTokenPollRequest(
                                 code = session.deviceCode,
@@ -136,6 +184,7 @@ class TrackingRepositoryImpl @Inject constructor(
                             val token = res.body() ?: return@runCatching false
                             credentials.traktAccessToken = token.accessToken
                             credentials.traktRefreshToken = token.refreshToken
+                            credentials.traktTokenExpiresAtMs = System.currentTimeMillis() + token.expiresIn * 1000L
                             val settings = runCatching {
                                 traktApi.getUserSettings(
                                     clientId = cid,
@@ -159,43 +208,90 @@ class TrackingRepositoryImpl @Inject constructor(
                     }
                     TrackingProvider.SIMKL -> {
                         val cid = credentials.simklClientId.trim()
-                        val res = simklApi.pollPin(
-                            userCode = session.userCode,
-                            clientId = cid,
-                            appName = simklAppName,
-                            appVersion = simklAppVersion
-                        )
-                        val body = res.body()
-                        if (res.isSuccessful && !body?.accessToken.isNullOrBlank()) {
-                            val token = body!!.accessToken!!
-                            credentials.simklAccessToken = token
-                            val settings = runCatching {
-                                simklApi.getUserSettings(
-                                    clientId = cid,
-                                    auth = "Bearer $token",
-                                    appName = simklAppName,
-                                    appVersion = simklAppVersion
-                                )
-                            }.getOrNull()
-                            credentials.simklUsername = settings?.body()?.user?.name ?: "Simkl User"
-                            credentials.simklLastSyncedAtMs = System.currentTimeMillis()
-                            true
-                        } else {
-                            val errBody = if (!res.isSuccessful) runCatching { res.errorBody()?.string() }.getOrNull() else null
-                            when (
-                                val decision = TrackingErrorParser.parseSimklPollStatus(
-                                    httpCode = res.code(),
-                                    resultField = body?.result,
-                                    messageField = body?.message,
-                                    errorBody = errBody
-                                )
-                            ) {
-                                PollDecision.Pending -> false
-                                PollDecision.SlowDown -> {
-                                    delay(5_000L)
-                                    false
+                        val isV2 = simklSessionIsV2[session.deviceCode] ?: true
+                        if (isV2) {
+                            val res = simklApi.pollOAuth2DeviceToken(
+                                clientId = cid,
+                                deviceCode = session.deviceCode,
+                                appName = simklAppName,
+                                appVersion = simklAppVersion
+                            )
+                            if (res.isSuccessful) {
+                                val token = res.body() ?: return@runCatching false
+                                credentials.simklAuthIsV2 = true
+                                credentials.simklAccessToken = token.accessToken
+                                credentials.simklRefreshToken = token.refreshToken
+                                credentials.simklTokenExpiresAtMs = System.currentTimeMillis() + token.expiresIn * 1000L
+                                val settings = runCatching {
+                                    simklApi.getUserSettings(
+                                        clientId = cid,
+                                        auth = "Bearer ${token.accessToken}",
+                                        appName = simklAppName,
+                                        appVersion = simklAppVersion
+                                    )
+                                }.getOrNull()
+                                credentials.simklUsername = settings?.body()?.user?.name ?: "Simkl User"
+                                credentials.simklLastSyncedAtMs = System.currentTimeMillis()
+                                simklSessionIsV2.remove(session.deviceCode)
+                                true
+                            } else {
+                                val errBody = runCatching { res.errorBody()?.string() }.getOrNull()
+                                when (val decision = TrackingErrorParser.parseSimklOAuth2PollStatus(res.code(), errBody)) {
+                                    PollDecision.Pending -> false
+                                    PollDecision.SlowDown -> {
+                                        delay(5_000L)
+                                        false
+                                    }
+                                    is PollDecision.Error -> {
+                                        simklSessionIsV2.remove(session.deviceCode)
+                                        error(decision.message)
+                                    }
                                 }
-                                is PollDecision.Error -> error(decision.message)
+                            }
+                        } else {
+                            val res = simklApi.pollPin(
+                                userCode = session.userCode,
+                                clientId = cid,
+                                appName = simklAppName,
+                                appVersion = simklAppVersion
+                            )
+                            val body = res.body()
+                            if (res.isSuccessful && !body?.accessToken.isNullOrBlank()) {
+                                val token = body!!.accessToken!!
+                                credentials.simklAuthIsV2 = false
+                                credentials.simklAccessToken = token
+                                val settings = runCatching {
+                                    simklApi.getUserSettings(
+                                        clientId = cid,
+                                        auth = "Bearer $token",
+                                        appName = simklAppName,
+                                        appVersion = simklAppVersion
+                                    )
+                                }.getOrNull()
+                                credentials.simklUsername = settings?.body()?.user?.name ?: "Simkl User"
+                                credentials.simklLastSyncedAtMs = System.currentTimeMillis()
+                                simklSessionIsV2.remove(session.deviceCode)
+                                true
+                            } else {
+                                val errBody = if (!res.isSuccessful) runCatching { res.errorBody()?.string() }.getOrNull() else null
+                                when (
+                                    val decision = TrackingErrorParser.parseSimklPollStatus(
+                                        httpCode = res.code(),
+                                        resultField = body?.result,
+                                        messageField = body?.message,
+                                        errorBody = errBody
+                                    )
+                                ) {
+                                    PollDecision.Pending -> false
+                                    PollDecision.SlowDown -> {
+                                        delay(5_000L)
+                                        false
+                                    }
+                                    is PollDecision.Error -> {
+                                        simklSessionIsV2.remove(session.deviceCode)
+                                        error(decision.message)
+                                    }
+                                }
                             }
                         }
                     }
@@ -209,8 +305,7 @@ class TrackingRepositoryImpl @Inject constructor(
                 when (provider) {
                     TrackingProvider.TRAKT -> {
                         val cid = credentials.traktClientId.trim()
-                        val token = credentials.traktAccessToken
-                            ?: error("Connect Trakt first.")
+                        val token = ensureValidTraktToken() ?: error("Connect Trakt first.")
                         require(cid.isNotBlank()) { "Trakt Client ID is missing." }
                         val res = traktApi.getUserSettings(clientId = cid, auth = "Bearer $token")
                         if (!res.isSuccessful) {
@@ -224,8 +319,7 @@ class TrackingRepositoryImpl @Inject constructor(
                     }
                     TrackingProvider.SIMKL -> {
                         val cid = credentials.simklClientId.trim()
-                        val token = credentials.simklAccessToken
-                            ?: error("Connect Simkl first.")
+                        val token = ensureValidSimklToken() ?: error("Connect Simkl first.")
                         require(cid.isNotBlank()) { "Simkl Client ID is missing." }
                         val res = simklApi.getUserSettings(
                             clientId = cid,
@@ -245,6 +339,145 @@ class TrackingRepositoryImpl @Inject constructor(
                 }
             }
         }
+
+    override suspend fun fetchPlaybackProgress(source: WatchProgressSource): List<WatchProgress> =
+        withContext(Dispatchers.IO) {
+            when (source) {
+                WatchProgressSource.NUVIO_SYNC -> emptyList()
+                WatchProgressSource.TRAKT -> {
+                    val cid = credentials.traktClientId.trim()
+                    val token = ensureValidTraktToken() ?: return@withContext emptyList()
+                    if (cid.isBlank()) return@withContext emptyList()
+                    val res = runCatching {
+                        traktApi.getPlaybackProgress(clientId = cid, auth = "Bearer $token")
+                    }.getOrNull()
+                    if (res?.isSuccessful == true) {
+                        parsePlaybackArray(res.body())
+                    } else emptyList()
+                }
+                WatchProgressSource.SIMKL -> {
+                    val cid = credentials.simklClientId.trim()
+                    val token = ensureValidSimklToken() ?: return@withContext emptyList()
+                    if (cid.isBlank()) return@withContext emptyList()
+                    val res = runCatching {
+                        simklApi.getPlaybackProgress(
+                            clientId = cid,
+                            auth = "Bearer $token",
+                            appName = simklAppName,
+                            appVersion = simklAppVersion
+                        )
+                    }.getOrNull()
+                    if (res?.isSuccessful == true) {
+                        parsePlaybackArray(res.body())
+                    } else emptyList()
+                }
+            }
+        }
+
+    private fun parsePlaybackArray(array: JsonArray?): List<WatchProgress> {
+        if (array == null) return emptyList()
+        return array.mapNotNull { el ->
+            runCatching {
+                val obj = el.jsonObject
+                val progressPct = obj["progress"]?.jsonPrimitive?.doubleOrNull ?: return@runCatching null
+                val typeStr = obj["type"]?.jsonPrimitive?.content.orEmpty()
+                if (typeStr.equals("episode", true)) {
+                    val show = obj["show"]?.jsonObject ?: return@runCatching null
+                    val ids = show["ids"]?.jsonObject
+                    val imdb = ids?.get("imdb")?.jsonPrimitive?.content
+                    val tmdb = ids?.get("tmdb")?.jsonPrimitive?.intOrNull
+                    val mediaId = imdb?.takeIf { it.isNotBlank() } ?: tmdb?.let { "tmdb:$it" } ?: return@runCatching null
+                    val ep = obj["episode"]?.jsonObject
+                    val seasonNum = ep?.get("season")?.jsonPrimitive?.intOrNull
+                    val epNum = ep?.get("number")?.jsonPrimitive?.intOrNull
+                    val epId = if (seasonNum != null && epNum != null) "$mediaId:$seasonNum:$epNum" else null
+                    val title = show["title"]?.jsonPrimitive?.content.orEmpty()
+                    if (title.isBlank()) return@runCatching null
+                    WatchProgress(
+                        mediaId = mediaId,
+                        episodeId = epId,
+                        mediaType = MediaType.SERIES,
+                        title = title,
+                        posterUrl = null,
+                        positionMs = (progressPct * 1000.0).toLong(),
+                        durationMs = 100_000L
+                    )
+                } else {
+                    val movie = obj["movie"]?.jsonObject ?: return@runCatching null
+                    val ids = movie["ids"]?.jsonObject
+                    val imdb = ids?.get("imdb")?.jsonPrimitive?.content
+                    val tmdb = ids?.get("tmdb")?.jsonPrimitive?.intOrNull
+                    val mediaId = imdb?.takeIf { it.isNotBlank() } ?: tmdb?.let { "tmdb:$it" } ?: return@runCatching null
+                    val title = movie["title"]?.jsonPrimitive?.content.orEmpty()
+                    if (title.isBlank()) return@runCatching null
+                    WatchProgress(
+                        mediaId = mediaId,
+                        episodeId = null,
+                        mediaType = MediaType.MOVIE,
+                        title = title,
+                        posterUrl = null,
+                        positionMs = (progressPct * 1000.0).toLong(),
+                        durationMs = 100_000L
+                    )
+                }
+            }.getOrNull()
+        }
+    }
+
+    private suspend fun ensureValidTraktToken(): String? = refreshMutex.withLock {
+        val current = credentials.traktAccessToken ?: return@withLock null
+        val refresh = credentials.traktRefreshToken
+        val exp = credentials.traktTokenExpiresAtMs
+        if (refresh != null && exp > 0L && System.currentTimeMillis() >= exp - 300_000L) {
+            val cid = credentials.traktClientId.trim()
+            val secret = credentials.traktClientSecret.trim().ifBlank { null }
+            val res = runCatching {
+                traktApi.refreshToken(
+                    url = "${Constants.TRAKT_AUTH_BASE_URL}oauth/token",
+                    clientId = cid,
+                    body = TraktRefreshTokenRequest(
+                        refreshToken = refresh,
+                        clientId = cid,
+                        clientSecret = secret
+                    )
+                )
+            }.getOrNull()
+            if (res?.isSuccessful == true && res.body() != null) {
+                val body = res.body()!!
+                credentials.traktAccessToken = body.accessToken
+                body.refreshToken?.let { credentials.traktRefreshToken = it }
+                credentials.traktTokenExpiresAtMs = System.currentTimeMillis() + body.expiresIn * 1000L
+                return@withLock body.accessToken
+            }
+        }
+        current
+    }
+
+    private suspend fun ensureValidSimklToken(): String? = refreshMutex.withLock {
+        val current = credentials.simklAccessToken ?: return@withLock null
+        if (!credentials.simklAuthIsV2) return@withLock current
+        val refresh = credentials.simklRefreshToken ?: return@withLock current
+        val exp = credentials.simklTokenExpiresAtMs
+        if (exp > 0L && System.currentTimeMillis() >= exp - 300_000L) {
+            val cid = credentials.simklClientId.trim()
+            val res = runCatching {
+                simklApi.refreshOAuth2Token(
+                    clientId = cid,
+                    refreshToken = refresh,
+                    appName = simklAppName,
+                    appVersion = simklAppVersion
+                )
+            }.getOrNull()
+            if (res?.isSuccessful == true && res.body() != null) {
+                val body = res.body()!!
+                credentials.simklAccessToken = body.accessToken
+                body.refreshToken?.let { credentials.simklRefreshToken = it }
+                credentials.simklTokenExpiresAtMs = System.currentTimeMillis() + body.expiresIn * 1000L
+                return@withLock body.accessToken
+            }
+        }
+        current
+    }
 
     override suspend fun disconnect(provider: TrackingProvider) {
         when (provider) {
@@ -268,7 +501,7 @@ class TrackingRepositoryImpl @Inject constructor(
         val threshold = preferencesStore.settingsFlow.first().watchedThresholdPercent.toDouble()
         val payload = buildScrobblePayload(mediaType, title, year, imdbId, tmdbId, season, episode, clamped)
 
-        val traktToken = credentials.traktAccessToken
+        val traktToken = ensureValidTraktToken()
         val traktCid = credentials.traktClientId.trim()
         if (!traktToken.isNullOrBlank() && traktCid.isNotBlank()) {
             val auth = "Bearer $traktToken"
@@ -291,7 +524,7 @@ class TrackingRepositoryImpl @Inject constructor(
             }
         }
 
-        val simklToken = credentials.simklAccessToken
+        val simklToken = ensureValidSimklToken()
         val simklCid = credentials.simklClientId.trim()
         if (!simklToken.isNullOrBlank() && simklCid.isNotBlank()) {
             val auth = "Bearer $simklToken"
@@ -348,7 +581,7 @@ class TrackingRepositoryImpl @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = buildHistoryPayload(mediaType, title, year, imdbId, tmdbId, season, episode)
-            val traktToken = credentials.traktAccessToken
+            val traktToken = ensureValidTraktToken()
             val traktCid = credentials.traktClientId.trim()
             if (!traktToken.isNullOrBlank() && traktCid.isNotBlank()) {
                 val auth = "Bearer $traktToken"
@@ -360,7 +593,7 @@ class TrackingRepositoryImpl @Inject constructor(
                 }
                 credentials.traktLastSyncedAtMs = System.currentTimeMillis()
             }
-            val simklToken = credentials.simklAccessToken
+            val simklToken = ensureValidSimklToken()
             val simklCid = credentials.simklClientId.trim()
             if (!simklToken.isNullOrBlank() && simklCid.isNotBlank()) {
                 val auth = "Bearer $simklToken"

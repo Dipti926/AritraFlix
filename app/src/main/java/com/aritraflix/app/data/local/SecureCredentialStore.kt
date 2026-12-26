@@ -77,6 +77,12 @@ class SecureCredentialStore @Inject constructor(
             notifyChange()
         }
 
+    var traktTokenExpiresAtMs: Long
+        get() = prefs.getLong(KEY_TRAKT_EXPIRES_AT_MS, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_TRAKT_EXPIRES_AT_MS, value).apply()
+        }
+
     var traktLastSyncedAtMs: Long?
         get() = prefs.getLong(KEY_TRAKT_LAST_SYNCED_MS, 0L).takeIf { it > 0L }
         set(value) {
@@ -99,6 +105,24 @@ class SecureCredentialStore @Inject constructor(
             notifyChange()
         }
 
+    var simklRefreshToken: String?
+        get() = prefs.getString(KEY_SIMKL_REFRESH_TOKEN, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_SIMKL_REFRESH_TOKEN, value).apply()
+        }
+
+    var simklTokenExpiresAtMs: Long
+        get() = prefs.getLong(KEY_SIMKL_EXPIRES_AT_MS, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_SIMKL_EXPIRES_AT_MS, value).apply()
+        }
+
+    var simklAuthIsV2: Boolean
+        get() = prefs.getBoolean(KEY_SIMKL_AUTH_IS_V2, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SIMKL_AUTH_IS_V2, value).apply()
+        }
+
     var simklUsername: String?
         get() = prefs.getString(KEY_SIMKL_USERNAME, null)?.takeIf { it.isNotBlank() }
         set(value) {
@@ -118,6 +142,7 @@ class SecureCredentialStore @Inject constructor(
         prefs.edit()
             .remove(KEY_TRAKT_ACCESS_TOKEN)
             .remove(KEY_TRAKT_REFRESH_TOKEN)
+            .remove(KEY_TRAKT_EXPIRES_AT_MS)
             .remove(KEY_TRAKT_USERNAME)
             .remove(KEY_TRAKT_LAST_SYNCED_MS)
             .apply()
@@ -127,6 +152,9 @@ class SecureCredentialStore @Inject constructor(
     fun clearSimkl() {
         prefs.edit()
             .remove(KEY_SIMKL_ACCESS_TOKEN)
+            .remove(KEY_SIMKL_REFRESH_TOKEN)
+            .remove(KEY_SIMKL_EXPIRES_AT_MS)
+            .remove(KEY_SIMKL_AUTH_IS_V2)
             .remove(KEY_SIMKL_USERNAME)
             .remove(KEY_SIMKL_LAST_SYNCED_MS)
             .apply()
@@ -143,10 +171,14 @@ class SecureCredentialStore @Inject constructor(
         private const val KEY_TRAKT_CLIENT_SECRET = "trakt_client_secret"
         private const val KEY_TRAKT_ACCESS_TOKEN = "trakt_access_token"
         private const val KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token"
+        private const val KEY_TRAKT_EXPIRES_AT_MS = "trakt_expires_at_ms"
         private const val KEY_TRAKT_USERNAME = "trakt_username"
         private const val KEY_TRAKT_LAST_SYNCED_MS = "trakt_last_synced_ms"
         private const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
         private const val KEY_SIMKL_ACCESS_TOKEN = "simkl_access_token"
+        private const val KEY_SIMKL_REFRESH_TOKEN = "simkl_refresh_token"
+        private const val KEY_SIMKL_EXPIRES_AT_MS = "simkl_expires_at_ms"
+        private const val KEY_SIMKL_AUTH_IS_V2 = "simkl_auth_is_v2"
         private const val KEY_SIMKL_USERNAME = "simkl_username"
         private const val KEY_SIMKL_LAST_SYNCED_MS = "simkl_last_synced_ms"
     }

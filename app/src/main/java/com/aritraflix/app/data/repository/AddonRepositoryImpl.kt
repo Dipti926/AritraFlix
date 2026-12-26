@@ -231,9 +231,53 @@ class AddonRepositoryImpl @Inject constructor(
         latest
     }
 
+    private val searchCache = ConcurrentHashMap<String, Pair<List<CatalogItem>, Long>>()
+
     override suspend fun searchCatalogs(query: String): List<CatalogItem> = withContext(Dispatchers.IO) {
+        var latest = emptyList<CatalogItem>()
+        observeSearchProgressive(query).collect { latest = it }
+        latest
+    }
+
+    override fun observeSearchProgressive(query: String): Flow<List<CatalogItem>> = channelFlow {
         val clean = query.trim()
-        if (clean.length < 2) return@withContext emptyList()
+        if (clean.length < 2) {
+            send(emptyList())
+            return@channelFlow
+        }
+        val cacheKey = clean.lowercase()
+        val cachedQuery = searchCache[cacheKey]
+        if (cachedQuery != null && System.currentTimeMillis() - cachedQuery.second <= SEARCH_CACHE_TTL_MS) {
+            send(cachedQuery.first)
+            return@channelFlow
+        }
+
+        val mutex = Mutex()
+        val seenKeys = LinkedHashSet<String>()
+        val merged = ArrayList<CatalogItem>()
+
+        // 1. Instant local match from cached home catalog rows (< 5ms)
+        val localMatches = runCatching {
+            homeCatalogCache.load()
+                .asSequence()
+                .flatMap { it.items.asSequence() }
+                .filter { it.title.contains(clean, ignoreCase = true) }
+                .distinctBy { "${it.type.apiValue}:${it.id}" }
+                .take(40)
+                .toList()
+        }.getOrDefault(emptyList())
+
+        if (localMatches.isNotEmpty()) {
+            mutex.withLock {
+                localMatches.forEach { item ->
+                    val k = "${item.type.apiValue}:${item.id}"
+                    if (seenKeys.add(k)) merged.add(item)
+                }
+            }
+            send(localMatches)
+        }
+
+        // 2. Parallel progressive fetch across every enabled searchable add-on
         val encoded = URLEncoder.encode(clean, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val enabled = addonDao.getAll()
             .filter { it.isEnabled }
@@ -241,19 +285,42 @@ class AddonRepositoryImpl @Inject constructor(
             .filter { it.manifest.supportsCatalog }
 
         coroutineScope {
-            enabled.flatMap { addon ->
+            enabled.forEach { addon ->
                 val searchable = addon.manifest.catalogs.filter { it.supportsSearch }
                 val targets = searchable.ifEmpty { addon.manifest.catalogs.take(2) }
-                targets.map { cat ->
-                    async {
+                targets.forEach { cat ->
+                    launch {
                         val url = "${addon.baseUrl}/catalog/${encodeSeg(cat.type)}/${encodeSeg(cat.id)}/search=$encoded.json"
                         val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-                        if (raw.isBlank()) emptyList() else AddonJsonParser.parseCatalog(raw, addon.manifestUrl)
+                        if (raw.isBlank()) return@launch
+                        val items = AddonJsonParser.parseCatalog(raw, addon.manifestUrl)
+                        if (items.isEmpty()) return@launch
+                        val snapshot = mutex.withLock {
+                            var added = false
+                            items.forEach { item ->
+                                val k = "${item.type.apiValue}:${item.id}"
+                                if (seenKeys.add(k)) {
+                                    merged.add(item)
+                                    added = true
+                                }
+                            }
+                            if (added) merged.toList() else null
+                        }
+                        if (snapshot != null) {
+                            send(snapshot)
+                        }
                     }
                 }
-            }.awaitAll().flatten().distinctBy { "${it.type.apiValue}:${it.id}" }
+            }
         }
-    }
+
+        val finalResults = mutex.withLock { merged.toList() }
+        if (finalResults.isNotEmpty()) {
+            searchCache[cacheKey] = finalResults to System.currentTimeMillis()
+        } else if (localMatches.isEmpty()) {
+            send(emptyList())
+        }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun fetchMeta(
         type: MediaType,
@@ -455,5 +522,6 @@ class AddonRepositoryImpl @Inject constructor(
 
     companion object {
         private const val STREAM_CACHE_TTL_MS = 5 * 60_000L
+        private const val SEARCH_CACHE_TTL_MS = 2 * 60_000L
     }
 }

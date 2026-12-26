@@ -24,7 +24,8 @@ val NetflixDivider = Color(0xFF282832)
 val NetflixGreen = Color(0xFF46D369)
 val TraktGradientStart = Color(0xFFC2185B)
 val TraktGradientEnd = Color(0xFFE50914)
-val FloatingNavBg = Color(0xEB18181D)
+val FloatingNavBg = Color(0xD916161C)
+val GlassBorder = Color(0x22FFFFFF)
 
 private val AritraFlixDarkColorScheme = darkColorScheme(
     primary = NetflixRed,
@@ -43,38 +44,38 @@ private val AritraFlixDarkColorScheme = darkColorScheme(
     error = Color(0xFFFF6B7A)
 )
 
+/**
+ * IMPORTANT: Do NOT hardcode `color` in Typography styles — leaving color unspecified lets
+ * Material 3 `LocalContentColor` apply properly (e.g., dark text on white pill buttons).
+ */
 private val AritraFlixTypography = Typography(
     displaySmall = TextStyle(
         fontSize = 32.sp,
         lineHeight = 36.sp,
         fontWeight = FontWeight.Black,
-        letterSpacing = (-0.8).sp,
-        color = NetflixTextPrimary
+        letterSpacing = (-0.8).sp
     ),
     headlineMedium = TextStyle(
         fontSize = 28.sp,
         lineHeight = 32.sp,
         fontWeight = FontWeight.Black,
-        letterSpacing = (-0.6).sp,
-        color = NetflixTextPrimary
+        letterSpacing = (-0.6).sp
     ),
     titleLarge = TextStyle(
         fontSize = 21.sp,
         lineHeight = 26.sp,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = (-0.3).sp,
-        color = NetflixTextPrimary
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.Bold,
-        color = NetflixTextPrimary
+        fontWeight = FontWeight.Bold
     ),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = NetflixTextPrimary),
-    bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = NetflixTextSecondary),
-    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NetflixTextPrimary),
-    labelSmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NetflixTextSecondary)
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+    labelSmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 )
 
 private val AritraFlixShapes = Shapes(

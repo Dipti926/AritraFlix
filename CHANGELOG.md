@@ -2,6 +2,34 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.1.0] - 2026-12-26
+
+Simkl AUTH V2 + Trakt PKCE fixes, invisible button-text fix, Nuvio Sync Watch Progress selector, instant progressive search, haptics & soft blur polish, 3s player auto-hide, and proportional Fit / Fill / Zoom aspect modes.
+
+### Fixed
+- **Simkl AUTH V2 & Trakt PKCE Login**
+  - Migrated Simkl sign-in to **AUTH V2** (`POST /oauth2/device` + `POST /oauth2/token`, RFC 8628, `scope=media:read media:write`) fixing the `HTTP 400: This client_id is an OAuth 2.0 app: use POST /oauth2/device instead of /oauth/pin` error, with automatic fallback to legacy V1 `/oauth/pin` for older Client IDs and automatic token refresh
+  - Updated Trakt device flow to `https://auth.trakt.tv/` with **optional `client_secret`** so newly registered PKCE apps work without a secret, plus automatic refresh token renewal
+  - Added 1-tap **Copy code** buttons inside both Trakt and Simkl auth cards and concise setup hints
+- **Button Text Contrast Bug**
+  - Removed hardcoded `color` from Material 3 `Typography` styles in `Theme.kt` and set explicit dark text on white pill buttons so `"Connect Trakt"` / `"Connect Simkl"` / `"Play"` are always crisp and readable
+
+### Added
+- **Watch Progress Source Selector (`Nuvio Sync`, `Trakt`, `Simkl`)**
+  - Added **Sources → Watch Progress** bottom sheet in Settings letting you choose whether Continue Watching / resume reads from **Nuvio Sync** (local), **Trakt**, or **Simkl** (`GET /sync/playback`) while scrobbling stays active for every connected service
+- **Instant Progressive Search**
+  - Added `observeSearchProgressive()` emitting instant local catalog matches in `< 5ms`, 2-minute in-memory query caching, a `100ms` debounce, and parallel streaming results as each add-on responds
+- **Dynamic Material 3 Expressive Polish, Haptics & Soft Blur**
+  - Added tactile haptic feedback across bottom nav tabs, posters, hero actions, Settings controls, Watch Progress sheet, and Player controls
+  - Added soft-blurred ambient glows behind the floating pill bottom bar and Trakt gradient card, plus snappier `140ms` opening transitions
+- **Smart Aspect Ratio Modes (No Stretch!) & 3-Second Player Auto-Hide**
+  - Added `Auto` (smartly selects Fit or Fill based on video vs display aspect ratio), `Fit` (`SURFACE_BEST_FIT`), `Fill` (`SURFACE_FIT_SCREEN`, proportional crop), and `Zoom` (proportional ~18% extra zoom) in both Settings and the in-player **Aspect** pill button
+  - Changed player controls auto-hide timeout to **3 seconds** (resetting on any interaction)
+  - Lowered loopback P2P caching to `500ms` network / `250ms` file caching with `--no-stats` for even faster start-to-play
+
+### Changed
+- Bumped `versionCode` to `6`, `versionName` to `1.1.0`
+
 ## [v1.0.4] - 2026-12-26
 
 Material 3 Expressive dark redesign, Trakt & Simkl HTTP error fixes, faster P2P start-to-play latency, and native LibVLC Audio Boost + Night Mode controls.
