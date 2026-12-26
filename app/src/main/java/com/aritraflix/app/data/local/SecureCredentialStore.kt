@@ -1,0 +1,133 @@
+package com.aritraflix.app.data.local
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.aritraflix.app.BuildConfig
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Hardware-backed encrypted credential store for TMDB API key and Trakt/Simkl OAuth tokens.
+ */
+@Singleton
+class SecureCredentialStore @Inject constructor(
+    @ApplicationContext context: Context
+) {
+    private val prefs: SharedPreferences by lazy {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        EncryptedSharedPreferences.create(
+            context,
+            "aritraflix_secure_prefs",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    private val _authChangeTick = MutableStateFlow(0L)
+    val authChangeTick: StateFlow<Long> = _authChangeTick.asStateFlow()
+
+    var tmdbApiKey: String
+        get() = prefs.getString(KEY_TMDB_API_KEY, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.TMDB_API_KEY
+        set(value) {
+            prefs.edit().putString(KEY_TMDB_API_KEY, value.trim()).apply()
+            notifyChange()
+        }
+
+    var traktClientId: String
+        get() = prefs.getString(KEY_TRAKT_CLIENT_ID, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.TRAKT_CLIENT_ID
+        set(value) {
+            prefs.edit().putString(KEY_TRAKT_CLIENT_ID, value.trim()).apply()
+            notifyChange()
+        }
+
+    var traktClientSecret: String
+        get() = prefs.getString(KEY_TRAKT_CLIENT_SECRET, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.TRAKT_CLIENT_SECRET
+        set(value) {
+            prefs.edit().putString(KEY_TRAKT_CLIENT_SECRET, value.trim()).apply()
+            notifyChange()
+        }
+
+    var traktAccessToken: String?
+        get() = prefs.getString(KEY_TRAKT_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_TRAKT_ACCESS_TOKEN, value).apply()
+            notifyChange()
+        }
+
+    var traktRefreshToken: String?
+        get() = prefs.getString(KEY_TRAKT_REFRESH_TOKEN, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_TRAKT_REFRESH_TOKEN, value).apply()
+            notifyChange()
+        }
+
+    var traktUsername: String?
+        get() = prefs.getString(KEY_TRAKT_USERNAME, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_TRAKT_USERNAME, value).apply()
+            notifyChange()
+        }
+
+    var simklClientId: String
+        get() = prefs.getString(KEY_SIMKL_CLIENT_ID, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.SIMKL_CLIENT_ID
+        set(value) {
+            prefs.edit().putString(KEY_SIMKL_CLIENT_ID, value.trim()).apply()
+            notifyChange()
+        }
+
+    var simklAccessToken: String?
+        get() = prefs.getString(KEY_SIMKL_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_SIMKL_ACCESS_TOKEN, value).apply()
+            notifyChange()
+        }
+
+    var simklUsername: String?
+        get() = prefs.getString(KEY_SIMKL_USERNAME, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            prefs.edit().putString(KEY_SIMKL_USERNAME, value).apply()
+            notifyChange()
+        }
+
+    fun clearTrakt() {
+        prefs.edit()
+            .remove(KEY_TRAKT_ACCESS_TOKEN)
+            .remove(KEY_TRAKT_REFRESH_TOKEN)
+            .remove(KEY_TRAKT_USERNAME)
+            .apply()
+        notifyChange()
+    }
+
+    fun clearSimkl() {
+        prefs.edit()
+            .remove(KEY_SIMKL_ACCESS_TOKEN)
+            .remove(KEY_SIMKL_USERNAME)
+            .apply()
+        notifyChange()
+    }
+
+    private fun notifyChange() {
+        _authChangeTick.value += 1L
+    }
+
+    companion object {
+        private const val KEY_TMDB_API_KEY = "tmdb_api_key"
+        private const val KEY_TRAKT_CLIENT_ID = "trakt_client_id"
+        private const val KEY_TRAKT_CLIENT_SECRET = "trakt_client_secret"
+        private const val KEY_TRAKT_ACCESS_TOKEN = "trakt_access_token"
+        private const val KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token"
+        private const val KEY_TRAKT_USERNAME = "trakt_username"
+        private const val KEY_SIMKL_CLIENT_ID = "simkl_client_id"
+        private const val KEY_SIMKL_ACCESS_TOKEN = "simkl_access_token"
+        private const val KEY_SIMKL_USERNAME = "simkl_username"
+    }
+}

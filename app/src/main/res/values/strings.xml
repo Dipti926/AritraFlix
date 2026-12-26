@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">AritraFlix</string>
+    <string name="torrent_channel_name">P2P Stream Engine</string>
+    <string name="torrent_channel_desc">Shows live torrent buffering and transfer speed while streaming.</string>
+</resources>

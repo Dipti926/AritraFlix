@@ -1,0 +1,160 @@
+package com.aritraflix.app.ui.player
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.aritraflix.app.data.local.PreferencesStore
+import com.aritraflix.app.domain.model.AppSettings
+import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.PlaybackRequest
+import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.TorrentStats
+import com.aritraflix.app.domain.model.WatchProgress
+import com.aritraflix.app.domain.model.WatchedStatus
+import com.aritraflix.app.domain.repository.TrackingRepository
+import com.aritraflix.app.domain.repository.WatchHistoryRepository
+import com.aritraflix.app.engine.torrent.TorrentEngine
+import com.aritraflix.app.engine.torrent.TorrentEngineService
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Passes the active [PlaybackRequest] cleanly from DetailScreen to PlayerScreen without serialization limits. */
+@Singleton
+class PlaybackSessionHolder @Inject constructor() {
+    private val _activeRequest = MutableStateFlow<PlaybackRequest?>(null)
+    val activeRequest: StateFlow<PlaybackRequest?> = _activeRequest.asStateFlow()
+
+    fun set(request: PlaybackRequest) {
+        _activeRequest.value = request
+    }
+
+    fun clear() {
+        _activeRequest.value = null
+    }
+}
+
+@HiltViewModel
+class PlayerViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val playbackSessionHolder: PlaybackSessionHolder,
+    private val preferencesStore: PreferencesStore,
+    private val watchHistoryRepository: WatchHistoryRepository,
+    private val trackingRepository: TrackingRepository,
+    private val torrentEngine: TorrentEngine
+) : ViewModel() {
+
+    val activeRequest: StateFlow<PlaybackRequest?> = playbackSessionHolder.activeRequest
+
+    val settings: StateFlow<AppSettings> = preferencesStore.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    val torrentStats: StateFlow<TorrentStats> = torrentEngine.stats
+
+    private var hasStartedScrobble = false
+    private var lastSavedPosMs = 0L
+
+    fun prepareStreamIfP2p(request: PlaybackRequest) {
+        if (!request.stream.isP2p) return
+        viewModelScope.launch {
+            val s = preferencesStore.settingsFlow.first()
+            TorrentEngineService.start(context)
+            torrentEngine.startStream(
+                source = request.stream,
+                prebufferPercent = s.prebufferPercent,
+                cacheLimitMb = s.cacheLimitMb
+            )
+        }
+    }
+
+    fun onDecoderModeChanged(mode: DecoderMode) {
+        viewModelScope.launch { preferencesStore.setDecoderMode(mode) }
+    }
+
+    fun onSubtitleStyleChanged(style: SubtitleStyle) {
+        viewModelScope.launch { preferencesStore.setSubtitleStyle(style) }
+    }
+
+    fun onPlaybackProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
+        if (durationMs <= 0L) return
+        if (isPlaying && !hasStartedScrobble) {
+            hasStartedScrobble = true
+            scrobble(request, "start", positionMs, durationMs)
+        }
+        if (kotlin.math.abs(positionMs - lastSavedPosMs) >= 10_000L) {
+            lastSavedPosMs = positionMs
+            saveProgress(request, positionMs, durationMs)
+        }
+    }
+
+    fun onPauseScrobble(request: PlaybackRequest, positionMs: Long, durationMs: Long) {
+        saveProgress(request, positionMs, durationMs)
+        scrobble(request, "pause", positionMs, durationMs)
+    }
+
+    fun onClosePlayer(request: PlaybackRequest?, positionMs: Long, durationMs: Long) {
+        if (request != null && durationMs > 0L) {
+            saveProgress(request, positionMs, durationMs)
+            scrobble(request, "stop", positionMs, durationMs)
+        }
+        if (request?.stream?.isP2p == true) {
+            viewModelScope.launch {
+                val clearOnClose = preferencesStore.settingsFlow.first().clearCacheOnClose
+                TorrentEngineService.stop(context, clearCache = clearOnClose)
+            }
+        }
+        playbackSessionHolder.clear()
+    }
+
+    private fun saveProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long) {
+        viewModelScope.launch {
+            watchHistoryRepository.saveProgress(
+                WatchProgress(
+                    mediaId = request.mediaId,
+                    episodeId = request.episodeId,
+                    mediaType = request.mediaType,
+                    title = request.title,
+                    posterUrl = request.posterUrl,
+                    positionMs = positionMs,
+                    durationMs = durationMs
+                )
+            )
+            val pct = (positionMs.toDouble() / durationMs.toDouble()) * 100.0
+            if (pct >= 80.0) {
+                watchHistoryRepository.setWatchedStatus(
+                    WatchedStatus(
+                        mediaId = request.mediaId,
+                        episodeId = request.episodeId,
+                        mediaType = request.mediaType,
+                        isWatched = true
+                    )
+                )
+            }
+        }
+    }
+
+    private fun scrobble(request: PlaybackRequest, action: String, positionMs: Long, durationMs: Long) {
+        val pct = if (durationMs > 0L) (positionMs.toDouble() / durationMs.toDouble()) * 100.0 else 0.0
+        viewModelScope.launch {
+            trackingRepository.scrobble(
+                action = action,
+                mediaType = request.mediaType,
+                title = request.title,
+                year = null,
+                imdbId = request.imdbId,
+                tmdbId = request.tmdbId,
+                season = request.seasonNumber,
+                episode = request.episodeNumber,
+                progressPercent = pct
+            )
+        }
+    }
+}

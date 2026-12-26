@@ -1,0 +1,122 @@
+package com.aritraflix.app.di
+
+import android.content.Context
+import androidx.room.Room
+import com.aritraflix.app.core.Constants
+import com.aritraflix.app.data.local.AddonDao
+import com.aritraflix.app.data.local.AritraFlixDatabase
+import com.aritraflix.app.data.local.WatchProgressDao
+import com.aritraflix.app.data.local.WatchedStatusDao
+import com.aritraflix.app.data.remote.AddonApi
+import com.aritraflix.app.data.remote.SimklApi
+import com.aritraflix.app.data.remote.TmdbApi
+import com.aritraflix.app.data.remote.TraktApi
+import com.aritraflix.app.data.repository.AddonRepositoryImpl
+import com.aritraflix.app.data.repository.TrackingRepositoryImpl
+import com.aritraflix.app.data.repository.WatchHistoryRepositoryImpl
+import com.aritraflix.app.domain.repository.AddonRepository
+import com.aritraflix.app.domain.repository.TrackingRepository
+import com.aritraflix.app.domain.repository.WatchHistoryRepository
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+    }
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    @Provides
+    @Singleton
+    fun provideAddonApi(client: OkHttpClient): AddonApi = Retrofit.Builder()
+        .baseUrl("https://catalog.nuvio.tv/")
+        .client(client)
+        .build()
+        .create(AddonApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideTmdbApi(client: OkHttpClient, json: Json): TmdbApi = Retrofit.Builder()
+        .baseUrl(Constants.TMDB_BASE_URL)
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(TmdbApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideTraktApi(client: OkHttpClient, json: Json): TraktApi = Retrofit.Builder()
+        .baseUrl(Constants.TRAKT_BASE_URL)
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(TraktApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideSimklApi(client: OkHttpClient, json: Json): SimklApi = Retrofit.Builder()
+        .baseUrl(Constants.SIMKL_BASE_URL)
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(SimklApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): AritraFlixDatabase =
+        Room.databaseBuilder(context, AritraFlixDatabase::class.java, "aritraflix.db")
+            .fallbackToDestructiveMigration()
+            .build()
+
+    @Provides
+    fun provideAddonDao(db: AritraFlixDatabase): AddonDao = db.addonDao()
+
+    @Provides
+    fun provideWatchProgressDao(db: AritraFlixDatabase): WatchProgressDao = db.watchProgressDao()
+
+    @Provides
+    fun provideWatchedStatusDao(db: AritraFlixDatabase): WatchedStatusDao = db.watchedStatusDao()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryBindModule {
+    @Binds
+    @Singleton
+    abstract fun bindAddonRepository(impl: AddonRepositoryImpl): AddonRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindWatchHistoryRepository(impl: WatchHistoryRepositoryImpl): WatchHistoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTrackingRepository(impl: TrackingRepositoryImpl): TrackingRepository
+}

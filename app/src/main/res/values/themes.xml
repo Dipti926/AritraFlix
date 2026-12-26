@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.AritraFlix" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#141414</item>
+        <item name="android:colorBackground">#141414</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#141414</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
