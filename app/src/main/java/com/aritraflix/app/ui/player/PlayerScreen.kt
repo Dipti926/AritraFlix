@@ -88,7 +88,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -327,15 +326,15 @@ fun PlayerScreen(
         }
     }
 
-    // Build real-time GPU RenderEffect for Brightness / Contrast / Saturation (zero reload on TextureView!)
+    // Build real-time GPU RenderEffect for Brightness / Contrast / Saturation (applied directly on VLCVideoLayout TextureView!)
     val isNeutralPicture = abs(pictureBrightness - 1f) < 0.01f &&
         abs(pictureContrast - 1f) < 0.01f &&
         abs(pictureSaturation - 1f) < 0.01f
-    val colorMatrixEffect = remember(pictureBrightness, pictureContrast, pictureSaturation, isNeutralPicture) {
+    val nativeColorMatrixEffect: RenderEffect? = remember(pictureBrightness, pictureContrast, pictureSaturation, isNeutralPicture) {
         if (isNeutralPicture) null
         else {
             val mat = ColorMatrix(VlcOptionsBuilder.buildVideoColorMatrix(pictureBrightness, pictureContrast, pictureSaturation))
-            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(mat)).asComposeRenderEffect()
+            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(mat))
         }
     }
 
@@ -368,12 +367,14 @@ fun PlayerScreen(
             factory = { ctx ->
                 VLCVideoLayout(ctx).also { videoLayoutRef = it }
             },
+            update = { layout ->
+                layout.setRenderEffect(nativeColorMatrixEffect)
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     scaleX = animatedScale
                     scaleY = animatedScale
-                    renderEffect = colorMatrixEffect
                 }
         )
 
@@ -665,8 +666,43 @@ fun PlayerScreen(
                         )
                     }
 
-                    // Audio / Sync / Picture Panel pill
-                    val audioActive = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0 || !isNeutralPicture
+                    // Dedicated Picture pill (1-tap Brightness / Contrast / Saturation!)
+                    val pictureActive = !isNeutralPicture
+                    Surface(
+                        color = if (pictureActive) Color.White else Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                activePanelTab = PanelTab.PICTURE
+                                showAudioPanel = true
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Brightness6,
+                                contentDescription = "Picture (Brightness, Contrast, Saturation)",
+                                tint = if (pictureActive) Color.Black else Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Picture",
+                                color = if (pictureActive) Color.Black else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Audio / Sync Panel pill
+                    val audioActive = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0
                     Surface(
                         color = if (audioActive) Color.White else Color.White.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50),
@@ -686,13 +722,13 @@ fun PlayerScreen(
                         ) {
                             Icon(
                                 Icons.Rounded.GraphicEq,
-                                contentDescription = "Audio, Sync & Picture",
+                                contentDescription = "Audio & Sync",
                                 tint = if (audioActive) Color.Black else Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Tune",
+                                text = "Audio",
                                 color = if (audioActive) Color.Black else Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -824,7 +860,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.56f))
+                    .background(Color.Black.copy(alpha = if (activePanelTab == PanelTab.PICTURE) 0.12f else 0.56f))
                     .clickable { showAudioPanel = false }
             ) {
                 PlayerTuneOverlay(
@@ -1079,7 +1115,11 @@ fun PlayerScreen(
                 viewModel.onSubtitleStyleChanged(updated)
                 controller.updateSubtitleStyle(updated, reloadStream = true)
             },
-            onDismiss = { showSubtitleStyleDialog = false }
+            onDismiss = { showSubtitleStyleDialog = false },
+            applyOnConfirm = true,
+            onDelayPreview = { delayMs ->
+                controller.setSubtitleDelayMs(delayMs)
+            }
         )
     }
 }

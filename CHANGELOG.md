@@ -2,6 +2,28 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.1.2] - 2026-12-26
+
+Restored clean normal subtitle rendering (zero ghost/double-vision text), redesigned landscape Subtitle Style panel with draft Apply mode, fixed playback restart & audio track reset when changing subtitle style, and surfaced direct Picture controls (Brightness, Contrast, Saturation) right in the player bar.
+
+### Fixed
+- **Clean, Normal Subtitle Rendering**
+  - Removed LibVLC `--freetype-shadow-color` glow & soft-blur hacks that caused duplicate offset ghost text (inspired by [Notflix](https://github.com/DaoeZ/notflix) and [NuvioMobile-Fast](https://github.com/9000000/NuvioMobile-Fast))
+  - Switched default subtitles to razor-sharp FreeType outline rendering (`shadowEnabled = false`, `showBackgroundBox = false`, `outlineThickness = 2`, black-only 1px optional shadow)
+- **Preserve Playback Position, Paused State & Audio/Subtitle Tracks on Subtitle/Decoder Changes**
+  - Changing subtitle style inside the player now edits a live **draft preview** and applies once when tapping **Apply** — zero mid-drag restarts
+  - `VlcPlayerController` now preserves the exact timestamp (`lastKnownPositionMs` with retry on `Playing`/`SeekableChanged`/`TimeChanged`), paused state, selected **Audio track** (ID + name fallback), selected **Subtitle track** (including Off), and any loaded external subtitles across reloads and decoder switches
+- **Landscape-Friendly Subtitle Style Panel**
+  - Replaced the narrow scrolling dialog with a responsive 2-column modal with Font (`Default`, `Sans`, `Serif`, `Mono`), **Bold** toggle, Size, Color swatches, Background Box + opacity, Outline Thickness, Vertical Offset, Subtle Drop Shadow, and live `±0.100s` Sync controls
+
+### Improved
+- **Direct `Picture` Controls in Player UI**
+  - Added a dedicated **`Picture`** pill button directly in the player top bar for 1-tap access to **Brightness** (`50%–150%`), **Contrast** (`50%–180%`), and **Saturation** (`0%–200%`) + Reset Picture
+  - Applied `RenderEffect.createColorFilterEffect` directly on `VLCVideoLayout` (`TextureView`) with lighter background dimming (`12%`) while adjusting picture settings so changes are unmistakably visible live on the video
+
+### Changed
+- Bumped `versionCode` to `8`, `versionName` to `1.1.2`
+
 ## [v1.1.1] - 2026-12-26
 
 Instant `0ms` Home → Detail opening (inspired by Euthopiar), working TextureView Fit/Fill/Zoom aspect switching, horizontal drag-seek gesture, live GPU Brightness/Contrast/Saturation, upgraded Subtitle fonts/glow/soft blur/sync, and live Stream Info stats.

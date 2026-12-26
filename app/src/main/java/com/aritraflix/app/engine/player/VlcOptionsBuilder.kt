@@ -36,10 +36,10 @@ object VlcOptionsBuilder {
         fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS
     ): ArrayList<String> {
         val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
-        val bgOpacity = when {
-            subtitleStyle.softBlurBackground -> (subtitleStyle.backgroundOpacity.coerceIn(0.25f, 0.9f) * 255f).roundToInt()
-            subtitleStyle.showBackgroundBox -> (subtitleStyle.backgroundOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
-            else -> 0
+        val bgOpacity = if (subtitleStyle.showBackgroundBox) {
+            (subtitleStyle.backgroundOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
+        } else {
+            0
         }
         val relFontSize = when {
             subtitleStyle.fontSizeSp <= 14 -> 22
@@ -48,17 +48,8 @@ object VlcOptionsBuilder {
             subtitleStyle.fontSizeSp <= 26 -> 14
             else -> 12
         }
-        val shadowOpacity = when {
-            subtitleStyle.glowEnabled -> 240
-            subtitleStyle.shadowEnabled -> 180
-            else -> 0
-        }
-        val shadowDistance = if (subtitleStyle.glowEnabled) 4 else 2
-        val outlineThickness = if (subtitleStyle.glowEnabled) {
-            subtitleStyle.outlineThickness.coerceIn(2, 6)
-        } else {
-            subtitleStyle.outlineThickness.coerceIn(0, 6)
-        }
+        val outlineThickness = subtitleStyle.outlineThickness.coerceIn(0, 5)
+        val shadowOpacity = if (subtitleStyle.shadowEnabled) 128 else 0
 
         val options = arrayListOf(
             "--clock-jitter=0",
@@ -74,12 +65,14 @@ object VlcOptionsBuilder {
             "--freetype-background-opacity=$bgOpacity",
             "--freetype-background-color=0",
             "--freetype-outline-thickness=$outlineThickness",
+            "--freetype-outline-color=0",
+            "--freetype-outline-opacity=${if (outlineThickness > 0) 255 else 0}",
             "--freetype-shadow-opacity=$shadowOpacity",
-            "--freetype-shadow-distance=$shadowDistance",
-            "--freetype-shadow-color=${if (subtitleStyle.glowEnabled) colorInt else 0}",
+            "--freetype-shadow-distance=1",
+            "--freetype-shadow-color=0",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
-        if (subtitleStyle.fontFamily.isBold) {
+        if (subtitleStyle.isBold) {
             options.add("--freetype-bold")
         }
         return options

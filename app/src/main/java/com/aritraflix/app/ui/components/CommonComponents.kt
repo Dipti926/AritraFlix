@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,9 +21,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,6 +40,8 @@ import androidx.compose.material.icons.rounded.Http
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,9 +74,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.StreamSource
+import com.aritraflix.app.domain.model.SubtitleFont
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.ui.theme.NetflixBg
 import com.aritraflix.app.ui.theme.NetflixDivider
@@ -447,225 +455,393 @@ private fun TagChip(icon: androidx.compose.ui.graphics.vector.ImageVector? = nul
 fun SubtitleCustomizationDialog(
     style: SubtitleStyle,
     onUpdate: (SubtitleStyle) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    applyOnConfirm: Boolean = false,
+    onDelayPreview: ((Long) -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
+    var draft by remember(style, applyOnConfirm) { mutableStateOf(style) }
+    val activeStyle = if (applyOnConfirm) draft else style
+
+    val applyChange: (SubtitleStyle) -> Unit = { next ->
+        if (applyOnConfirm) {
+            draft = next
+        } else {
+            onUpdate(next)
+        }
+    }
+
     val colorOptions = listOf("#FFFFFF", "#FFE066", "#64D2FF", "#46D369")
-    val previewFont = when (style.fontFamily) {
-        com.aritraflix.app.domain.model.SubtitleFont.DEFAULT -> androidx.compose.ui.text.font.FontFamily.Default
-        com.aritraflix.app.domain.model.SubtitleFont.SANS -> androidx.compose.ui.text.font.FontFamily.SansSerif
-        com.aritraflix.app.domain.model.SubtitleFont.BOLD_SANS -> androidx.compose.ui.text.font.FontFamily.SansSerif
-        com.aritraflix.app.domain.model.SubtitleFont.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
-        com.aritraflix.app.domain.model.SubtitleFont.MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
+    val previewFont = when (activeStyle.fontFamily) {
+        SubtitleFont.DEFAULT -> androidx.compose.ui.text.font.FontFamily.Default
+        SubtitleFont.SANS -> androidx.compose.ui.text.font.FontFamily.SansSerif
+        SubtitleFont.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+        SubtitleFont.MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
     }
-    val previewColor = remember(style.fontColorHex) {
-        runCatching { Color(android.graphics.Color.parseColor(style.fontColorHex)) }.getOrDefault(Color.White)
+    val previewColor = remember(activeStyle.fontColorHex) {
+        runCatching { Color(android.graphics.Color.parseColor(activeStyle.fontColorHex)) }.getOrDefault(Color.White)
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = NetflixSurface,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text("Subtitle Customization", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                // Live styled preview card
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.horizontalGradient(listOf(Color(0xFF1A1D24), Color(0xFF282E3A), Color(0xFF1A1D24)))
-                        )
-                ) {
-                    Surface(
-                        color = if (style.softBlurBackground || style.showBackgroundBox) {
-                            Color.Black.copy(alpha = style.backgroundOpacity.coerceIn(0.2f, 0.9f))
-                        } else Color.Transparent,
-                        shape = RoundedCornerShape(if (style.softBlurBackground) 12.dp else 4.dp)
-                    ) {
-                        Text(
-                            text = "Preview subtitle line",
-                            color = previewColor,
-                            fontFamily = previewFont,
-                            fontWeight = if (style.fontFamily.isBold) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = style.fontSizeSp.coerceIn(13, 24).sp,
-                            style = androidx.compose.ui.text.TextStyle(
-                                shadow = if (style.glowEnabled || style.shadowEnabled) {
-                                    androidx.compose.ui.graphics.Shadow(
-                                        color = if (style.glowEnabled) previewColor.copy(alpha = 0.75f) else Color.Black,
-                                        offset = androidx.compose.ui.geometry.Offset(0f, if (style.glowEnabled) 0f else 2f),
-                                        blurRadius = if (style.glowEnabled) 12f else 4f
-                                    )
-                                } else null
-                            ),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                // Font family picker
-                Text("Font", style = MaterialTheme.typography.bodyMedium, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    com.aritraflix.app.domain.model.SubtitleFont.entries.forEach { font ->
-                        val selected = style.fontFamily == font
-                        Surface(
-                            color = if (selected) Color.White else NetflixSurfaceElevated,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onUpdate(style.copy(fontFamily = font))
-                                }
-                        ) {
-                            Text(
-                                text = font.label,
-                                color = if (selected) Color.Black else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                Text("Font size: ${style.fontSizeSp} sp", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                Slider(
-                    value = style.fontSizeSp.toFloat(),
-                    onValueChange = { onUpdate(style.copy(fontSizeSp = it.toInt())) },
-                    valueRange = 14f..32f,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                )
-
-                Text("Text color", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    colorOptions.forEach { hex ->
-                        val parsed = Color(android.graphics.Color.parseColor(hex))
-                        val selected = style.fontColorHex.equals(hex, true)
-                        Surface(
-                            color = parsed,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) NetflixRed else Color.White.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onUpdate(style.copy(fontColorHex = hex))
-                                }
-                        ) {}
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Font glow", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("Soft halo glow for better readability", fontSize = 11.sp, color = NetflixTextSecondary)
-                    }
-                    Switch(
-                        checked = style.glowEnabled,
-                        onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUpdate(style.copy(glowEnabled = it))
-                        }
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Soft blur background", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("Translucent backing behind subtitle text", fontSize = 11.sp, color = NetflixTextSecondary)
-                    }
-                    Switch(
-                        checked = style.softBlurBackground,
-                        onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUpdate(style.copy(softBlurBackground = it, showBackgroundBox = it || style.showBackgroundBox))
-                        }
-                    )
-                }
-
-                if (style.softBlurBackground || style.showBackgroundBox) {
-                    Text("Background opacity: ${(style.backgroundOpacity * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                    Slider(
-                        value = style.backgroundOpacity,
-                        onValueChange = { onUpdate(style.copy(backgroundOpacity = it)) },
-                        valueRange = 0.15f..0.95f,
-                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                    )
-                }
-
-                Text("Vertical offset: ${style.verticalOffsetPx} px", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                Slider(
-                    value = style.verticalOffsetPx.toFloat(),
-                    onValueChange = { onUpdate(style.copy(verticalOffsetPx = it.toInt())) },
-                    valueRange = 0f..180f,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                )
-
-                Text("Outline thickness: ${style.outlineThickness}", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                Slider(
-                    value = style.outlineThickness.toFloat(),
-                    onValueChange = { onUpdate(style.copy(outlineThickness = it.toInt())) },
-                    valueRange = 0f..5f,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Drop shadow", color = Color.White, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = style.shadowEnabled,
-                        onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUpdate(style.copy(shadowEnabled = it))
-                        }
-                    )
-                }
-
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = NetflixSurface,
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 660.dp)
+                .heightIn(max = 520.dp)
+                .padding(vertical = 12.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                // Header
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Subtitle sync: ${com.aritraflix.app.engine.player.VlcOptionsBuilder.formatAudioDelaySeconds(style.delayMs)}", color = Color.White, fontSize = 13.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
+                    Text(
+                        text = "Subtitle Style",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    TextButton(
+                        onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUpdate(style.copy(delayMs = (style.delayMs - 100L).coerceAtLeast(-5000L)))
-                        }) {
-                            Icon(Icons.Rounded.Remove, "Earlier", tint = Color.White)
+                            applyChange(SubtitleStyle(delayMs = activeStyle.delayMs))
                         }
-                        TextButton(onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUpdate(style.copy(delayMs = 0L))
-                        }) {
-                            Text("Reset", color = NetflixTextSecondary, fontSize = 11.sp)
+                    ) {
+                        Text("Reset", color = NetflixTextSecondary, fontSize = 12.sp)
+                    }
+                }
+
+                // Live crisp preview card (matches normal LibVLC FreeType rendering)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.horizontalGradient(listOf(Color(0xFF181C24), Color(0xFF2B3240), Color(0xFF181C24)))
+                        )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                color = if (activeStyle.showBackgroundBox) {
+                                    Color.Black.copy(alpha = activeStyle.backgroundOpacity.coerceIn(0.15f, 0.95f))
+                                } else Color.Transparent,
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Sample subtitle preview",
+                            color = previewColor,
+                            fontFamily = previewFont,
+                            fontWeight = if (activeStyle.isBold) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = activeStyle.fontSizeSp.coerceIn(13, 24).sp,
+                            style = androidx.compose.ui.text.TextStyle(
+                                shadow = if (activeStyle.outlineThickness > 0 || activeStyle.shadowEnabled) {
+                                    androidx.compose.ui.graphics.Shadow(
+                                        color = Color.Black.copy(alpha = if (activeStyle.outlineThickness > 0) 0.9f else 0.55f),
+                                        offset = androidx.compose.ui.geometry.Offset(1f, 1f),
+                                        blurRadius = if (activeStyle.outlineThickness > 0) 2.5f else 1.5f
+                                    )
+                                } else null
+                            )
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Responsive 2-column layout in landscape (single column on narrow portrait phones)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    val useTwoColumns = maxWidth >= 500.dp
+                    val leftColumn: @Composable (Modifier) -> Unit = { colMod ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = colMod
+                        ) {
+                            Text("Font", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                SubtitleFont.entries.forEach { font ->
+                                    val selected = activeStyle.fontFamily == font
+                                    Surface(
+                                        color = if (selected) Color.White else NetflixSurfaceElevated,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                applyChange(activeStyle.copy(fontFamily = font))
+                                            }
+                                    ) {
+                                        Text(
+                                            text = font.label,
+                                            color = if (selected) Color.Black else Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Bold text", color = Color.White, fontSize = 13.sp)
+                                Switch(
+                                    checked = activeStyle.isBold,
+                                    onCheckedChange = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        applyChange(activeStyle.copy(isBold = it))
+                                    }
+                                )
+                            }
+
+                            Column {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Size", color = Color.White, fontSize = 13.sp)
+                                    Text("${activeStyle.fontSizeSp} sp", color = NetflixTextSecondary, fontSize = 12.sp)
+                                }
+                                Slider(
+                                    value = activeStyle.fontSizeSp.toFloat(),
+                                    onValueChange = { applyChange(activeStyle.copy(fontSizeSp = it.toInt())) },
+                                    valueRange = 14f..32f,
+                                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Color", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(end = 4.dp))
+                                colorOptions.forEach { hex ->
+                                    val parsed = Color(android.graphics.Color.parseColor(hex))
+                                    val selected = activeStyle.fontColorHex.equals(hex, true)
+                                    Surface(
+                                        color = parsed,
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(
+                                            if (selected) 3.dp else 1.dp,
+                                            if (selected) NetflixRed else Color.White.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                applyChange(activeStyle.copy(fontColorHex = hex))
+                                            }
+                                    ) {}
+                                }
+                            }
                         }
-                        IconButton(onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onUpdate(style.copy(delayMs = (style.delayMs + 100L).coerceAtMost(5000L)))
-                        }) {
-                            Icon(Icons.Rounded.Add, "Later", tint = Color.White)
+                    }
+
+                    val rightColumn: @Composable (Modifier) -> Unit = { colMod ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = colMod
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Background box", color = Color.White, fontSize = 13.sp)
+                                Switch(
+                                    checked = activeStyle.showBackgroundBox,
+                                    onCheckedChange = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        applyChange(activeStyle.copy(showBackgroundBox = it))
+                                    }
+                                )
+                            }
+
+                            if (activeStyle.showBackgroundBox) {
+                                Column {
+                                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Box opacity", color = Color.White, fontSize = 13.sp)
+                                        Text("${(activeStyle.backgroundOpacity * 100).toInt()}%", color = NetflixTextSecondary, fontSize = 12.sp)
+                                    }
+                                    Slider(
+                                        value = activeStyle.backgroundOpacity,
+                                        onValueChange = { applyChange(activeStyle.copy(backgroundOpacity = it)) },
+                                        valueRange = 0.15f..0.95f,
+                                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
+                                    )
+                                }
+                            }
+
+                            Column {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Outline thickness", color = Color.White, fontSize = 13.sp)
+                                    Text("${activeStyle.outlineThickness}", color = NetflixTextSecondary, fontSize = 12.sp)
+                                }
+                                Slider(
+                                    value = activeStyle.outlineThickness.toFloat(),
+                                    onValueChange = { applyChange(activeStyle.copy(outlineThickness = it.toInt())) },
+                                    valueRange = 0f..5f,
+                                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
+                                )
+                            }
+
+                            Column {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Vertical offset", color = Color.White, fontSize = 13.sp)
+                                    Text("${activeStyle.verticalOffsetPx} px", color = NetflixTextSecondary, fontSize = 12.sp)
+                                }
+                                Slider(
+                                    value = activeStyle.verticalOffsetPx.toFloat(),
+                                    onValueChange = { applyChange(activeStyle.copy(verticalOffsetPx = it.toInt())) },
+                                    valueRange = 0f..180f,
+                                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = NetflixRed)
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Subtle drop shadow", color = Color.White, fontSize = 13.sp)
+                                Switch(
+                                    checked = activeStyle.shadowEnabled,
+                                    onCheckedChange = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        applyChange(activeStyle.copy(shadowEnabled = it))
+                                    }
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "Sync: ${com.aritraflix.app.engine.player.VlcOptionsBuilder.formatAudioDelaySeconds(activeStyle.delayMs)}",
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val nextDelay = (activeStyle.delayMs - 100L).coerceAtLeast(-5000L)
+                                            onDelayPreview?.invoke(nextDelay)
+                                            applyChange(activeStyle.copy(delayMs = nextDelay))
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Remove, "Earlier", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onDelayPreview?.invoke(0L)
+                                            applyChange(activeStyle.copy(delayMs = 0L))
+                                        }
+                                    ) {
+                                        Text("0s", color = NetflixTextSecondary, fontSize = 11.sp)
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val nextDelay = (activeStyle.delayMs + 100L).coerceAtMost(5000L)
+                                            onDelayPreview?.invoke(nextDelay)
+                                            applyChange(activeStyle.copy(delayMs = nextDelay))
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, "Later", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (useTwoColumns) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            leftColumn(Modifier.weight(1f))
+                            rightColumn(Modifier.weight(1f))
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            leftColumn(Modifier.fillMaxWidth())
+                            rightColumn(Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Footer buttons
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (applyOnConfirm) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Cancel", color = Color.White)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                onUpdate(draft)
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NetflixRed,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("Apply", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NetflixRed,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("Done", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done", color = NetflixRed, fontWeight = FontWeight.Bold)
-            }
         }
-    )
+    }
 }

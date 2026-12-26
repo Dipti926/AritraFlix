@@ -77,6 +77,16 @@ class VlcPlayerController(
     private var lastExternalSubtitles: List<SubtitleTrack> = emptyList()
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var pendingSeekMs: Long = 0L
+    private var lastKnownPositionMs: Long = 0L
+    private var pendingSeekAttempts: Int = 0
+    private var shouldPauseAfterReload: Boolean = false
+    private var selectedAudioTrackId: Int? = null
+    private var selectedAudioTrackName: String? = null
+    private var selectedSubtitleTrackId: Int? = null
+    private var selectedSubtitleTrackName: String? = null
+    private var pendingRestoreAudio: Boolean = false
+    private var pendingRestoreSubtitle: Boolean = false
+    private val addedExternalSubtitleUris = LinkedHashSet<String>()
     private var hasAttemptedAutoSwFallback: Boolean = false
     private var usingHardwareNow: Boolean = true
 
@@ -121,6 +131,16 @@ class VlcPlayerController(
         lastExternalSubtitles = externalSubtitles
         currentDecoderMode = decoderMode
         pendingSeekMs = startPositionMs.coerceAtLeast(0L)
+        lastKnownPositionMs = pendingSeekMs
+        pendingSeekAttempts = if (pendingSeekMs > 1_000L) 8 else 0
+        shouldPauseAfterReload = false
+        selectedAudioTrackId = null
+        selectedAudioTrackName = null
+        selectedSubtitleTrackId = null
+        selectedSubtitleTrackName = null
+        pendingRestoreAudio = false
+        pendingRestoreSubtitle = false
+        addedExternalSubtitleUris.clear()
         hasAttemptedAutoSwFallback = false
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
 
@@ -145,16 +165,57 @@ class VlcPlayerController(
         }
     }
 
+    private fun captureResumePositionMs(): Long {
+        val mpTime = runCatching { mediaPlayer?.time ?: -1L }.getOrDefault(-1L)
+        return when {
+            mpTime > 1_000L -> mpTime
+            lastKnownPositionMs > 1_000L -> lastKnownPositionMs
+            pendingSeekMs > 1_000L -> pendingSeekMs
+            mpTime > 0L -> mpTime
+            else -> lastKnownPositionMs.coerceAtLeast(0L)
+        }
+    }
+
+    private fun captureActiveTracksAndPauseState(): Pair<Long, Boolean> {
+        val mp = mediaPlayer
+        val resumeAt = captureResumePositionMs()
+        val wasPlaying = if (mp != null) {
+            runCatching { mp.isPlaying }.getOrDefault(_state.value.isPlaying)
+        } else {
+            _state.value.isPlaying
+        }
+        // Snapshot the currently active audio/subtitle tracks even if the user didn't manually click them yet
+        if (mp != null) {
+            runCatching {
+                val curAudio = mp.audioTrack
+                if (selectedAudioTrackId == null && curAudio >= 0) {
+                    selectedAudioTrackId = curAudio
+                    selectedAudioTrackName = mp.audioTracks?.firstOrNull { it.id == curAudio }?.name
+                }
+                val curSub = mp.spuTrack
+                if (selectedSubtitleTrackId == null && curSub >= -1 && _state.value.subtitleTracks.isNotEmpty()) {
+                    selectedSubtitleTrackId = curSub
+                    selectedSubtitleTrackName = mp.spuTracks?.firstOrNull { it.id == curSub }?.name
+                }
+            }
+        }
+        pendingRestoreAudio = selectedAudioTrackId != null
+        pendingRestoreSubtitle = selectedSubtitleTrackId != null
+        shouldPauseAfterReload = !wasPlaying && resumeAt > 0L
+        pendingSeekAttempts = if (resumeAt > 1_000L) 10 else 0
+        lastKnownPositionMs = resumeAt
+        return resumeAt to wasPlaying
+    }
+
     fun updateSubtitleStyle(newStyle: SubtitleStyle, reloadStream: Boolean = true) {
         if (isReleased) return
         val needsRecreate =
             newStyle.fontSizeSp != subtitleStyle.fontSizeSp ||
                 newStyle.fontColorHex != subtitleStyle.fontColorHex ||
                 newStyle.fontFamily != subtitleStyle.fontFamily ||
+                newStyle.isBold != subtitleStyle.isBold ||
                 newStyle.backgroundOpacity != subtitleStyle.backgroundOpacity ||
                 newStyle.showBackgroundBox != subtitleStyle.showBackgroundBox ||
-                newStyle.softBlurBackground != subtitleStyle.softBlurBackground ||
-                newStyle.glowEnabled != subtitleStyle.glowEnabled ||
                 newStyle.verticalOffsetPx != subtitleStyle.verticalOffsetPx ||
                 newStyle.outlineThickness != subtitleStyle.outlineThickness ||
                 newStyle.shadowEnabled != subtitleStyle.shadowEnabled
@@ -167,7 +228,7 @@ class VlcPlayerController(
         }
 
         if (needsRecreate && reloadStream && currentUrl != null) {
-            val resumeAt = runCatching { mediaPlayer?.time ?: pendingSeekMs }.getOrDefault(pendingSeekMs)
+            val (resumeAt, _) = captureActiveTracksAndPauseState()
             val layout = attachedLayout
             val savedUrl = currentUrl ?: return
             val savedHeaders = currentHeaders
@@ -194,12 +255,95 @@ class VlcPlayerController(
     fun switchDecoderMode(mode: DecoderMode) {
         if (isReleased) return
         if (currentDecoderMode == mode && currentUrl != null && _state.value.errorMessage == null) return
-        val resumeAt = runCatching { mediaPlayer?.time ?: pendingSeekMs }.getOrDefault(pendingSeekMs)
+        val (resumeAt, _) = captureActiveTracksAndPauseState()
         currentDecoderMode = mode
         hasAttemptedAutoSwFallback = false
         usingHardwareNow = mode != DecoderMode.SOFTWARE
         val url = currentUrl ?: return
         loadMedia(url, currentHeaders, mode, usingHardwareNow, resumeAt, lastExternalSubtitles)
+    }
+
+    private fun tryApplyPendingSeek(activeMp: MediaPlayer, currentTimeHintMs: Long = -1L) {
+        val target = pendingSeekMs
+        if (target <= 1_000L) {
+            if (shouldPauseAfterReload) {
+                shouldPauseAfterReload = false
+                runCatching { if (activeMp.isPlaying) activeMp.pause() }
+            }
+            return
+        }
+        val current = if (currentTimeHintMs >= 0L) currentTimeHintMs else runCatching { activeMp.time }.getOrDefault(-1L)
+        if (current >= 0L && kotlin.math.abs(current - target) <= 8_000L) {
+            // Seek landed cleanly
+            pendingSeekMs = 0L
+            pendingSeekAttempts = 0
+            lastKnownPositionMs = current
+            if (shouldPauseAfterReload) {
+                shouldPauseAfterReload = false
+                runCatching { if (activeMp.isPlaying) activeMp.pause() }
+            }
+            return
+        }
+        if (pendingSeekAttempts > 0 && runCatching { activeMp.isSeekable }.getOrDefault(false)) {
+            pendingSeekAttempts -= 1
+            runCatching {
+                activeMp.time = target
+                _state.value = _state.value.copy(positionMs = target)
+            }
+            mainHandler.postDelayed({
+                if (!isReleased) {
+                    mediaPlayer?.let { tryApplyPendingSeek(it) }
+                }
+            }, 350L)
+        } else if (pendingSeekAttempts <= 0) {
+            pendingSeekMs = 0L
+            if (shouldPauseAfterReload) {
+                shouldPauseAfterReload = false
+                runCatching { if (activeMp.isPlaying) activeMp.pause() }
+            }
+        }
+    }
+
+    private fun restorePreferredTracksLocked(mp: MediaPlayer) {
+        if (pendingRestoreAudio) {
+            val wantedId = selectedAudioTrackId
+            val wantedName = selectedAudioTrackName
+            val tracks = runCatching { mp.audioTracks }.getOrNull()
+            if (!tracks.isNullOrEmpty() && wantedId != null) {
+                val match = tracks.firstOrNull { it.id == wantedId }
+                    ?: wantedName?.let { name -> tracks.firstOrNull { it.name == name } }
+                if (match != null) {
+                    if (runCatching { mp.audioTrack }.getOrNull() != match.id) {
+                        runCatching { mp.setAudioTrack(match.id) }
+                    }
+                    selectedAudioTrackId = match.id
+                    selectedAudioTrackName = match.name
+                    pendingRestoreAudio = false
+                }
+            }
+        }
+        if (pendingRestoreSubtitle) {
+            val wantedId = selectedSubtitleTrackId
+            val wantedName = selectedSubtitleTrackName
+            if (wantedId == -1) {
+                runCatching { mp.setSpuTrack(-1) }
+                pendingRestoreSubtitle = false
+            } else if (wantedId != null) {
+                val tracks = runCatching { mp.spuTracks }.getOrNull()
+                if (!tracks.isNullOrEmpty()) {
+                    val match = tracks.firstOrNull { it.id == wantedId }
+                        ?: wantedName?.let { name -> tracks.firstOrNull { it.name == name } }
+                    if (match != null) {
+                        if (runCatching { mp.spuTrack }.getOrNull() != match.id) {
+                            runCatching { mp.setSpuTrack(match.id) }
+                        }
+                        selectedSubtitleTrackId = match.id
+                        selectedSubtitleTrackName = match.name
+                        pendingRestoreSubtitle = false
+                    }
+                }
+            }
+        }
     }
 
     private fun initPlayerIfNeeded(loopback: Boolean) {
@@ -224,23 +368,48 @@ class VlcPlayerController(
                         bufferingPercent = pct
                     )
                 }
+                MediaPlayer.Event.SeekableChanged -> {
+                    if (event.seekable && pendingSeekMs > 1_000L) {
+                        mainHandler.post {
+                            if (!isReleased) mediaPlayer?.let { tryApplyPendingSeek(it) }
+                        }
+                    }
+                }
                 MediaPlayer.Event.Playing -> {
                     mainHandler.post {
                         if (isReleased) return@post
                         val activeMp = mediaPlayer ?: return@post
                         runCatching {
-                            if (pendingSeekMs > 2_000L && activeMp.isSeekable) {
-                                activeMp.time = pendingSeekMs
-                                pendingSeekMs = 0L
-                            }
                             activeMp.setSpuDelay(subtitleStyle.delayMs * 1000L)
                             activeMp.setAudioDelay(audioDelayMs * 1000L)
                         }
+                        if (addedExternalSubtitleUris.isNotEmpty()) {
+                            addedExternalSubtitleUris.toList().forEachIndexed { idx, uri ->
+                                val isLast = idx == addedExternalSubtitleUris.size - 1
+                                runCatching {
+                                    activeMp.addSlave(
+                                        IMedia.Slave.Type.Subtitle,
+                                        Uri.parse(uri),
+                                        isLast && selectedSubtitleTrackId != -1
+                                    )
+                                }
+                            }
+                        }
+                        tryApplyPendingSeek(activeMp)
                         applyAudioProcessingLocked(activeMp)
                         updateVideoMetadataLocked(activeMp)
                         refreshTracks()
+                        // Schedule a secondary track restore pass for MKV/HTTP streams that emit audio tracks shortly after Playing
+                        mainHandler.postDelayed({
+                            if (!isReleased) {
+                                mediaPlayer?.let {
+                                    restorePreferredTracksLocked(it)
+                                    refreshTracks()
+                                }
+                            }
+                        }, 450L)
                         _state.value = _state.value.copy(
-                            isPlaying = true,
+                            isPlaying = !shouldPauseAfterReload,
                             isBuffering = false,
                             activeDecoderIsHardware = usingHardwareNow,
                             errorMessage = null
@@ -248,12 +417,24 @@ class VlcPlayerController(
                     }
                 }
                 MediaPlayer.Event.Paused -> {
+                    val cur = runCatching { mp.time }.getOrDefault(-1L)
+                    if (cur > 0L && pendingSeekMs <= 1_000L) {
+                        lastKnownPositionMs = cur
+                    }
                     _state.value = _state.value.copy(isPlaying = false)
                 }
                 MediaPlayer.Event.TimeChanged -> {
+                    val timeMs = event.timeChanged.coerceAtLeast(0L)
                     val len = runCatching { mp.length }.getOrDefault(0L)
+                    if (pendingSeekMs > 1_000L) {
+                        mainHandler.post {
+                            if (!isReleased) mediaPlayer?.let { tryApplyPendingSeek(it, timeMs) }
+                        }
+                    } else if (timeMs > 0L) {
+                        lastKnownPositionMs = timeMs
+                    }
                     _state.value = _state.value.copy(
-                        positionMs = event.timeChanged.coerceAtLeast(0L),
+                        positionMs = if (pendingSeekMs > 1_000L) pendingSeekMs else timeMs,
                         durationMs = len.coerceAtLeast(_state.value.durationMs)
                     )
                 }
@@ -266,8 +447,11 @@ class VlcPlayerController(
                 MediaPlayer.Event.ESSelected -> {
                     mainHandler.post {
                         if (!isReleased) {
+                            mediaPlayer?.let {
+                                restorePreferredTracksLocked(it)
+                                updateVideoMetadataLocked(it)
+                            }
                             refreshTracks()
-                            mediaPlayer?.let { updateVideoMetadataLocked(it) }
                         }
                     }
                 }
@@ -281,7 +465,7 @@ class VlcPlayerController(
                         if (currentDecoderMode == DecoderMode.AUTO && usingHardwareNow && !hasAttemptedAutoSwFallback && url != null) {
                             hasAttemptedAutoSwFallback = true
                             usingHardwareNow = false
-                            val resumeAt = runCatching { mp.time }.getOrDefault(0L).coerceAtLeast(pendingSeekMs)
+                            val (resumeAt, _) = captureActiveTracksAndPauseState()
                             _state.value = _state.value.copy(
                                 isBuffering = true,
                                 activeDecoderIsHardware = false,
@@ -366,20 +550,38 @@ class VlcPlayerController(
     fun addExternalSubtitle(uriString: String, selectNow: Boolean = true) {
         if (isReleased) return
         val mp = mediaPlayer ?: return
+        addedExternalSubtitleUris.add(uriString)
         runCatching {
             mp.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uriString), selectNow)
         }
-        mainHandler.postDelayed({ if (!isReleased) refreshTracks() }, 300L)
+        mainHandler.postDelayed({
+            if (!isReleased) {
+                refreshTracks()
+                if (selectNow) {
+                    val curSub = runCatching { mediaPlayer?.spuTrack }.getOrNull()
+                    if (curSub != null && curSub >= 0) {
+                        selectedSubtitleTrackId = curSub
+                        selectedSubtitleTrackName = _state.value.subtitleTracks.firstOrNull { it.id == curSub }?.name
+                    }
+                }
+            }
+        }, 350L)
     }
 
     fun selectAudioTrack(id: Int) {
         if (isReleased) return
+        selectedAudioTrackId = id
+        selectedAudioTrackName = _state.value.audioTracks.firstOrNull { it.id == id }?.name
+        pendingRestoreAudio = false
         runCatching { mediaPlayer?.setAudioTrack(id) }
         refreshTracks()
     }
 
     fun selectSubtitleTrack(id: Int) {
         if (isReleased) return
+        selectedSubtitleTrackId = id
+        selectedSubtitleTrackName = _state.value.subtitleTracks.firstOrNull { it.id == id }?.name
+        pendingRestoreSubtitle = false
         runCatching { mediaPlayer?.setSpuTrack(id) }
         refreshTracks()
     }
@@ -573,6 +775,7 @@ class VlcPlayerController(
     fun togglePlayPause() {
         if (isReleased) return
         val mp = mediaPlayer ?: return
+        shouldPauseAfterReload = false
         runCatching {
             if (mp.isPlaying) mp.pause() else mp.play()
         }
@@ -580,11 +783,13 @@ class VlcPlayerController(
 
     fun pause() {
         if (isReleased) return
+        shouldPauseAfterReload = false
         runCatching { mediaPlayer?.pause() }
     }
 
     fun play() {
         if (isReleased) return
+        shouldPauseAfterReload = false
         runCatching { mediaPlayer?.play() }
     }
 
@@ -594,6 +799,9 @@ class VlcPlayerController(
         runCatching {
             val dur = mp.length
             val clamped = if (dur > 0L) positionMs.coerceIn(0L, dur) else positionMs.coerceAtLeast(0L)
+            pendingSeekMs = 0L
+            pendingSeekAttempts = 0
+            lastKnownPositionMs = clamped
             mp.time = clamped
             _state.value = _state.value.copy(positionMs = clamped)
         }

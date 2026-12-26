@@ -23,12 +23,11 @@ enum class StreamSelectionMode(val label: String, val description: String) {
     MANUAL("Manual", "Shows the stream picker sheet with resolution, tags, size, and seed count.")
 }
 
-enum class SubtitleFont(val label: String, val vlcFont: String, val isBold: Boolean = false) {
-    DEFAULT("Default", "sans-serif", false),
-    SANS("Sans", "Roboto", false),
-    BOLD_SANS("Bold", "Roboto", true),
-    SERIF("Serif", "serif", false),
-    MONO("Mono", "monospace", false)
+enum class SubtitleFont(val label: String, val vlcFont: String) {
+    DEFAULT("Default", "sans-serif"),
+    SANS("Sans", "Roboto"),
+    SERIF("Serif", "serif"),
+    MONO("Mono", "monospace")
 }
 
 @Serializable
@@ -36,13 +35,12 @@ data class SubtitleStyle(
     val fontSizeSp: Int = 22,
     val fontColorHex: String = "#FFFFFF",
     val fontFamily: SubtitleFont = SubtitleFont.DEFAULT,
-    val backgroundOpacity: Float = 0.45f,
+    val isBold: Boolean = false,
+    val backgroundOpacity: Float = 0.55f,
     val showBackgroundBox: Boolean = false,
-    val softBlurBackground: Boolean = false,
-    val glowEnabled: Boolean = true,
     val verticalOffsetPx: Int = 48,
     val outlineThickness: Int = 2,
-    val shadowEnabled: Boolean = true,
+    val shadowEnabled: Boolean = false,
     val delayMs: Long = 0L
 )
 

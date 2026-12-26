@@ -146,18 +146,29 @@ class VlcAudioAndOptionsTest {
     }
 
     @Test
-    fun `subtitle options include font family, bold flag, glow, and soft blur opacity`() {
-        val style = SubtitleStyle(
-            fontFamily = com.aritraflix.app.domain.model.SubtitleFont.BOLD_SANS,
-            glowEnabled = true,
-            softBlurBackground = true,
-            backgroundOpacity = 0.6f
+    fun `subtitle options use clean normal FreeType rendering without colored ghost shadows`() {
+        val defaultOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle())
+        assertTrue(defaultOpts.contains("--freetype-shadow-opacity=0"))
+        assertTrue(defaultOpts.contains("--freetype-shadow-color=0"))
+        assertTrue(defaultOpts.contains("--freetype-background-opacity=0"))
+        assertTrue(defaultOpts.contains("--freetype-outline-color=0"))
+        assertTrue(defaultOpts.contains("--freetype-outline-opacity=255"))
+        assertFalse(defaultOpts.contains("--freetype-bold"))
+
+        val styled = SubtitleStyle(
+            fontFamily = com.aritraflix.app.domain.model.SubtitleFont.SERIF,
+            fontColorHex = "#FFE066",
+            isBold = true,
+            showBackgroundBox = true,
+            backgroundOpacity = 0.6f,
+            shadowEnabled = true
         )
-        val opts = VlcOptionsBuilder.buildLibVlcOptions(style)
-        assertTrue(opts.contains("--freetype-font=Roboto"))
+        val opts = VlcOptionsBuilder.buildLibVlcOptions(styled)
+        assertTrue(opts.contains("--freetype-font=serif"))
         assertTrue(opts.contains("--freetype-bold"))
-        assertTrue(opts.contains("--freetype-shadow-opacity=240"))
-        assertTrue(opts.contains("--freetype-shadow-distance=4"))
+        assertTrue(opts.contains("--freetype-shadow-opacity=128"))
+        assertTrue(opts.contains("--freetype-shadow-distance=1"))
+        assertTrue(opts.contains("--freetype-shadow-color=0"))
         assertTrue(opts.any { it.startsWith("--freetype-background-opacity=") && it != "--freetype-background-opacity=0" })
     }
 
