@@ -123,6 +123,10 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setVideoScaleMode(mode) }
     }
 
+    fun onVideoPictureChanged(brightness: Float, contrast: Float, saturation: Float) {
+        viewModelScope.launch { preferencesStore.setVideoPicture(brightness, contrast, saturation) }
+    }
+
     fun onPlaybackProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         if (durationMs <= 0L) return
         if (isPlaying && !hasStartedScrobble) {

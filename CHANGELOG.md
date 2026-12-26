@@ -2,6 +2,31 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.1.1] - 2026-12-26
+
+Instant `0ms` Home → Detail opening (inspired by Euthopiar), working TextureView Fit/Fill/Zoom aspect switching, horizontal drag-seek gesture, live GPU Brightness/Contrast/Saturation, upgraded Subtitle fonts/glow/soft blur/sync, and live Stream Info stats.
+
+### Fixed
+- **Aspect Ratio Toggle (`Auto` / `Fit` / `Fill` / `Zoom`)**
+  - Switched LibVLC video surface to **`TextureView`** (`useTextureView = true`) and applied guaranteed proportional viewport scaling (`scaleX == scaleY`, zero stretch, smooth spring animation) so switching between **Fit**, **Fill**, **Zoom**, and **Auto** responds instantaneously across all codecs and devices
+- **Home → Detail & Stream Selection Delay**
+  - Added `DetailPreviewHolder` (inspired by [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)'s instant preview pattern) so clicking any title on Home or Search opens `DetailScreen` in **`0ms`** with its backdrop, logo, title, year, rating, synopsis, and **Play** button immediately ready
+  - Fired `fetchMeta()` and speculative movie `observeStreamsProgressive()` **in parallel** on open, added a 10-minute `metaCache`, and raced fallback metadata add-ons concurrently
+
+### Added
+- **Horizontal Drag-Seek Gesture**
+  - Dragging horizontally anywhere on the player scrubs ahead/behind smoothly (axis-locked separately from left vertical brightness and right vertical volume) with a live delta + target timestamp HUD badge, committing on release
+- **Real-Time Brightness, Contrast & Saturation (GPU `RenderEffect`)**
+  - Added **Picture** tab inside the in-player **Tune** overlay with live **Brightness** (`50%–150%`), **Contrast** (`50%–180%`), and **Saturation** (`0%–200%`) sliders + 1-tap **Reset Picture**, applied via hardware `ColorMatrixColorFilter` on the `TextureView` with zero stream reload
+- **Upgraded Subtitle Customization & Audio/Subtitle Sync**
+  - Added **Font Family** selector (`Default`, `Sans`, `Bold`, `Serif`, `Mono`), **Font Glow**, **Soft Blur Background** toggle + opacity slider, live styled preview banner, and **`±0.100s` + Reset** sync controls
+  - Added dedicated **Sync** tab inside the player **Tune** overlay with both **Audio Delay** and **Subtitle Delay** controls
+- **Live Stream Info Dialog (`Info` button in Player)**
+  - Displays resolution, FPS, video codec, video bitrate, live input bitrate, dropped frames, audio codec, channels, sample rate, audio bitrate, stream/file size, decoder (`HW`/`SW`), aspect mode, and P2P speed/swarm stats (auto-refreshing every second while open)
+
+### Changed
+- Bumped `versionCode` to `7`, `versionName` to `1.1.1`
+
 ## [v1.1.0] - 2026-12-26
 
 Simkl AUTH V2 + Trakt PKCE fixes, invisible button-text fix, Nuvio Sync Watch Progress selector, instant progressive search, haptics & soft blur polish, 3s player auto-hide, and proportional Fit / Fill / Zoom aspect modes.

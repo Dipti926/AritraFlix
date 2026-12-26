@@ -27,10 +27,27 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.aritraflix.app.domain.model.CatalogItem
 import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Passes the clicked [CatalogItem] so DetailScreen renders immediately in 0ms while full meta loads in the background. */
+@Singleton
+class DetailPreviewHolder @Inject constructor() {
+    @Volatile
+    private var lastItem: CatalogItem? = null
+
+    fun set(item: CatalogItem) {
+        lastItem = item
+    }
+
+    fun consumeIfMatches(type: MediaType, id: String): CatalogItem? =
+        lastItem?.takeIf { it.type == type && it.id == id }
+}
 
 data class DetailUiState(
     val isLoading: Boolean = true,
+    val isRefreshingMeta: Boolean = false,
     val details: MediaDetails? = null,
     val selectedSeason: Int = 1,
     val isWatched: Boolean = false,
@@ -49,7 +66,8 @@ class DetailViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
     private val trackingRepository: TrackingRepository,
-    private val preferencesStore: PreferencesStore
+    private val preferencesStore: PreferencesStore,
+    private val detailPreviewHolder: DetailPreviewHolder
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DetailUiState())
@@ -68,41 +86,69 @@ class DetailViewModel @Inject constructor(
         if (loadedKey == key && _uiState.value.details != null) return
         loadedKey = key
 
-        viewModelScope.launch(Dispatchers.IO) {
+        // 1. Seed instantaneously from the clicked CatalogItem (0ms render — no blank spinner!)
+        val preview = detailPreviewHolder.consumeIfMatches(type, id)
+        if (preview != null) {
+            _uiState.value = DetailUiState(
+                isLoading = false,
+                isRefreshingMeta = true,
+                details = MediaDetails(
+                    id = preview.id,
+                    type = preview.type,
+                    title = preview.title,
+                    description = preview.description,
+                    posterUrl = preview.posterUrl,
+                    backdropUrl = preview.backdropUrl,
+                    logoUrl = preview.logoUrl,
+                    year = preview.year,
+                    rating = preview.rating,
+                    genres = preview.genres,
+                    imdbId = preview.id.takeIf { it.startsWith("tt") }
+                )
+            )
+        } else {
             _uiState.value = DetailUiState(isLoading = true)
+        }
+
+        // 2. Start speculative movie stream discovery IMMEDIATELY in parallel with meta fetch!
+        if (type == MediaType.MOVIE) {
+            prewarmJob?.cancel()
+            prewarmJob = viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    addonRepository.observeStreamsProgressive(type, id).collect { }
+                }
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            launch {
+                watchHistoryRepository.observeWatchedStatus(id, null).collect { watched ->
+                    _uiState.value = _uiState.value.copy(isWatched = watched)
+                }
+            }
+
             val details = runCatching {
                 addonRepository.fetchMeta(type, id, preferredAddonUrl)
             }.getOrNull()
 
             if (details == null) {
-                _uiState.value = DetailUiState(
-                    isLoading = false,
-                    errorMessage = "Could not load details from active add-ons."
-                )
+                if (preview == null) {
+                    _uiState.value = DetailUiState(
+                        isLoading = false,
+                        errorMessage = "Could not load details from active add-ons."
+                    )
+                } else {
+                    _uiState.value = _uiState.value.copy(isRefreshingMeta = false)
+                }
                 return@launch
             }
 
-            _uiState.value = DetailUiState(
+            _uiState.value = _uiState.value.copy(
                 isLoading = false,
+                isRefreshingMeta = false,
                 details = details,
                 selectedSeason = details.seasons.firstOrNull()?.seasonNumber ?: 1
             )
-
-            // Speculatively pre-warm movie stream cache so tapping Play in Manual or Auto feels instantaneous
-            if (details.type == MediaType.MOVIE) {
-                prewarmJob?.cancel()
-                prewarmJob = launch {
-                    runCatching {
-                        addonRepository.observeStreamsProgressive(details.type, details.id).collect { }
-                    }
-                }
-            }
-
-            launch {
-                watchHistoryRepository.observeWatchedStatus(details.id, null).collect { watched ->
-                    _uiState.value = _uiState.value.copy(isWatched = watched)
-                }
-            }
         }
     }
 

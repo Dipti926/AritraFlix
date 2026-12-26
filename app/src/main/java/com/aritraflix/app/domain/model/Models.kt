@@ -23,16 +23,49 @@ enum class StreamSelectionMode(val label: String, val description: String) {
     MANUAL("Manual", "Shows the stream picker sheet with resolution, tags, size, and seed count.")
 }
 
+enum class SubtitleFont(val label: String, val vlcFont: String, val isBold: Boolean = false) {
+    DEFAULT("Default", "sans-serif", false),
+    SANS("Sans", "Roboto", false),
+    BOLD_SANS("Bold", "Roboto", true),
+    SERIF("Serif", "serif", false),
+    MONO("Mono", "monospace", false)
+}
+
 @Serializable
 data class SubtitleStyle(
     val fontSizeSp: Int = 22,
     val fontColorHex: String = "#FFFFFF",
-    val backgroundOpacity: Float = 0.35f,
+    val fontFamily: SubtitleFont = SubtitleFont.DEFAULT,
+    val backgroundOpacity: Float = 0.45f,
     val showBackgroundBox: Boolean = false,
+    val softBlurBackground: Boolean = false,
+    val glowEnabled: Boolean = true,
     val verticalOffsetPx: Int = 48,
     val outlineThickness: Int = 2,
     val shadowEnabled: Boolean = true,
     val delayMs: Long = 0L
+)
+
+data class PlaybackMediaInfo(
+    val title: String = "",
+    val sourceName: String = "",
+    val containerOrFileName: String = "",
+    val resolutionLabel: String = "—",
+    val fpsLabel: String = "—",
+    val videoCodec: String = "—",
+    val videoBitrateLabel: String = "—",
+    val audioCodec: String = "—",
+    val audioChannelsLabel: String = "—",
+    val audioSampleRateLabel: String = "—",
+    val audioBitrateLabel: String = "—",
+    val inputBitrateLabel: String = "—",
+    val streamSizeLabel: String = "—",
+    val decoderLabel: String = "—",
+    val lostFrames: Int = 0,
+    val isP2p: Boolean = false,
+    val seeds: Int = 0,
+    val peers: Int = 0,
+    val downloadSpeedLabel: String = "—"
 )
 
 enum class TorrentProfile(val label: String, val description: String) {
@@ -77,7 +110,10 @@ data class AppSettings(
     val keepAudioAmplification: Boolean = true,
     val watchedThresholdPercent: Int = 80,
     val watchProgressSource: WatchProgressSource = WatchProgressSource.NUVIO_SYNC,
-    val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO
+    val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO,
+    val videoBrightness: Float = 1.0f,
+    val videoContrast: Float = 1.0f,
+    val videoSaturation: Float = 1.0f
 )
 
 @Serializable

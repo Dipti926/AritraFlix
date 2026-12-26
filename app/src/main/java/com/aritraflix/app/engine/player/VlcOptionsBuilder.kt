@@ -4,6 +4,8 @@ import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.VideoScaleMode
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -15,7 +17,8 @@ data class NightModeEqProfile(
 
 /**
  * Builds tuned LibVLC CLI options for HW/SW decoding, low-latency startup on loopback P2P streams,
- * persistent subtitle styling, and native Night Mode / audio amplification DSP profiles.
+ * persistent subtitle styling (font, soft blur/pill background, glow/shadow), picture ColorMatrix,
+ * proportional Fit/Fill/Zoom scaling, and native Night Mode / audio amplification DSP profiles.
  */
 object VlcOptionsBuilder {
 
@@ -33,10 +36,10 @@ object VlcOptionsBuilder {
         fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS
     ): ArrayList<String> {
         val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
-        val bgOpacity = if (subtitleStyle.showBackgroundBox) {
-            (subtitleStyle.backgroundOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
-        } else {
-            0
+        val bgOpacity = when {
+            subtitleStyle.softBlurBackground -> (subtitleStyle.backgroundOpacity.coerceIn(0.25f, 0.9f) * 255f).roundToInt()
+            subtitleStyle.showBackgroundBox -> (subtitleStyle.backgroundOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
+            else -> 0
         }
         val relFontSize = when {
             subtitleStyle.fontSizeSp <= 14 -> 22
@@ -45,7 +48,17 @@ object VlcOptionsBuilder {
             subtitleStyle.fontSizeSp <= 26 -> 14
             else -> 12
         }
-        val shadowOpacity = if (subtitleStyle.shadowEnabled) 180 else 0
+        val shadowOpacity = when {
+            subtitleStyle.glowEnabled -> 240
+            subtitleStyle.shadowEnabled -> 180
+            else -> 0
+        }
+        val shadowDistance = if (subtitleStyle.glowEnabled) 4 else 2
+        val outlineThickness = if (subtitleStyle.glowEnabled) {
+            subtitleStyle.outlineThickness.coerceIn(2, 6)
+        } else {
+            subtitleStyle.outlineThickness.coerceIn(0, 6)
+        }
 
         val options = arrayListOf(
             "--clock-jitter=0",
@@ -55,14 +68,20 @@ object VlcOptionsBuilder {
             "--file-caching=$fileCachingMs",
             "--live-caching=$networkCachingMs",
             "--aout=audiotrack,opensles",
+            "--freetype-font=${subtitleStyle.fontFamily.vlcFont}",
             "--freetype-rel-fontsize=$relFontSize",
             "--freetype-color=$colorInt",
             "--freetype-background-opacity=$bgOpacity",
             "--freetype-background-color=0",
-            "--freetype-outline-thickness=${subtitleStyle.outlineThickness.coerceIn(0, 6)}",
+            "--freetype-outline-thickness=$outlineThickness",
             "--freetype-shadow-opacity=$shadowOpacity",
+            "--freetype-shadow-distance=$shadowDistance",
+            "--freetype-shadow-color=${if (subtitleStyle.glowEnabled) colorInt else 0}",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
+        if (subtitleStyle.fontFamily.isBold) {
+            options.add("--freetype-bold")
+        }
         return options
     }
 
@@ -72,31 +91,58 @@ object VlcOptionsBuilder {
      * and Fit for ultrawide cinema or classic 4:3 so important framing is never lost.
      */
     fun resolveEffectiveScaleMode(
-        requested: com.aritraflix.app.domain.model.VideoScaleMode,
+        requested: VideoScaleMode,
         videoWidth: Int,
         videoHeight: Int,
         screenWidth: Int,
         screenHeight: Int
-    ): com.aritraflix.app.domain.model.VideoScaleMode {
-        if (requested != com.aritraflix.app.domain.model.VideoScaleMode.AUTO) return requested
+    ): VideoScaleMode {
+        if (requested != VideoScaleMode.AUTO) return requested
         if (videoWidth <= 0 || videoHeight <= 0 || screenWidth <= 0 || screenHeight <= 0) {
-            return com.aritraflix.app.domain.model.VideoScaleMode.FIT
+            return VideoScaleMode.FIT
         }
         val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
         val maxScreen = maxOf(screenWidth, screenHeight).toFloat()
         val minScreen = minOf(screenWidth, screenHeight).toFloat()
         val screenRatio = maxScreen / minScreen
-        val relDiff = kotlin.math.abs(videoRatio - screenRatio) / screenRatio
-        return if (relDiff <= 0.14f) {
-            com.aritraflix.app.domain.model.VideoScaleMode.FILL
+        val relDiff = abs(videoRatio - screenRatio) / screenRatio
+        return if (relDiff <= 0.14f) VideoScaleMode.FILL else VideoScaleMode.FIT
+    }
+
+    /**
+     * Computes a guaranteed proportional (scaleX == scaleY, ZERO stretch) viewport multiplier
+     * applied on the clipped TextureView `graphicsLayer` so Fit/Fill/Zoom always respond instantaneously.
+     */
+    fun computeViewportScaleMultiplier(
+        requested: VideoScaleMode,
+        videoWidth: Int,
+        videoHeight: Int,
+        screenWidth: Int,
+        screenHeight: Int,
+        zoomExtra: Float = 1.20f
+    ): Float {
+        val effective = resolveEffectiveScaleMode(requested, videoWidth, videoHeight, screenWidth, screenHeight)
+        if (effective == VideoScaleMode.FIT) return 1.0f
+
+        val fillMultiplier = if (videoWidth > 0 && videoHeight > 0 && screenWidth > 0 && screenHeight > 0) {
+            val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+            val maxScreen = maxOf(screenWidth, screenHeight).toFloat()
+            val minScreen = minOf(screenWidth, screenHeight).toFloat()
+            val screenRatio = maxScreen / minScreen
+            val ratio = if (screenRatio > videoRatio) screenRatio / videoRatio else videoRatio / screenRatio
+            ratio.coerceIn(1.0f, 2.2f)
         } else {
-            com.aritraflix.app.domain.model.VideoScaleMode.FIT
+            1.22f
+        }
+        return when (effective) {
+            VideoScaleMode.FILL -> fillMultiplier.coerceAtLeast(1.0f)
+            VideoScaleMode.ZOOM -> (fillMultiplier * zoomExtra).coerceIn(1.18f, 2.6f)
+            else -> 1.0f
         }
     }
 
     /**
-     * Computes a proportional (zero-stretch) scale factor for LibVLC `MediaPlayer.setScale`
-     * that fills the viewport and zooms slightly further (~18%) to clear thin letterboxing.
+     * Computes a proportional (zero-stretch) scale factor for LibVLC `MediaPlayer.setScale`.
      */
     fun computeZoomScaleFactor(
         videoWidth: Int,
@@ -114,9 +160,55 @@ object VlcOptionsBuilder {
     }
 
     /**
-     * Hardware vs Software decoding is primarily controlled via `media.setHWDecoderEnabled(hw, !hw)`.
-     * Only include valid LibVLC 3.x media-level options here (avoid invalid `:hw-dec=1` / `:mediacodec-all`).
+     * Builds a 4x5 RGBA ColorMatrix array combining saturation, contrast, and brightness
+     * for real-time GPU rendering on the player TextureView (no stream reload required).
      */
+    fun buildVideoColorMatrix(
+        brightness: Float,
+        contrast: Float,
+        saturation: Float
+    ): FloatArray {
+        val b = brightness.coerceIn(0.5f, 1.5f)
+        val c = contrast.coerceIn(0.5f, 1.8f)
+        val s = saturation.coerceIn(0.0f, 2.0f)
+
+        // Standard Rec.709 luminance weights for natural video saturation
+        val invSat = 1f - s
+        val rW = 0.2126f * invSat
+        val gW = 0.7152f * invSat
+        val bW = 0.0722f * invSat
+
+        val sc = c * b
+        val t = (1f - c) * 127.5f * b
+
+        return floatArrayOf(
+            (rW + s) * sc, gW * sc, bW * sc, 0f, t,
+            rW * sc, (gW + s) * sc, bW * sc, 0f, t,
+            rW * sc, gW * sc, (bW + s) * sc, 0f, t,
+            0f, 0f, 0f, 1f, 0f
+        )
+    }
+
+    fun formatBitrateMbps(mbps: Float): String = when {
+        mbps <= 0f -> "—"
+        mbps < 1f -> String.format("%.0f kbps", mbps * 1000f)
+        else -> String.format("%.2f Mbps", mbps)
+    }
+
+    fun formatBitrateBps(bps: Int): String = when {
+        bps <= 0 -> "—"
+        bps < 1_000_000 -> "${bps / 1000} kbps"
+        else -> String.format("%.2f Mbps", bps / 1_000_000f)
+    }
+
+    fun formatSeekDeltaMs(deltaMs: Long): String {
+        val sign = if (deltaMs >= 0L) "+" else "-"
+        val totalSec = abs(deltaMs) / 1000L
+        val m = totalSec / 60L
+        val s = totalSec % 60L
+        return if (m > 0L) "$sign${m}m ${s.toString().padStart(2, '0')}s" else "$sign${s}s"
+    }
+
     fun buildMediaDecoderOptions(mode: DecoderMode, useHardwareNow: Boolean): List<String> = when (mode) {
         DecoderMode.HARDWARE -> listOf(":codec=mediacodec_ndk,mediacodec_jni,all", ":mediacodec-dr")
         DecoderMode.SOFTWARE -> listOf(":codec=avcodec,all", ":no-mediacodec-dr")
@@ -127,42 +219,19 @@ object VlcOptionsBuilder {
         }
     }
 
-    /**
-     * Computes a 10-band LibVLC Equalizer profile for late-night viewing:
-     * boosts dialogue frequencies (600 Hz – 3 kHz) while taming sub-bass rumble and harsh highs.
-     */
     fun nightModeProfile(mode: NightMode): NightModeEqProfile = when (mode) {
-        NightMode.OFF -> NightModeEqProfile(
-            preAmpBoostDb = 0f,
-            bandGainsDb = List(10) { 0f }
-        )
-        NightMode.LIGHT -> NightModeEqProfile(
-            preAmpBoostDb = 2f,
-            bandGainsDb = listOf(-2f, -1f, 0f, 1.5f, 3f, 3f, 1f, -1f, -2f, -2.5f)
-        )
-        NightMode.MEDIUM -> NightModeEqProfile(
-            preAmpBoostDb = 3.5f,
-            bandGainsDb = listOf(-4.5f, -2.5f, 0f, 2.5f, 5f, 5f, 2f, -2f, -3.5f, -4.5f)
-        )
-        NightMode.STRONG -> NightModeEqProfile(
-            preAmpBoostDb = 5f,
-            bandGainsDb = listOf(-7f, -4.5f, -1f, 3.5f, 7f, 7f, 3f, -3.5f, -5.5f, -7f)
-        )
+        NightMode.OFF -> NightModeEqProfile(0f, List(10) { 0f })
+        NightMode.LIGHT -> NightModeEqProfile(2f, listOf(-2f, -1f, 0f, 1.5f, 3f, 3f, 1f, -1f, -2f, -2.5f))
+        NightMode.MEDIUM -> NightModeEqProfile(3.5f, listOf(-4.5f, -2.5f, 0f, 2.5f, 5f, 5f, 2f, -2f, -3.5f, -4.5f))
+        NightMode.STRONG -> NightModeEqProfile(5f, listOf(-7f, -4.5f, -1f, 3.5f, 7f, 7f, 3f, -3.5f, -5.5f, -7f))
     }
 
-    /**
-     * Combined LibVLC equalizer preamp (in dB, clamped to -20..+20 dB) for Night Mode + Amplification.
-     */
     fun computeCombinedPreAmpDb(nightMode: NightMode, amplificationDb: Int): Float {
         val clampedAmp = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
         val base = nightModeProfile(nightMode).preAmpBoostDb
         return (base + clampedAmp.toFloat()).coerceIn(-20f, 20f)
     }
 
-    /**
-     * Maps dB amplification into a safe LibVLC `MediaPlayer.setVolume` percentage when attenuation is requested,
-     * keeping positive gain inside the Equalizer preamp for cleaner headroom across surround tracks.
-     */
     fun computeVolumePercentForDb(amplificationDb: Int): Int {
         val clamped = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
         if (clamped >= 0) return 100

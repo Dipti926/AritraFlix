@@ -111,4 +111,63 @@ class VlcAudioAndOptionsTest {
         assertTrue(factor > 1.5f && factor < 1.7f)
         assertEquals(0f, VlcOptionsBuilder.computeZoomScaleFactor(0, 0, 1920, 1080), 0.001f)
     }
+
+    @Test
+    fun `viewport scale multiplier guarantees proportional fit fill and zoom`() {
+        val fit = VlcOptionsBuilder.computeViewportScaleMultiplier(
+            com.aritraflix.app.domain.model.VideoScaleMode.FIT, 1920, 804, 2400, 1080
+        )
+        val fill = VlcOptionsBuilder.computeViewportScaleMultiplier(
+            com.aritraflix.app.domain.model.VideoScaleMode.FILL, 1920, 804, 1920, 1080
+        )
+        val zoom = VlcOptionsBuilder.computeViewportScaleMultiplier(
+            com.aritraflix.app.domain.model.VideoScaleMode.ZOOM, 1920, 804, 1920, 1080
+        )
+        val fillUnknown = VlcOptionsBuilder.computeViewportScaleMultiplier(
+            com.aritraflix.app.domain.model.VideoScaleMode.FILL, 0, 0, 1920, 1080
+        )
+        assertEquals(1.0f, fit, 0.001f)
+        assertTrue(fill > 1.3f)
+        assertTrue(zoom > fill)
+        assertTrue(fillUnknown > 1.15f)
+    }
+
+    @Test
+    fun `color matrix is identity at neutral settings and scales with brightness`() {
+        val neutral = VlcOptionsBuilder.buildVideoColorMatrix(1f, 1f, 1f)
+        assertEquals(20, neutral.size)
+        assertEquals(1f, neutral[0], 0.001f)
+        assertEquals(1f, neutral[6], 0.001f)
+        assertEquals(1f, neutral[12], 0.001f)
+        assertEquals(0f, neutral[4], 0.001f)
+
+        val bright = VlcOptionsBuilder.buildVideoColorMatrix(1.25f, 1f, 1f)
+        assertEquals(1.25f, bright[0], 0.001f)
+    }
+
+    @Test
+    fun `subtitle options include font family, bold flag, glow, and soft blur opacity`() {
+        val style = SubtitleStyle(
+            fontFamily = com.aritraflix.app.domain.model.SubtitleFont.BOLD_SANS,
+            glowEnabled = true,
+            softBlurBackground = true,
+            backgroundOpacity = 0.6f
+        )
+        val opts = VlcOptionsBuilder.buildLibVlcOptions(style)
+        assertTrue(opts.contains("--freetype-font=Roboto"))
+        assertTrue(opts.contains("--freetype-bold"))
+        assertTrue(opts.contains("--freetype-shadow-opacity=240"))
+        assertTrue(opts.contains("--freetype-shadow-distance=4"))
+        assertTrue(opts.any { it.startsWith("--freetype-background-opacity=") && it != "--freetype-background-opacity=0" })
+    }
+
+    @Test
+    fun `formats bitrates and horizontal drag seek deltas`() {
+        assertEquals("—", VlcOptionsBuilder.formatBitrateMbps(0f))
+        assertEquals("500 kbps", VlcOptionsBuilder.formatBitrateMbps(0.5f))
+        assertEquals("12.50 Mbps", VlcOptionsBuilder.formatBitrateMbps(12.5f))
+        assertEquals("320 kbps", VlcOptionsBuilder.formatBitrateBps(320_000))
+        assertEquals("+45s", VlcOptionsBuilder.formatSeekDeltaMs(45_000L))
+        assertEquals("-1m 20s", VlcOptionsBuilder.formatSeekDeltaMs(-80_000L))
+    }
 }

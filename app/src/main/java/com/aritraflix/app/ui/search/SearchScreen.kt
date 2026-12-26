@@ -44,6 +44,7 @@ import com.aritraflix.app.ui.theme.NetflixSurface
 @Composable
 fun SearchScreen(
     onOpenDetail: (MediaType, String, String?) -> Unit,
+    onOpenItem: ((com.aritraflix.app.domain.model.CatalogItem) -> Unit)? = null,
     viewModel: SearchViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -122,7 +123,10 @@ fun SearchScreen(
                     PosterCard(
                         item = item,
                         fillWidth = true,
-                        onClick = { onOpenDetail(item.type, item.id, item.addonUrl) }
+                        onClick = {
+                            if (onOpenItem != null) onOpenItem(item)
+                            else onOpenDetail(item.type, item.id, item.addonUrl)
+                        }
                     )
                 }
             }

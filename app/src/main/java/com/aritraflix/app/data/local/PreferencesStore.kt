@@ -49,6 +49,9 @@ class PreferencesStore @Inject constructor(
     private val watchedThresholdKey = intPreferencesKey("watched_threshold_percent")
     private val watchProgressSourceKey = stringPreferencesKey("watch_progress_source")
     private val videoScaleModeKey = stringPreferencesKey("video_scale_mode")
+    private val videoBrightnessKey = floatPreferencesKey("video_brightness")
+    private val videoContrastKey = floatPreferencesKey("video_contrast")
+    private val videoSaturationKey = floatPreferencesKey("video_saturation")
 
     val settingsFlow: Flow<AppSettings> = context.aritraSettingsStore.data.map { prefs ->
         val decoder = runCatching {
@@ -96,7 +99,10 @@ class PreferencesStore @Inject constructor(
             watchedThresholdPercent = (prefs[watchedThresholdKey] ?: Constants.WATCHED_THRESHOLD_PERCENT.toInt())
                 .coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX),
             watchProgressSource = progressSource,
-            videoScaleMode = scaleMode
+            videoScaleMode = scaleMode,
+            videoBrightness = (prefs[videoBrightnessKey] ?: 1.0f).coerceIn(0.5f, 1.5f),
+            videoContrast = (prefs[videoContrastKey] ?: 1.0f).coerceIn(0.5f, 1.8f),
+            videoSaturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f)
         )
     }
 
@@ -166,5 +172,13 @@ class PreferencesStore @Inject constructor(
 
     suspend fun setVideoScaleMode(mode: VideoScaleMode) {
         context.aritraSettingsStore.edit { it[videoScaleModeKey] = mode.name }
+    }
+
+    suspend fun setVideoPicture(brightness: Float, contrast: Float, saturation: Float) {
+        context.aritraSettingsStore.edit {
+            it[videoBrightnessKey] = brightness.coerceIn(0.5f, 1.5f)
+            it[videoContrastKey] = contrast.coerceIn(0.5f, 1.8f)
+            it[videoSaturationKey] = saturation.coerceIn(0.0f, 2.0f)
+        }
     }
 }

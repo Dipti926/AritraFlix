@@ -59,6 +59,7 @@ import com.aritraflix.app.ui.theme.NetflixTextSecondary
 fun HomeScreen(
     onOpenDetail: (MediaType, String, String?) -> Unit,
     onQuickPlay: (MediaType, String, String?) -> Unit,
+    onOpenItem: ((CatalogItem) -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -172,7 +173,7 @@ fun HomeScreen(
                                         Button(
                                             onClick = {
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                onQuickPlay(hero.type, hero.id, hero.addonUrl)
+                                                if (onOpenItem != null) onOpenItem(hero) else onQuickPlay(hero.type, hero.id, hero.addonUrl)
                                             },
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = Color.White,
@@ -189,7 +190,7 @@ fun HomeScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                                onOpenDetail(hero.type, hero.id, hero.addonUrl)
+                                                if (onOpenItem != null) onOpenItem(hero) else onOpenDetail(hero.type, hero.id, hero.addonUrl)
                                             },
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 containerColor = Color.White.copy(alpha = 0.14f),
@@ -228,15 +229,19 @@ fun HomeScreen(
                                         resumable,
                                         key = { idx, entry -> "${entry.mediaId}:${entry.episodeId.orEmpty()}:$idx" }
                                     ) { _, entry ->
+                                        val cardItem = CatalogItem(
+                                            id = entry.mediaId,
+                                            type = entry.mediaType,
+                                            title = entry.title,
+                                            posterUrl = entry.posterUrl
+                                        )
                                         PosterCard(
-                                            item = CatalogItem(
-                                                id = entry.mediaId,
-                                                type = entry.mediaType,
-                                                title = entry.title,
-                                                posterUrl = entry.posterUrl
-                                            ),
+                                            item = cardItem,
                                             progressFraction = entry.progressFraction,
-                                            onClick = { onOpenDetail(entry.mediaType, entry.mediaId, null) }
+                                            onClick = {
+                                                if (onOpenItem != null) onOpenItem(cardItem)
+                                                else onOpenDetail(entry.mediaType, entry.mediaId, null)
+                                            }
                                         )
                                     }
                                 }
@@ -283,7 +288,10 @@ fun HomeScreen(
                                 ) { _, item ->
                                     PosterCard(
                                         item = item,
-                                        onClick = { onOpenDetail(item.type, item.id, item.addonUrl) }
+                                        onClick = {
+                                            if (onOpenItem != null) onOpenItem(item)
+                                            else onOpenDetail(item.type, item.id, item.addonUrl)
+                                        }
                                     )
                                 }
                             }

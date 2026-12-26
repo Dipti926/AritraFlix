@@ -3,21 +3,28 @@ package com.aritraflix.app.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,11 +37,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
@@ -42,6 +52,7 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
@@ -49,6 +60,7 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,16 +77,24 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,15 +110,28 @@ import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
+import com.aritraflix.app.domain.model.PlaybackMediaInfo
 import com.aritraflix.app.domain.model.TorrentStats
+import com.aritraflix.app.domain.model.VideoScaleMode
 import com.aritraflix.app.engine.player.VlcOptionsBuilder
 import com.aritraflix.app.engine.player.VlcPlayerController
 import com.aritraflix.app.ui.components.SubtitleCustomizationDialog
+import com.aritraflix.app.ui.theme.NetflixDivider
 import com.aritraflix.app.ui.theme.NetflixGreen
 import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixSurface
+import com.aritraflix.app.ui.theme.NetflixTextSecondary
 import kotlinx.coroutines.delay
 import org.videolan.libvlc.util.VLCVideoLayout
+import kotlin.math.abs
+
+private enum class PanelTab(val label: String) {
+    AUDIO("Audio"),
+    SYNC("Sync"),
+    PICTURE("Picture")
+}
+
+private enum class DragAxis { NONE, HORIZONTAL_SEEK, LEFT_BRIGHTNESS, RIGHT_VOLUME }
 
 @Composable
 fun PlayerScreen(
@@ -112,6 +145,7 @@ fun PlayerScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
 
     val req = request ?: run {
         LaunchedEffect(Unit) { onExit() }
@@ -128,27 +162,45 @@ fun PlayerScreen(
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    // Sync persisted audio & aspect preferences once DataStore emits
+    // Live GPU picture settings (brightness, contrast, saturation — applied instantly on TextureView!)
+    var pictureBrightness by remember { mutableFloatStateOf(settings.videoBrightness) }
+    var pictureContrast by remember { mutableFloatStateOf(settings.videoContrast) }
+    var pictureSaturation by remember { mutableFloatStateOf(settings.videoSaturation) }
+
+    // Sync persisted audio, aspect, and picture preferences once DataStore emits
     var hasSyncedInitialPrefs by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.nightMode, settings.audioAmplificationDb, settings.keepAudioAmplification, settings.videoScaleMode) {
+    LaunchedEffect(
+        settings.nightMode,
+        settings.audioAmplificationDb,
+        settings.keepAudioAmplification,
+        settings.videoScaleMode,
+        settings.videoBrightness,
+        settings.videoContrast,
+        settings.videoSaturation
+    ) {
         if (!hasSyncedInitialPrefs) {
             controller.setNightMode(settings.nightMode)
             controller.setAudioAmplificationDb(
                 if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0
             )
             controller.setVideoScaleMode(settings.videoScaleMode)
+            pictureBrightness = settings.videoBrightness
+            pictureContrast = settings.videoContrast
+            pictureSaturation = settings.videoSaturation
             hasSyncedInitialPrefs = true
         }
     }
 
     var showControls by remember { mutableStateOf(true) }
-    var controlsInteractionTick by remember { mutableStateOf(0) }
+    var controlsInteractionTick by remember { mutableIntStateOf(0) }
     var showAudioPanel by remember { mutableStateOf(false) }
+    var activePanelTab by remember { mutableStateOf(PanelTab.AUDIO) }
     var showTracksDialog by remember { mutableStateOf(false) }
     var showSubtitleStyleDialog by remember { mutableStateOf(false) }
     var showDecoderDialog by remember { mutableStateOf(false) }
+    var showStreamInfoDialog by remember { mutableStateOf(false) }
+    var liveMediaInfo by remember { mutableStateOf<PlaybackMediaInfo?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -159,6 +211,12 @@ fun PlayerScreen(
     var brightnessFraction by remember {
         mutableFloatStateOf(activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: 0.55f)
     }
+
+    // Horizontal drag-seek live preview state
+    var isDragSeeking by remember { mutableStateOf(false) }
+    var dragSeekStartPosMs by remember { mutableLongStateOf(0L) }
+    var dragSeekTargetPosMs by remember { mutableLongStateOf(0L) }
+    var dragSeekDeltaMs by remember { mutableLongStateOf(0L) }
 
     val localSubtitlePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -231,15 +289,23 @@ fun PlayerScreen(
         viewModel.onPlaybackProgress(req, playerState.positionMs, playerState.durationMs, playerState.isPlaying)
     }
 
-    // Auto-hide controls after 3 seconds of inactivity (never hide while Audio Panel is open)
-    LaunchedEffect(showControls, playerState.isPlaying, showAudioPanel, controlsInteractionTick) {
-        if (showControls && playerState.isPlaying && !showAudioPanel) {
+    // Live polling of codec/bitrate/resolution/P2P stats while Stream Info dialog is open
+    LaunchedEffect(showStreamInfoDialog, activeTorrentStats, playerState.activeDecoderIsHardware) {
+        while (showStreamInfoDialog) {
+            liveMediaInfo = controller.readMediaInfo(req, activeTorrentStats)
+            delay(1_000L)
+        }
+    }
+
+    // Auto-hide controls after 3 seconds of inactivity (never hide while Audio/Sync/Picture panel or Info is open)
+    LaunchedEffect(showControls, playerState.isPlaying, showAudioPanel, showStreamInfoDialog, controlsInteractionTick) {
+        if (showControls && playerState.isPlaying && !showAudioPanel && !showStreamInfoDialog) {
             delay(Constants.PLAYER_CONTROLS_AUTOHIDE_MS)
             showControls = false
         }
     }
     LaunchedEffect(gestureHudText) {
-        if (gestureHudText != null) {
+        if (gestureHudText != null && !isDragSeeking) {
             delay(1_100L)
             gestureHudText = null
         }
@@ -254,34 +320,79 @@ fun PlayerScreen(
         }
     }
     BackHandler {
-        if (showAudioPanel) showAudioPanel = false else exitPlayer()
+        when {
+            showStreamInfoDialog -> showStreamInfoDialog = false
+            showAudioPanel -> showAudioPanel = false
+            else -> exitPlayer()
+        }
     }
 
-    Box(
+    // Build real-time GPU RenderEffect for Brightness / Contrast / Saturation (zero reload on TextureView!)
+    val isNeutralPicture = abs(pictureBrightness - 1f) < 0.01f &&
+        abs(pictureContrast - 1f) < 0.01f &&
+        abs(pictureSaturation - 1f) < 0.01f
+    val colorMatrixEffect = remember(pictureBrightness, pictureContrast, pictureSaturation, isNeutralPicture) {
+        if (isNeutralPicture) null
+        else {
+            val mat = ColorMatrix(VlcOptionsBuilder.buildVideoColorMatrix(pictureBrightness, pictureContrast, pictureSaturation))
+            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(mat)).asComposeRenderEffect()
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .clipToBounds()
     ) {
-        // LibVLC video surface wrapped in lifecycle-safe Compose AndroidView
+        val density = LocalDensity.current
+        val screenWPx = with(density) { maxWidth.toPx().toInt() }.coerceAtLeast(1)
+        val screenHPx = with(density) { maxHeight.toPx().toInt() }.coerceAtLeast(1)
+
+        // Guaranteed proportional (scaleX == scaleY, zero stretch!) viewport scale for Fit/Fill/Zoom/Auto
+        val targetScale = VlcOptionsBuilder.computeViewportScaleMultiplier(
+            requested = playerState.videoScaleMode,
+            videoWidth = playerState.videoWidth,
+            videoHeight = playerState.videoHeight,
+            screenWidth = screenWPx,
+            screenHeight = screenHPx
+        )
+        val animatedScale by animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "videoAspectScale"
+        )
+
+        // LibVLC TextureView video surface with live GPU picture controls & instant aspect scaling
         AndroidView(
             factory = { ctx ->
                 VLCVideoLayout(ctx).also { videoLayoutRef = it }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = animatedScale
+                    scaleY = animatedScale
+                    renderEffect = colorMatrixEffect
+                }
         )
 
-        // Gesture overlay: tap toggles controls, double-tap seeks ±10s, vertical drag adjusts brightness (left) / volume (right)
+        // Gesture overlay: tap = controls, double-tap = ±10s, horizontal drag = smooth seek, vertical left = brightness, vertical right = volume
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(showAudioPanel) {
+                .pointerInput(showAudioPanel, playerState.durationMs) {
                     detectTapGestures(
                         onTap = {
                             if (showAudioPanel) showAudioPanel = false
-                            else showControls = !showControls
+                            else {
+                                showControls = !showControls
+                                if (showControls) controlsInteractionTick += 1
+                            }
                         },
                         onDoubleTap = { offset ->
                             if (showAudioPanel) return@detectTapGestures
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (offset.x < size.width / 2f) {
                                 controller.seekRelative(-10_000L)
                                 gestureHudText = "⏪ -10s"
@@ -292,29 +403,85 @@ fun PlayerScreen(
                         }
                     )
                 }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, dragAmount ->
-                        change.consume()
-                        val delta = -dragAmount / (size.height.coerceAtLeast(1) * 0.75f)
-                        if (change.position.x < size.width / 2f) {
-                            brightnessFraction = (brightnessFraction + delta).coerceIn(0.05f, 1f)
-                            activity?.window?.let { w ->
-                                val lp = w.attributes
-                                lp.screenBrightness = brightnessFraction
-                                w.attributes = lp
+                .pointerInput(showAudioPanel, playerState.durationMs) {
+                    var axis = DragAxis.NONE
+                    var accumX = 0f
+                    var accumY = 0f
+                    detectDragGestures(
+                        onDragStart = { startOffset ->
+                            axis = DragAxis.NONE
+                            accumX = 0f
+                            accumY = 0f
+                            dragSeekStartPosMs = playerState.positionMs
+                            dragSeekTargetPosMs = playerState.positionMs
+                            dragSeekDeltaMs = 0L
+                            if (startOffset.x < size.width / 2f) {
+                                brightnessFraction = activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: brightnessFraction
                             }
-                            gestureHudText = "Brightness ${(brightnessFraction * 100).toInt()}%"
-                        } else {
-                            volumeFraction = (volumeFraction + delta).coerceIn(0f, 1f)
-                            val targetVol = (volumeFraction * maxVolume).toInt().coerceIn(0, maxVolume)
-                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-                            gestureHudText = "Volume ${(volumeFraction * 100).toInt()}%"
+                        },
+                        onDrag = { change, dragAmount ->
+                            if (showAudioPanel) return@detectDragGestures
+                            change.consume()
+                            accumX += dragAmount.x
+                            accumY += dragAmount.y
+                            if (axis == DragAxis.NONE && (abs(accumX) > 14f || abs(accumY) > 14f)) {
+                                axis = when {
+                                    abs(accumX) > abs(accumY) * 1.15f -> {
+                                        isDragSeeking = true
+                                        DragAxis.HORIZONTAL_SEEK
+                                    }
+                                    change.position.x < size.width / 2f -> DragAxis.LEFT_BRIGHTNESS
+                                    else -> DragAxis.RIGHT_VOLUME
+                                }
+                            }
+                            when (axis) {
+                                DragAxis.HORIZONTAL_SEEK -> {
+                                    val dur = playerState.durationMs.coerceAtLeast(1L)
+                                    // Full screen width drag = 180 seconds (3 minutes) proportional smooth scrubbing
+                                    val msPerPx = 180_000f / size.width.coerceAtLeast(1)
+                                    val delta = (accumX * msPerPx).toLong()
+                                    val target = (dragSeekStartPosMs + delta).coerceIn(0L, dur)
+                                    dragSeekTargetPosMs = target
+                                    dragSeekDeltaMs = target - dragSeekStartPosMs
+                                    gestureHudText = "${VlcOptionsBuilder.formatSeekDeltaMs(dragSeekDeltaMs)}  →  ${FormatUtils.formatDurationMs(target)}"
+                                }
+                                DragAxis.LEFT_BRIGHTNESS -> {
+                                    val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.72f)
+                                    brightnessFraction = (brightnessFraction + delta).coerceIn(0.05f, 1f)
+                                    activity?.window?.let { w ->
+                                        val lp = w.attributes
+                                        lp.screenBrightness = brightnessFraction
+                                        w.attributes = lp
+                                    }
+                                    gestureHudText = "Brightness ${(brightnessFraction * 100).toInt()}%"
+                                }
+                                DragAxis.RIGHT_VOLUME -> {
+                                    val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.72f)
+                                    volumeFraction = (volumeFraction + delta).coerceIn(0f, 1f)
+                                    val targetVol = (volumeFraction * maxVolume).toInt().coerceIn(0, maxVolume)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+                                    gestureHudText = "Volume ${(volumeFraction * 100).toInt()}%"
+                                }
+                                DragAxis.NONE -> Unit
+                            }
+                        },
+                        onDragEnd = {
+                            if (axis == DragAxis.HORIZONTAL_SEEK && abs(dragSeekDeltaMs) >= 500L) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controller.seekTo(dragSeekTargetPosMs)
+                            }
+                            isDragSeeking = false
+                            axis = DragAxis.NONE
+                        },
+                        onDragCancel = {
+                            isDragSeeking = false
+                            axis = DragAxis.NONE
                         }
-                    }
+                    )
                 }
         )
 
-        // P2P Pre-buffering Overlay (until local HTTP Range proxy returns stream URL)
+        // P2P Pre-buffering Overlay
         if (req.stream.isP2p && resolvedPlaybackUrl == null && activeTorrentStats.errorMessage == null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -328,7 +495,7 @@ fun PlayerScreen(
                 ) {
                     CircularProgressIndicator(color = NetflixRed, strokeWidth = 3.dp)
                     Spacer(Modifier.height(16.dp))
-                    Text(req.title, style = MaterialTheme.typography.titleLarge)
+                    Text(req.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
                     Spacer(Modifier.height(6.dp))
                     Text(activeTorrentStats.statusText.ifBlank { "Starting P2P engine…" }, color = Color.White.copy(alpha = 0.85f))
                     if (!settings.hideTorrentStats) {
@@ -392,28 +559,30 @@ fun PlayerScreen(
             CircularProgressIndicator(color = NetflixRed, modifier = Modifier.align(Alignment.Center))
         }
 
-        // Gesture HUD badge (brightness / volume / seek)
+        // Gesture HUD badge (drag seek / brightness / volume / aspect)
         gestureHudText?.let { hud ->
             Surface(
-                color = Color.Black.copy(alpha = 0.78f),
+                color = Color.Black.copy(alpha = 0.82f),
                 shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(bottom = 110.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                 ) {
                     if (hud.startsWith("Brightness")) Icon(Icons.Rounded.Brightness6, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     if (hud.startsWith("Volume")) Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    if (hud.startsWith("Aspect")) Icon(Icons.Rounded.AspectRatio, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(hud, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(hud, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
             }
         }
 
-        // Player Controls HUD
+        // Player Controls HUD (auto-hides in 3 seconds!)
         AnimatedVisibility(
             visible = showControls && !showAudioPanel && resolvedPlaybackUrl != null && err == null,
             enter = fadeIn(),
@@ -437,7 +606,7 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                         .align(Alignment.TopCenter)
                 ) {
                     IconButton(onClick = exitPlayer) {
@@ -457,7 +626,18 @@ fun PlayerScreen(
                         }
                         Text(metaLine, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1)
                     }
-                    // Video Aspect / Scale toggle pill (Auto / Fit / Fill / Zoom — zero stretch)
+
+                    // Stream Info ("Stats") Button
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controlsInteractionTick += 1
+                        liveMediaInfo = controller.readMediaInfo(req, activeTorrentStats)
+                        showStreamInfoDialog = true
+                    }) {
+                        Icon(Icons.Rounded.Info, "Stream Info", tint = Color.White)
+                    }
+
+                    // Aspect / Scale toggle pill (instant proportional Fit / Fill / Zoom / Auto!)
                     Surface(
                         color = Color.White.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50),
@@ -465,16 +645,15 @@ fun PlayerScreen(
                             .padding(end = 6.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 controlsInteractionTick += 1
                                 val next = controller.cycleVideoScaleMode()
                                 viewModel.onVideoScaleModeChanged(next)
-                                val label = if (next == com.aritraflix.app.domain.model.VideoScaleMode.AUTO) {
+                                gestureHudText = if (next == VideoScaleMode.AUTO) {
                                     "Aspect: Auto (${controller.state.value.effectiveScaleMode.label})"
                                 } else {
                                     "Aspect: ${next.label}"
                                 }
-                                gestureHudText = label
                             }
                     ) {
                         Text(
@@ -482,53 +661,56 @@ fun PlayerScreen(
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
-                    // Audio Boost & Night Mode pill
+
+                    // Audio / Sync / Picture Panel pill
+                    val audioActive = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0 || !isNeutralPicture
                     Surface(
-                        color = if (playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0) {
-                            Color.White
-                        } else {
-                            Color.White.copy(alpha = 0.16f)
-                        },
+                        color = if (audioActive) Color.White else Color.White.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 controlsInteractionTick += 1
+                                activePanelTab = PanelTab.AUDIO
                                 showAudioPanel = true
                             }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
-                            val active = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0
                             Icon(
                                 Icons.Rounded.GraphicEq,
-                                contentDescription = "Audio & Night Mode",
-                                tint = if (active) Color.Black else Color.White,
+                                contentDescription = "Audio, Sync & Picture",
+                                tint = if (audioActive) Color.Black else Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Audio",
-                                color = if (active) Color.Black else Color.White,
+                                text = "Tune",
+                                color = if (audioActive) Color.Black else Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                    // In-player Decoder Toggle
+
+                    // Decoder Toggle
                     Surface(
                         color = Color.White.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable { showDecoderDialog = true }
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                showDecoderDialog = true
+                            }
                     ) {
                         Text(
                             text = when (settings.decoderMode) {
@@ -539,13 +721,21 @@ fun PlayerScreen(
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
-                    IconButton(onClick = { showTracksDialog = true }) {
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controlsInteractionTick += 1
+                        showTracksDialog = true
+                    }) {
                         Icon(Icons.Rounded.Subtitles, "Tracks", tint = Color.White)
                     }
-                    IconButton(onClick = { showSubtitleStyleDialog = true }) {
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controlsInteractionTick += 1
+                        showSubtitleStyleDialog = true
+                    }) {
                         Icon(Icons.Rounded.Tune, "Subtitle Style", tint = Color.White)
                     }
                 }
@@ -558,7 +748,7 @@ fun PlayerScreen(
                 ) {
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             controlsInteractionTick += 1
                             controller.seekRelative(-10_000L)
                         },
@@ -568,7 +758,7 @@ fun PlayerScreen(
                     }
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             controlsInteractionTick += 1
                             if (playerState.isPlaying) {
                                 viewModel.onPauseScrobble(req, playerState.positionMs, playerState.durationMs)
@@ -586,7 +776,7 @@ fun PlayerScreen(
                     }
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             controlsInteractionTick += 1
                             controller.seekRelative(10_000L)
                         },
@@ -624,7 +814,7 @@ fun PlayerScreen(
             }
         }
 
-        // Expressive Audio Boost & Night Mode Overlay (matches reference screenshot)
+        // Unified Tabbed Overlay: Audio & Night Mode | Audio/Subtitle Sync | Picture (Brightness, Contrast, Saturation)
         AnimatedVisibility(
             visible = showAudioPanel && resolvedPlaybackUrl != null && err == null,
             enter = fadeIn(),
@@ -634,42 +824,116 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.62f))
+                    .background(Color.Black.copy(alpha = 0.56f))
                     .clickable { showAudioPanel = false }
             ) {
-                AudioBoostNightModeOverlay(
+                PlayerTuneOverlay(
+                    activeTab = activePanelTab,
+                    onTabSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        activePanelTab = it
+                    },
                     activeAudioTrackName = playerState.audioTracks.firstOrNull { it.isSelected }?.name
                         ?: playerState.audioTracks.firstOrNull()?.name
                         ?: "Default Audio Track",
                     audioDelayMs = playerState.audioDelayMs,
+                    subtitleDelayMs = playerState.subtitleDelayMs,
                     amplificationDb = playerState.audioAmplificationDb,
                     keepAmplification = settings.keepAudioAmplification,
                     nightMode = playerState.nightMode,
+                    brightness = pictureBrightness,
+                    contrast = pictureContrast,
+                    saturation = pictureSaturation,
                     onOpenAudioTracks = {
                         showAudioPanel = false
                         showTracksDialog = true
                     },
-                    onAudioDelayChange = { controller.setAudioDelayMs(it) },
+                    onAudioDelayChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controller.setAudioDelayMs(it)
+                    },
+                    onSubtitleDelayChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controller.setSubtitleDelayMs(it)
+                        viewModel.onSubtitleStyleChanged(settings.subtitleStyle.copy(delayMs = it))
+                    },
                     onAmplificationChange = { newDb ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val clamped = newDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
                         controller.setAudioAmplificationDb(clamped)
                         viewModel.onAudioAmplificationChanged(clamped)
                     },
                     onToggleKeepAmplification = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val next = !settings.keepAudioAmplification
                         viewModel.onKeepAudioAmplificationChanged(next, playerState.audioAmplificationDb)
                     },
                     onNightModeSelect = { mode ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         controller.setNightMode(mode)
                         viewModel.onNightModeChanged(mode)
                     },
+                    onPictureChange = { b, c, s ->
+                        pictureBrightness = b
+                        pictureContrast = c
+                        pictureSaturation = s
+                        viewModel.onVideoPictureChanged(b, c, s)
+                    },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(horizontal = 28.dp, vertical = 20.dp)
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
                         .clickable(enabled = false) {}
                 )
             }
         }
+    }
+
+    // Stream Info ("Stats") Dialog
+    if (showStreamInfoDialog) {
+        val info = liveMediaInfo ?: controller.readMediaInfo(req, activeTorrentStats)
+        AlertDialog(
+            onDismissRequest = { showStreamInfoDialog = false },
+            containerColor = NetflixSurface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Stream Info", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    InfoRow("Title", info.title)
+                    InfoRow("Source", info.sourceName)
+                    if (info.containerOrFileName.isNotBlank()) InfoRow("File", info.containerOrFileName)
+                    HorizontalDivider(color = NetflixDivider, modifier = Modifier.padding(vertical = 4.dp))
+                    InfoRow("Resolution", info.resolutionLabel)
+                    InfoRow("Frame Rate", info.fpsLabel)
+                    InfoRow("Video Codec", info.videoCodec)
+                    InfoRow("Video Bitrate", info.videoBitrateLabel)
+                    InfoRow("Live Input Bitrate", info.inputBitrateLabel)
+                    InfoRow("Dropped Frames", "${info.lostFrames}")
+                    HorizontalDivider(color = NetflixDivider, modifier = Modifier.padding(vertical = 4.dp))
+                    InfoRow("Audio Codec", info.audioCodec)
+                    InfoRow("Channels", info.audioChannelsLabel)
+                    InfoRow("Sample Rate", info.audioSampleRateLabel)
+                    InfoRow("Audio Bitrate", info.audioBitrateLabel)
+                    HorizontalDivider(color = NetflixDivider, modifier = Modifier.padding(vertical = 4.dp))
+                    InfoRow("Stream Size", info.streamSizeLabel)
+                    InfoRow("Decoder", info.decoderLabel)
+                    InfoRow("Aspect Mode", "${playerState.videoScaleMode.label} (${playerState.effectiveScaleMode.label})")
+                    if (info.isP2p) {
+                        InfoRow("P2P Speed", info.downloadSpeedLabel)
+                        InfoRow("Swarm", "${info.seeds} seeds · ${info.peers} peers")
+                    } else {
+                        InfoRow("Transport", "Direct HTTPS")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStreamInfoDialog = false }) {
+                    Text("Close", color = NetflixRed, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     // Decoder Mode Dialog
@@ -704,7 +968,7 @@ fun PlayerScreen(
                             )
                             Column {
                                 Text(mode.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(mode.description, style = MaterialTheme.typography.bodyMedium)
+                                Text(mode.description, style = MaterialTheme.typography.bodyMedium, color = NetflixTextSecondary)
                             }
                         }
                     }
@@ -716,7 +980,7 @@ fun PlayerScreen(
         )
     }
 
-    // Audio & Subtitle Tracks Dialog (embedded + external add-on + local .srt/.vtt picker)
+    // Audio & Subtitle Tracks Dialog
     if (showTracksDialog) {
         AlertDialog(
             onDismissRequest = { showTracksDialog = false },
@@ -808,7 +1072,6 @@ fun PlayerScreen(
         )
     }
 
-    // In-player Subtitle Customization Overlay
     if (showSubtitleStyleDialog) {
         SubtitleCustomizationDialog(
             style = settings.subtitleStyle,
@@ -822,183 +1085,254 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun AudioBoostNightModeOverlay(
+private fun InfoRow(label: String, value: String) {
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(label, fontSize = 12.sp, color = NetflixTextSecondary, modifier = Modifier.weight(0.45f))
+        Text(
+            value,
+            fontSize = 12.sp,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.55f)
+        )
+    }
+}
+
+@Composable
+private fun PlayerTuneOverlay(
+    activeTab: PanelTab,
+    onTabSelect: (PanelTab) -> Unit,
     activeAudioTrackName: String,
     audioDelayMs: Long,
+    subtitleDelayMs: Long,
     amplificationDb: Int,
     keepAmplification: Boolean,
     nightMode: NightMode,
+    brightness: Float,
+    contrast: Float,
+    saturation: Float,
     onOpenAudioTracks: () -> Unit,
     onAudioDelayChange: (Long) -> Unit,
+    onSubtitleDelayChange: (Long) -> Unit,
     onAmplificationChange: (Int) -> Unit,
     onToggleKeepAmplification: () -> Unit,
     onNightModeSelect: (NightMode) -> Unit,
+    onPictureChange: (Float, Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier.widthIn(max = 460.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier
+            .widthIn(max = 470.dp)
+            .verticalScroll(rememberScrollState())
     ) {
-        // Active Audio Track Pill (white rounded pill with checkmark)
-        Surface(
-            color = Color.White,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onOpenAudioTracks)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activeAudioTrackName,
-                        color = Color.Black,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Tap to switch audio track",
-                        color = Color(0xFF4A4A52),
-                        fontSize = 12.sp
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.Black, modifier = Modifier.size(20.dp))
-            }
-        }
-
-        // Audio Delay
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Audio Delay",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OverlayStepButton(icon = Icons.Rounded.Remove, contentDescription = "Earlier") {
-                    onAudioDelayChange(audioDelayMs - Constants.AUDIO_DELAY_STEP_MS)
-                }
-                OverlayReadoutPill(text = VlcOptionsBuilder.formatAudioDelaySeconds(audioDelayMs))
-                OverlayStepButton(icon = Icons.Rounded.Add, contentDescription = "Later") {
-                    onAudioDelayChange(audioDelayMs + Constants.AUDIO_DELAY_STEP_MS)
-                }
+        // Segmented Tabs: Audio | Sync | Picture
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelTab.entries.forEach { tab ->
+                val selected = activeTab == tab
                 Surface(
-                    color = Color(0xFF1A1A20).copy(alpha = 0.9f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    color = if (selected) Color.White else Color(0xFF1A1A20).copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(50),
+                    border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
                     modifier = Modifier
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onAudioDelayChange(0L) }
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onTabSelect(tab) }
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
-                        Text(
-                            text = "Reset",
-                            color = if (audioDelayMs == 0L) Color.White.copy(alpha = 0.45f) else Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    Text(
+                        text = tab.label,
+                        color = if (selected) Color.Black else Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                    )
                 }
             }
         }
 
-        // Amplification (+dB)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Amplification",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OverlayStepButton(icon = Icons.Rounded.Remove, contentDescription = "Decrease boost") {
-                    onAmplificationChange(amplificationDb - 1)
-                }
-                OverlayReadoutPill(text = VlcOptionsBuilder.formatAmplificationDb(amplificationDb))
-                OverlayStepButton(icon = Icons.Rounded.Add, contentDescription = "Increase boost") {
-                    onAmplificationChange(amplificationDb + 1)
-                }
+        when (activeTab) {
+            PanelTab.AUDIO -> {
+                // Active Audio Track Pill
                 Surface(
-                    color = if (keepAmplification) Color.White else Color(0xFF1A1A20).copy(alpha = 0.9f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = if (keepAmplification) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    color = Color.White,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onToggleKeepAmplification)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenAudioTracks)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp)
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                     ) {
-                        if (keepAmplification) {
-                            Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = "Keep for next videos",
-                            color = if (keepAmplification) Color.Black else Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        // Night Mode (Off / Light / Medium / Strong)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Night Mode",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                NightMode.entries.forEach { mode ->
-                    val selected = nightMode == mode
-                    Surface(
-                        color = if (selected) Color.White else Color(0xFF1A1A20).copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onNightModeSelect(mode) }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = mode.label,
-                                color = if (selected) Color.Black else Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                text = activeAudioTrackName,
+                                color = Color.Black,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Text("Tap to switch audio track", color = Color(0xFF4A4A52), fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.Black, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                // Amplification (+dB)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Amplification", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OverlayStepButton(Icons.Rounded.Remove, "Decrease boost") { onAmplificationChange(amplificationDb - 1) }
+                        OverlayReadoutPill(VlcOptionsBuilder.formatAmplificationDb(amplificationDb))
+                        OverlayStepButton(Icons.Rounded.Add, "Increase boost") { onAmplificationChange(amplificationDb + 1) }
+                        Surface(
+                            color = if (keepAmplification) Color.White else Color(0xFF1A1A20).copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = if (keepAmplification) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = onToggleKeepAmplification)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                if (keepAmplification) {
+                                    Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(
+                                    "Keep",
+                                    color = if (keepAmplification) Color.Black else Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Night Mode
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Night Mode", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NightMode.entries.forEach { mode ->
+                            val selected = nightMode == mode
+                            Surface(
+                                color = if (selected) Color.White else Color(0xFF1A1A20).copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onNightModeSelect(mode) }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp)) {
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                    }
+                                    Text(
+                                        text = mode.label,
+                                        color = if (selected) Color.Black else Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            PanelTab.SYNC -> {
+                SyncControlRow("Audio Delay", audioDelayMs, onAudioDelayChange)
+                SyncControlRow("Subtitle Delay", subtitleDelayMs, onSubtitleDelayChange)
+            }
+
+            PanelTab.PICTURE -> {
+                Surface(
+                    color = Color(0xFF141418).copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        PictureSliderRow("Brightness", brightness, 0.5f..1.5f) { onPictureChange(it, contrast, saturation) }
+                        PictureSliderRow("Contrast", contrast, 0.5f..1.8f) { onPictureChange(brightness, it, saturation) }
+                        PictureSliderRow("Saturation", saturation, 0.0f..2.0f) { onPictureChange(brightness, contrast, it) }
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { onPictureChange(1.0f, 1.0f, 1.0f) }) {
+                                Text("Reset Picture", color = NetflixRed, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SyncControlRow(label: String, delayMs: Long, onChange: (Long) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OverlayStepButton(Icons.Rounded.Remove, "Earlier") { onChange(delayMs - Constants.AUDIO_DELAY_STEP_MS) }
+            OverlayReadoutPill(VlcOptionsBuilder.formatAudioDelaySeconds(delayMs))
+            OverlayStepButton(Icons.Rounded.Add, "Later") { onChange(delayMs + Constants.AUDIO_DELAY_STEP_MS) }
+            Surface(
+                color = Color(0xFF1A1A20).copy(alpha = 0.9f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                modifier = Modifier
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onChange(0L) }
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text(
+                        text = "Reset",
+                        color = if (delayMs == 0L) Color.White.copy(alpha = 0.45f) else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PictureSliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("${(value * 100).toInt()}%", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = NetflixRed,
+                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+            )
+        )
     }
 }
 
@@ -1034,12 +1368,7 @@ private fun OverlayReadoutPill(text: String) {
             .widthIn(min = 90.dp)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text(
-                text = text,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Text(text = text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

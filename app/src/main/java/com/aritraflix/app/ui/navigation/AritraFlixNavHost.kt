@@ -80,7 +80,10 @@ private enum class BottomTab(val route: String, val label: String, val icon: Ima
 }
 
 @Composable
-fun AritraFlixNavHost(playbackSessionHolder: PlaybackSessionHolder) {
+fun AritraFlixNavHost(
+    playbackSessionHolder: PlaybackSessionHolder,
+    detailPreviewHolder: com.aritraflix.app.ui.detail.DetailPreviewHolder
+) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -90,6 +93,11 @@ fun AritraFlixNavHost(playbackSessionHolder: PlaybackSessionHolder) {
         val encId = URLEncoder.encode(id, StandardCharsets.UTF_8.name())
         val encAddon = URLEncoder.encode(addonUrl.orEmpty(), StandardCharsets.UTF_8.name())
         navController.navigate("detail/${type.apiValue}/$encId?addon=$encAddon")
+    }
+
+    val openDetailItem: (com.aritraflix.app.domain.model.CatalogItem) -> Unit = { item ->
+        detailPreviewHolder.set(item)
+        openDetail(item.type, item.id, item.addonUrl.ifBlank { null })
     }
 
     val openPlayer: (PlaybackRequest) -> Unit = { req ->
@@ -120,11 +128,15 @@ fun AritraFlixNavHost(playbackSessionHolder: PlaybackSessionHolder) {
             composable(BottomTab.HOME.route) {
                 HomeScreen(
                     onOpenDetail = openDetail,
-                    onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) }
+                    onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) },
+                    onOpenItem = openDetailItem
                 )
             }
             composable(BottomTab.SEARCH.route) {
-                SearchScreen(onOpenDetail = openDetail)
+                SearchScreen(
+                    onOpenDetail = openDetail,
+                    onOpenItem = openDetailItem
+                )
             }
             composable(BottomTab.ADDONS.route) {
                 AddonsScreen()

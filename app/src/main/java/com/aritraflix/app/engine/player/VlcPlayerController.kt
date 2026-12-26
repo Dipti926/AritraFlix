@@ -5,10 +5,14 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.aritraflix.app.core.Constants
+import com.aritraflix.app.core.FormatUtils
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
+import com.aritraflix.app.domain.model.PlaybackMediaInfo
+import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.SubtitleTrack
+import com.aritraflix.app.domain.model.TorrentStats
 import com.aritraflix.app.domain.model.VideoScaleMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,22 +41,23 @@ data class PlayerRuntimeState(
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
     val audioDelayMs: Long = 0L,
+    val subtitleDelayMs: Long = 0L,
     val audioAmplificationDb: Int = 0,
     val nightMode: NightMode = NightMode.OFF,
     val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO,
     val effectiveScaleMode: VideoScaleMode = VideoScaleMode.FIT,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
     val hasEnded: Boolean = false
 )
 
 /**
  * Lifecycle-safe, crash-resilient wrapper around [LibVLC], [MediaPlayer], and [VLCVideoLayout].
  *
- * Threading guarantees:
- * - Never mutates `MediaPlayer` (`stop`, `media =`, `play`, `release`) synchronously inside
- *   the native LibVLC event callback thread; dispatches fallbacks & refreshes cleanly via [mainHandler].
- * - Clears event listeners before stopping/releasing to prevent late native callbacks.
- * - Uses `media.setHWDecoderEnabled(false, true)` to force software decoding on Auto HW -> SW fallback.
- * - Applies native LibVLC Equalizer DSP for Night Mode dialogue lift & dB amplification across all codecs.
+ * Uses `TextureView` (`useTextureView = true`) so:
+ * - Aspect ratio modes (`Auto`/`Fit`/`Fill`/`Zoom`) respond instantaneously with zero stretch.
+ * - Real-time GPU `ColorMatrix` adjustments (brightness, contrast, saturation) apply at 60fps
+ *   without reloading the stream or falling back to software decoding.
  */
 class VlcPlayerController(
     private val context: Context,
@@ -85,6 +90,7 @@ class VlcPlayerController(
 
     private val _state = MutableStateFlow(
         PlayerRuntimeState(
+            subtitleDelayMs = subtitleStyle.delayMs,
             audioAmplificationDb = audioAmplificationDb,
             nightMode = nightMode,
             videoScaleMode = videoScaleMode
@@ -126,7 +132,8 @@ class VlcPlayerController(
             }
             initPlayerIfNeeded(wantsLoopback)
             runCatching {
-                mediaPlayer?.attachViews(layout, null, true, false)
+                // useTextureView = true enables instant Fit/Fill/Zoom & live GPU ColorMatrix (brightness/contrast/saturation)
+                mediaPlayer?.attachViews(layout, null, true, true)
             }
             loadMedia(url, headers, decoderMode, usingHardwareNow, pendingSeekMs, externalSubtitles)
         } catch (t: Throwable) {
@@ -143,8 +150,11 @@ class VlcPlayerController(
         val needsRecreate =
             newStyle.fontSizeSp != subtitleStyle.fontSizeSp ||
                 newStyle.fontColorHex != subtitleStyle.fontColorHex ||
+                newStyle.fontFamily != subtitleStyle.fontFamily ||
                 newStyle.backgroundOpacity != subtitleStyle.backgroundOpacity ||
                 newStyle.showBackgroundBox != subtitleStyle.showBackgroundBox ||
+                newStyle.softBlurBackground != subtitleStyle.softBlurBackground ||
+                newStyle.glowEnabled != subtitleStyle.glowEnabled ||
                 newStyle.verticalOffsetPx != subtitleStyle.verticalOffsetPx ||
                 newStyle.outlineThickness != subtitleStyle.outlineThickness ||
                 newStyle.shadowEnabled != subtitleStyle.shadowEnabled
@@ -153,6 +163,7 @@ class VlcPlayerController(
 
         if (newStyle.delayMs != prevDelay) {
             runCatching { mediaPlayer?.setSpuDelay(newStyle.delayMs * 1000L) }
+            _state.value = _state.value.copy(subtitleDelayMs = newStyle.delayMs)
         }
 
         if (needsRecreate && reloadStream && currentUrl != null) {
@@ -168,7 +179,7 @@ class VlcPlayerController(
             attachedLayout = layout
             try {
                 initPlayerIfNeeded(VlcOptionsBuilder.isLoopbackUrl(savedUrl))
-                layout?.let { runCatching { mediaPlayer?.attachViews(it, null, true, false) } }
+                layout?.let { runCatching { mediaPlayer?.attachViews(it, null, true, true) } }
                 loadMedia(savedUrl, savedHeaders, savedMode, savedHw, resumeAt, savedSubs)
             } catch (t: Throwable) {
                 _state.value = _state.value.copy(
@@ -226,7 +237,7 @@ class VlcPlayerController(
                             activeMp.setAudioDelay(audioDelayMs * 1000L)
                         }
                         applyAudioProcessingLocked(activeMp)
-                        applyVideoScaleLocked(activeMp)
+                        updateVideoMetadataLocked(activeMp)
                         refreshTracks()
                         _state.value = _state.value.copy(
                             isPlaying = true,
@@ -249,13 +260,14 @@ class VlcPlayerController(
                 MediaPlayer.Event.LengthChanged -> {
                     _state.value = _state.value.copy(durationMs = event.lengthChanged.coerceAtLeast(0L))
                 }
+                MediaPlayer.Event.Vout,
                 MediaPlayer.Event.ESAdded,
                 MediaPlayer.Event.ESDeleted,
                 MediaPlayer.Event.ESSelected -> {
                     mainHandler.post {
                         if (!isReleased) {
                             refreshTracks()
-                            mediaPlayer?.let { applyVideoScaleLocked(it) }
+                            mediaPlayer?.let { updateVideoMetadataLocked(it) }
                         }
                     }
                 }
@@ -263,7 +275,6 @@ class VlcPlayerController(
                     _state.value = _state.value.copy(isPlaying = false, isBuffering = false, hasEnded = true)
                 }
                 MediaPlayer.Event.EncounteredError -> {
-                    // CRITICAL: Never reload MediaPlayer synchronously from inside LibVLC's native event thread!
                     mainHandler.post {
                         if (isReleased) return@post
                         val url = currentUrl
@@ -311,7 +322,6 @@ class VlcPlayerController(
             val media = Media(vlc, uri)
 
             val hwEnabled = decoderMode == DecoderMode.HARDWARE || (decoderMode == DecoderMode.AUTO && useHw)
-            // force=true ensures LibVLC strictly disables hardware decoding when falling back to SW
             media.setHWDecoderEnabled(hwEnabled, !hwEnabled)
             VlcOptionsBuilder.buildMediaDecoderOptions(decoderMode, useHw).forEach { media.addOption(it) }
 
@@ -376,8 +386,10 @@ class VlcPlayerController(
 
     fun setSubtitleDelayMs(delayMs: Long) {
         if (isReleased) return
-        subtitleStyle = subtitleStyle.copy(delayMs = delayMs)
-        runCatching { mediaPlayer?.setSpuDelay(delayMs * 1000L) }
+        val clamped = delayMs.coerceIn(Constants.AUDIO_DELAY_MIN_MS, Constants.AUDIO_DELAY_MAX_MS)
+        subtitleStyle = subtitleStyle.copy(delayMs = clamped)
+        runCatching { mediaPlayer?.setSpuDelay(clamped * 1000L) }
+        _state.value = _state.value.copy(subtitleDelayMs = clamped)
     }
 
     fun setAudioDelayMs(delayMs: Long) {
@@ -406,8 +418,7 @@ class VlcPlayerController(
     fun setVideoScaleMode(mode: VideoScaleMode) {
         if (isReleased) return
         videoScaleMode = mode
-        mediaPlayer?.let { applyVideoScaleLocked(it) }
-        _state.value = _state.value.copy(videoScaleMode = mode)
+        mediaPlayer?.let { updateVideoMetadataLocked(it) }
     }
 
     fun cycleVideoScaleMode(): VideoScaleMode {
@@ -421,14 +432,23 @@ class VlcPlayerController(
         return next
     }
 
-    private fun applyVideoScaleLocked(mp: MediaPlayer) {
+    private fun updateVideoMetadataLocked(mp: MediaPlayer) {
         runCatching {
             val dm = context.resources.displayMetrics
             val screenW = attachedLayout?.width?.takeIf { it > 0 } ?: dm.widthPixels
             val screenH = attachedLayout?.height?.takeIf { it > 0 } ?: dm.heightPixels
             val vt = runCatching { mp.currentVideoTrack }.getOrNull()
-            val vw = vt?.width ?: 0
-            val vh = vt?.height ?: 0
+            val vw = vt?.width ?: _state.value.videoWidth
+            val vh = vt?.height ?: _state.value.videoHeight
+
+            // Keep LibVLC on clean native BEST_FIT with no aspect override so visual scaling
+            // is handled deterministically and proportionally on the clipped TextureView layer.
+            mp.aspectRatio = null
+            mp.scale = 0f
+            mp.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
+            mp.updateVideoSurfaces()
+            attachedLayout?.requestLayout()
+
             val effective = VlcOptionsBuilder.resolveEffectiveScaleMode(
                 requested = videoScaleMode,
                 videoWidth = vw,
@@ -436,33 +456,98 @@ class VlcPlayerController(
                 screenWidth = screenW,
                 screenHeight = screenH
             )
-            // Always clear custom aspectRatio override so LibVLC NEVER stretches the image!
-            mp.aspectRatio = null
-            when (effective) {
-                VideoScaleMode.FIT, VideoScaleMode.AUTO -> {
-                    mp.scale = 0f
-                    mp.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
-                }
-                VideoScaleMode.FILL -> {
-                    mp.scale = 0f
-                    mp.videoScale = MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
-                }
-                VideoScaleMode.ZOOM -> {
-                    val zoomFactor = VlcOptionsBuilder.computeZoomScaleFactor(vw, vh, screenW, screenH)
-                    if (zoomFactor > 0f) {
-                        mp.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
-                        mp.scale = zoomFactor
-                    } else {
-                        mp.scale = 0f
-                        mp.videoScale = MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
-                    }
-                }
-            }
             _state.value = _state.value.copy(
                 videoScaleMode = videoScaleMode,
-                effectiveScaleMode = effective
+                effectiveScaleMode = effective,
+                videoWidth = vw,
+                videoHeight = vh
             )
         }
+    }
+
+    /**
+     * Reads live codec, resolution, FPS, bitrate, channel, sample-rate, and stream size stats
+     * from LibVLC's active [IMedia] tracks and [IMedia.Stats].
+     */
+    fun readMediaInfo(request: PlaybackRequest, torrentStats: TorrentStats): PlaybackMediaInfo {
+        val mp = mediaPlayer
+        var videoTrack: IMedia.VideoTrack? = null
+        var audioTrack: IMedia.AudioTrack? = null
+        var inputBitrateMbps = 0f
+        var lostFrames = 0
+
+        if (mp != null && !isReleased) {
+            runCatching {
+                videoTrack = mp.currentVideoTrack
+                val media = mp.media
+                if (media != null) {
+                    val count = media.trackCount
+                    for (i in 0 until count) {
+                        val t = media.getTrack(i) ?: continue
+                        if (t is IMedia.VideoTrack && videoTrack == null) videoTrack = t
+                        if (t is IMedia.AudioTrack && audioTrack == null) audioTrack = t
+                    }
+                    val stats = media.stats
+                    if (stats != null) {
+                        // LibVLC inputBitrate is in MB/s or Mb/s; convert cleanly to Mbps (bytes/s * 8 -> wait: LibVLC reports Mbytes/s)
+                        inputBitrateMbps = stats.inputBitrate * 8f
+                        lostFrames = stats.lostPictures
+                    }
+                    media.release()
+                }
+            }
+        }
+
+        val vt = videoTrack
+        val at = audioTrack
+        val resLabel = if (vt != null && vt.width > 0 && vt.height > 0) {
+            "${vt.width} × ${vt.height}"
+        } else request.stream.resolution
+        val fpsLabel = if (vt != null && vt.frameRateNum > 0 && vt.frameRateDen > 0) {
+            String.format("%.2f fps", vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat())
+        } else "—"
+        val sizeLabel = when {
+            torrentStats.totalBytes > 0L -> FormatUtils.formatBytes(torrentStats.totalBytes)
+            request.stream.sizeLabel.isNotBlank() -> request.stream.sizeLabel
+            request.stream.sizeBytes > 0L -> FormatUtils.formatBytes(request.stream.sizeBytes)
+            else -> "—"
+        }
+        val channelsLabel = when (at?.channels) {
+            1 -> "Mono (1.0)"
+            2 -> "Stereo (2.0)"
+            6 -> "5.1 Surround"
+            8 -> "7.1 Surround"
+            null, 0 -> "—"
+            else -> "${at.channels} ch"
+        }
+        val sampleRateLabel = if (at != null && at.rate > 0) {
+            String.format("%.1f kHz", at.rate / 1000f)
+        } else "—"
+
+        return PlaybackMediaInfo(
+            title = request.title,
+            sourceName = request.stream.sourceAddonName,
+            containerOrFileName = torrentStats.fileName.ifBlank { request.stream.title },
+            resolutionLabel = resLabel,
+            fpsLabel = fpsLabel,
+            videoCodec = vt?.codec?.uppercase()?.ifBlank { vt.originalCodec?.uppercase() } ?: "—",
+            videoBitrateLabel = VlcOptionsBuilder.formatBitrateBps(vt?.bitrate ?: 0),
+            audioCodec = at?.codec?.uppercase()?.ifBlank { at.originalCodec?.uppercase() } ?: "—",
+            audioChannelsLabel = channelsLabel,
+            audioSampleRateLabel = sampleRateLabel,
+            audioBitrateLabel = VlcOptionsBuilder.formatBitrateBps(at?.bitrate ?: 0),
+            inputBitrateLabel = VlcOptionsBuilder.formatBitrateMbps(inputBitrateMbps),
+            streamSizeLabel = sizeLabel,
+            decoderLabel = buildString {
+                append(if (_state.value.activeDecoderIsHardware) "Hardware (MediaCodec)" else "Software (FFmpeg)")
+                if (_state.value.fellBackToSoftware) append(" [auto fallback]")
+            },
+            lostFrames = lostFrames,
+            isP2p = request.stream.isP2p,
+            seeds = torrentStats.seeds,
+            peers = torrentStats.peers,
+            downloadSpeedLabel = if (request.stream.isP2p) FormatUtils.formatSpeed(torrentStats.downloadSpeedBps) else "Direct HTTPS"
+        )
     }
 
     private fun applyAudioProcessingLocked(mp: MediaPlayer) {

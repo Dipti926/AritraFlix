@@ -322,11 +322,19 @@ class AddonRepositoryImpl @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
+    private val metaCache = ConcurrentHashMap<String, Pair<MediaDetails, Long>>()
+
     override suspend fun fetchMeta(
         type: MediaType,
         id: String,
         preferredAddonUrl: String?
     ): MediaDetails? = withContext(Dispatchers.IO) {
+        val cacheKey = "${type.apiValue}:$id"
+        val cached = metaCache[cacheKey]
+        if (cached != null && System.currentTimeMillis() - cached.second <= META_CACHE_TTL_MS) {
+            return@withContext cached.first
+        }
+
         val enabled = addonDao.getAll()
             .filter { it.isEnabled }
             .mapNotNull { it.toDomainOrNull() }
@@ -336,19 +344,31 @@ class AddonRepositoryImpl @Inject constructor(
             enabled.sortedByDescending { it.manifestUrl == preferredAddonUrl }
         } else enabled
 
-        var baseDetails: MediaDetails? = null
-        for (addon in ordered) {
-            val url = "${addon.baseUrl}/meta/${type.apiValue}/${encodeSeg(id)}.json"
+        // Query preferred addon first, and race fallbacks in parallel so slow addons never stall Detail
+        val preferred = ordered.firstOrNull { !preferredAddonUrl.isNullOrBlank() && it.manifestUrl == preferredAddonUrl }
+        var baseDetails: MediaDetails? = if (preferred != null) {
+            val url = "${preferred.baseUrl}/meta/${type.apiValue}/${encodeSeg(id)}.json"
             val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-            val parsed = if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw) else null
-            if (parsed != null) {
-                baseDetails = parsed
-                break
+            if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw) else null
+        } else null
+
+        if (baseDetails == null) {
+            val remaining = if (preferred != null) ordered.drop(1) else ordered
+            baseDetails = coroutineScope {
+                remaining.map { addon ->
+                    async {
+                        val url = "${addon.baseUrl}/meta/${type.apiValue}/${encodeSeg(id)}.json"
+                        val raw = runCatching { getText(url) }.getOrNull().orEmpty()
+                        if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw) else null
+                    }
+                }.awaitAll().firstOrNull { it != null }
             }
         }
 
         val details = baseDetails ?: return@withContext null
-        enrichWithTmdbIfEnabled(details)
+        val enriched = enrichWithTmdbIfEnabled(details)
+        metaCache[cacheKey] = enriched to System.currentTimeMillis()
+        enriched
     }
 
     override fun getCachedStreams(type: MediaType, id: String): List<StreamSource>? {
@@ -523,5 +543,6 @@ class AddonRepositoryImpl @Inject constructor(
     companion object {
         private const val STREAM_CACHE_TTL_MS = 5 * 60_000L
         private const val SEARCH_CACHE_TTL_MS = 2 * 60_000L
+        private const val META_CACHE_TTL_MS = 10 * 60_000L
     }
 }
