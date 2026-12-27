@@ -54,6 +54,11 @@ class SettingsViewModel @Inject constructor(
     val trackingStatuses: StateFlow<List<TrackingAccountStatus>> = trackingRepository.observeAccountStatuses()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val profileSummary: StateFlow<Triple<String, String, Pair<String?, String?>>> =
+        kotlinx.coroutines.flow.combine(preferencesStore.profileFlow, credentials.authChangeTick) { profile, _ ->
+            Triple(profile.first, profile.second, credentials.googleEmail to credentials.googlePhotoUrl)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Triple("Guest", "preset:1", null to null))
+
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             cacheSizeBytes = torrentEngine.getCacheSizeBytes(),

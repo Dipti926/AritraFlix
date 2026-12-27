@@ -138,6 +138,66 @@ class SecureCredentialStore @Inject constructor(
             notifyChange()
         }
 
+    var googleWebClientId: String
+        get() = prefs.getString(KEY_GOOGLE_WEB_CLIENT_ID, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.GOOGLE_WEB_CLIENT_ID
+        set(value) {
+            prefs.edit().putString(KEY_GOOGLE_WEB_CLIENT_ID, value.trim()).apply()
+            notifyChange()
+        }
+
+    var googleEmail: String?
+        get() = prefs.getString(KEY_GOOGLE_EMAIL, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove(KEY_GOOGLE_EMAIL).apply()
+            else prefs.edit().putString(KEY_GOOGLE_EMAIL, value.trim()).apply()
+            notifyChange()
+        }
+
+    var googleDisplayName: String?
+        get() = prefs.getString(KEY_GOOGLE_DISPLAY_NAME, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove(KEY_GOOGLE_DISPLAY_NAME).apply()
+            else prefs.edit().putString(KEY_GOOGLE_DISPLAY_NAME, value.trim()).apply()
+            notifyChange()
+        }
+
+    var googlePhotoUrl: String?
+        get() = prefs.getString(KEY_GOOGLE_PHOTO_URL, null)?.takeIf { it.isNotBlank() }
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove(KEY_GOOGLE_PHOTO_URL).apply()
+            else prefs.edit().putString(KEY_GOOGLE_PHOTO_URL, value.trim()).apply()
+            notifyChange()
+        }
+
+    var googleLastCloudSyncMs: Long?
+        get() = prefs.getLong(KEY_GOOGLE_LAST_SYNC_MS, 0L).takeIf { it > 0L }
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_GOOGLE_LAST_SYNC_MS).apply()
+            else prefs.edit().putLong(KEY_GOOGLE_LAST_SYNC_MS, value).apply()
+            notifyChange()
+        }
+
+    var cloudSyncAddons: Boolean
+        get() = prefs.getBoolean(KEY_CLOUD_SYNC_ADDONS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CLOUD_SYNC_ADDONS, value).apply()
+            notifyChange()
+        }
+
+    var cloudSyncPlaylists: Boolean
+        get() = prefs.getBoolean(KEY_CLOUD_SYNC_PLAYLISTS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CLOUD_SYNC_PLAYLISTS, value).apply()
+            notifyChange()
+        }
+
+    var cloudSyncHistory: Boolean
+        get() = prefs.getBoolean(KEY_CLOUD_SYNC_HISTORY, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CLOUD_SYNC_HISTORY, value).apply()
+            notifyChange()
+        }
+
     fun clearTrakt() {
         prefs.edit()
             .remove(KEY_TRAKT_ACCESS_TOKEN)
@@ -157,6 +217,16 @@ class SecureCredentialStore @Inject constructor(
             .remove(KEY_SIMKL_AUTH_IS_V2)
             .remove(KEY_SIMKL_USERNAME)
             .remove(KEY_SIMKL_LAST_SYNCED_MS)
+            .apply()
+        notifyChange()
+    }
+
+    fun clearGoogleAccount() {
+        prefs.edit()
+            .remove(KEY_GOOGLE_EMAIL)
+            .remove(KEY_GOOGLE_DISPLAY_NAME)
+            .remove(KEY_GOOGLE_PHOTO_URL)
+            .remove(KEY_GOOGLE_LAST_SYNC_MS)
             .apply()
         notifyChange()
     }
@@ -181,5 +251,13 @@ class SecureCredentialStore @Inject constructor(
         private const val KEY_SIMKL_AUTH_IS_V2 = "simkl_auth_is_v2"
         private const val KEY_SIMKL_USERNAME = "simkl_username"
         private const val KEY_SIMKL_LAST_SYNCED_MS = "simkl_last_synced_ms"
+        private const val KEY_GOOGLE_WEB_CLIENT_ID = "google_web_client_id"
+        private const val KEY_GOOGLE_EMAIL = "google_email"
+        private const val KEY_GOOGLE_DISPLAY_NAME = "google_display_name"
+        private const val KEY_GOOGLE_PHOTO_URL = "google_photo_url"
+        private const val KEY_GOOGLE_LAST_SYNC_MS = "google_last_cloud_sync_ms"
+        private const val KEY_CLOUD_SYNC_ADDONS = "cloud_sync_addons"
+        private const val KEY_CLOUD_SYNC_PLAYLISTS = "cloud_sync_playlists"
+        private const val KEY_CLOUD_SYNC_HISTORY = "cloud_sync_history"
     }
 }

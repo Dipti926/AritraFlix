@@ -41,8 +41,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.2.1"
+        versionCode = 11
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -51,6 +51,7 @@ android {
         buildConfigField("String", "SIMKL_CLIENT_ID", propString("SIMKL_CLIENT_ID"))
         buildConfigField("String", "SIMKL_APP_NAME", propString("SIMKL_APP_NAME", "aritraflix"))
         buildConfigField("String", "TMDB_API_KEY", propString("TMDB_API_KEY"))
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", propString("GOOGLE_WEB_CLIENT_ID"))
     }
 
     signingConfigs {
@@ -181,6 +182,12 @@ dependencies {
 
     // P2P Torrent Streaming Engine: Nuvio Engine v0.1.9 (bundled in src/main/jniLibs, GPL-3.0-or-later)
     // Replaces libtorrent4j/NanoHTTPD to eliminate Android 15/16 Scudo/RTC & mmap FUSE native aborts.
+
+    // Google Identity & Credentials (Euthopiar multi-tier Google Sign-In flow)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("com.google.android.gms:play-services-auth:20.7.0")
 
     // Image loading
     implementation("io.coil-kt:coil-compose:2.7.0")

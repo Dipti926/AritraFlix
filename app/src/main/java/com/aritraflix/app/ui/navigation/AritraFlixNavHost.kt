@@ -108,6 +108,10 @@ fun AritraFlixNavHost(
         navController.navigate("player")
     }
 
+    val openProfile: () -> Unit = {
+        navController.navigate("profile")
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -132,7 +136,8 @@ fun AritraFlixNavHost(
                 HomeScreen(
                     onOpenDetail = openDetail,
                     onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) },
-                    onOpenItem = openDetailItem
+                    onOpenItem = openDetailItem,
+                    onOpenProfile = openProfile
                 )
             }
             composable(BottomTab.SEARCH.route) {
@@ -148,7 +153,12 @@ fun AritraFlixNavHost(
                 AddonsScreen()
             }
             composable(BottomTab.SETTINGS.route) {
-                SettingsScreen()
+                SettingsScreen(onOpenProfile = openProfile)
+            }
+            composable("profile") {
+                com.aritraflix.app.ui.profile.ProfileScreen(
+                    onBack = { navController.popBackStack() }
+                )
             }
             composable(
                 route = "detail/{type}/{id}?addon={addon}",

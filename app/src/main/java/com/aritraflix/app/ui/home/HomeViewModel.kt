@@ -35,11 +35,17 @@ class HomeViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val trackingRepository: TrackingRepository,
     preferencesStore: PreferencesStore,
+    private val credentials: com.aritraflix.app.data.local.SecureCredentialStore,
     watchHistoryRepository: WatchHistoryRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    val profileSummary: StateFlow<Triple<String, String, String?>> =
+        combine(preferencesStore.profileFlow, credentials.authChangeTick) { profile, _ ->
+            Triple(profile.first, profile.second, credentials.googlePhotoUrl)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Triple("Guest", "preset:1", null))
 
     private val _remoteProgress = MutableStateFlow<List<WatchProgress>>(emptyList())
 

@@ -2,6 +2,34 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.3.0] - 2026-12-27 (Stable Release)
+
+**Stable Release** introducing a dedicated **Profile** section with custom **gallery &amp; preinstalled avatars**, **Google Sign-In** (modeled after [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)'s multi-tier flow), and private **Google Drive AppData cloud sync** for your watchlists, playlists, add-ons, plugins, and watch history across devices.
+
+### Added
+- **Profile Section** (accessible via the new circular avatar shortcut on **Home** and the top card in **Settings** — keeping the clean 5-tab navigation bar intact)
+  - Custom **display name** editor persisted across sessions and cloud syncs
+  - **8 preinstalled cinema vector avatars** in a sleek 4×2 picker grid
+  - **Custom gallery avatar upload** via Android's Photo Picker (`PickVisualMedia`), center-cropped to crisp `512×512` JPEG with up to 3 recent custom avatars saved locally
+  - Automatic Google profile photo support when signed in
+- **Google Sign-In (Multi-Tier Flow inspired by Euthopiar)**
+  - Implements Credential Manager (`GetSignInWithGoogleOption` → `GetGoogleIdOption`) with graceful Play Services `GoogleSignInClient` fallback (`androidx.credentials` + `googleid` + `play-services-auth`)
+  - Displays a polished Account card with official Google logo, email visibility mask toggle, last-synced timestamp, **Sync Now**, and **Sign Out**
+  - Includes a collapsible **Cloud Setup Guide** with one-tap copy for package name (`com.aritraflix.app`) &amp; release `SHA-1` fingerprint, plus optional custom **Web Client ID** input
+- **Private Cloud Sync (`Google Drive appDataFolder`)**
+  - Syncs **watchlists &amp; custom playlists**, **installed add-ons &amp; plugins** (enabled state &amp; sort order), **watch progress**, **watched status**, **watch stats**, and **profile** across phones using your own private Google Drive AppData file (`aritraflix_cloud_sync_v1.json`) — no third-party server required
+  - Powered by deterministic conflict-free two-way merging (`CloudSyncMerger`): unions playlists &amp; add-ons, keeps the newest `updatedAtMs` state for progress/watched markers, aggregates `max(watchedMs)` &amp; genres in stats, and preserves non-Guest profiles
+  - Per-category sync switches (`Add-ons & Plugins`, `Watchlist & Playlists`, `Watch History & Stats`)
+- **Unit Tests:** Added `CloudSyncMergerTest` covering profile resolution, add-on union merge, default/custom playlist merge, progress/watched/stats aggregation, and selective sync toggles
+
+### Notes for Google Sign-In &amp; Cloud Sync
+- To authorize Google Sign-In &amp; Drive `appDataFolder` on Play Services without `DEVELOPER_ERROR (10)`, register an Android OAuth 2.0 Client (with Google Drive API enabled) in Google Cloud Console for package `com.aritraflix.app` and release certificate `SHA-1: 6E:02:C8:B0:88:0B:26:FE:ED:F1:76:09:3F:BE:C9:06:1B:B0:30:A6`. Self-builders can also supply `GOOGLE_WEB_CLIENT_ID` via build secret or the in-app **Cloud Setup Guide**.
+
+### Changed
+- Bumped `versionCode` to `11`, `versionName` to `1.3.0`
+- Passed optional `GOOGLE_WEB_CLIENT_ID` secret in GitHub Actions release workflow
+- Verified all existing features remain intact: LibVLC `3.7.8` exclusive playback (zero ExoPlayer/Media3), Netflix-style seekbar, plain Nuvio-style subtitles, Library &amp; Watch Stats, and Trakt/Simkl sync
+
 ## [v1.2.1] - 2026-12-26
 
 Sleek new **Netflix-style player seekbar**, completely redesigned Aperture-inspired repository homepage &amp; GitHub Pages landing website, flagship **iQOO 13 &amp; Vivo X300** hero banner with authentic screenshots, and full credits.

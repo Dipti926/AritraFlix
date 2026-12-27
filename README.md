@@ -70,6 +70,7 @@
   - **Simkl:** AUTH V2 OAuth2 device flow (with legacy V1 PIN fallback), automatic scrobbling, watched sync, and `plantowatch` Watchlist sync.
   - **Nuvio Library:** Non-destructive Room v2 local persistence (`MIGRATION_1_2`).
   - **Optional TMDB Enrichment:** Toggleable API key (stored in `EncryptedSharedPreferences`) for high-resolution backdrops, logos, cast, ratings, and episode thumbnails.
+- **Profile &amp; Google Cloud Sync (New in v1.3.0):** Personalize your **Profile** with a custom display name, **8 preinstalled avatars**, or any image from your **phone gallery**. Sign in with **Google** (Credential Manager + Play Services fallback inspired by Euthopiar) to privately sync your **watchlists, playlists, add-ons, plugins, watch progress, and watch stats** across devices via your own Google Drive `appDataFolder` — no third-party backend required.
 - **Instant & Tactile UX:** Cached home startup, `0ms` instant Detail preview (`DetailPreviewHolder` + parallel meta/stream fetching), progressive instant search, floating glass pill navigation bar, soft ambient glow, and crisp haptic feedback.
 
 </details>
@@ -105,12 +106,12 @@
 
 ### Download
 
-1. Grab the signed release APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
-   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v1.2.1-arm64-v8a.apk`
-   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v1.2.1-armeabi-v7a.apk`
+1. Grab the signed **v1.3.0 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
+   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v1.3.0-arm64-v8a.apk`
+   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v1.3.0-armeabi-v7a.apk`
    - **Verify integrity:** `SHA256SUMS.txt` is attached to every release.
 2. Requires **Android 14 (API 34) or Android 15/16+**.
-3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your add-ons, playlists, or watch history.
+3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your profile, add-ons, playlists, or watch history.
 
 > [!NOTE]
 > AritraFlix ships with **no bundled copyrighted media, streams, or third-party torrent indexes**. You control every external add-on manifest you choose to connect.
@@ -119,8 +120,9 @@
 
 Works locally out of the box with no login required. No ads, no analytics, no telemetry.
 
-- **Local-first storage:** Add-ons, playlists, watch history, watch stats, and preferences live on your device in Room and DataStore.
-- **Optional cloud sync:** Connect Trakt.tv or Simkl only if you want scrobbling, watched sync, and playlist syncing. API credentials & OAuth tokens are stored securely with `EncryptedSharedPreferences`.
+- **Local-first storage:** Profile, avatars, add-ons, playlists, watch history, watch stats, and preferences live on your device in Room and DataStore.
+- **Optional Google Cloud Sync:** Sign in with Google only if you want your watchlists, playlists, add-ons, plugins, and history synced across phones in your **private** Google Drive `appDataFolder` (zero external servers).
+- **Optional tracking sync:** Connect Trakt.tv or Simkl only if you want scrobbling, watched sync, and playlist syncing. API credentials & OAuth tokens are stored securely with `EncryptedSharedPreferences`.
 - **Optional TMDB key:** Enter your own TMDB API key only if you want enriched metadata; disable anytime to fall back cleanly to add-on metadata.
 
 <p align="center">

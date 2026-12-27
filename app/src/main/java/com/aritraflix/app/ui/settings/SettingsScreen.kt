@@ -99,10 +99,14 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(
+    onOpenProfile: (() -> Unit)? = null,
+    viewModel: SettingsViewModel = hiltViewModel()
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val accounts by viewModel.trackingStatuses.collectAsStateWithLifecycle()
+    val profileSummary by viewModel.profileSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
@@ -172,6 +176,73 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            // 0. Profile & Google Cloud Sync Card
+            if (onOpenProfile != null) {
+                item(key = "profile_card") {
+                    val (pName, pAvatar, googlePair) = profileSummary
+                    val gEmail = googlePair.first
+                    val gPhoto = googlePair.second
+                    Surface(
+                        color = NetflixSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (!gEmail.isNullOrBlank()) NetflixGreen.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenProfile()
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            com.aritraflix.app.ui.profile.ProfileAvatar(
+                                avatarId = pAvatar,
+                                googlePhotoUrl = gPhoto,
+                                size = 54.dp,
+                                selected = !gEmail.isNullOrBlank(),
+                                borderColor = if (!gEmail.isNullOrBlank()) NetflixGreen else NetflixRed
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pName,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.sp
+                                )
+                                Text(
+                                    text = if (!gEmail.isNullOrBlank()) {
+                                        "Google Sync · $gEmail"
+                                    } else {
+                                        "Edit avatar, name & sign in with Google"
+                                    },
+                                    color = if (!gEmail.isNullOrBlank()) NetflixGreen else NetflixTextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Surface(
+                                color = if (!gEmail.isNullOrBlank()) NetflixGreen.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = if (!gEmail.isNullOrBlank()) "Synced" else "Profile",
+                                    color = if (!gEmail.isNullOrBlank()) NetflixGreen else Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Tracking Accounts (Trakt & Simkl — high-contrast readable buttons!)
             item(key = "tracking_header") {
                 Text(

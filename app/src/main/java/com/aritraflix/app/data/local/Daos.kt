@@ -39,6 +39,9 @@ interface WatchProgressDao {
     @Query("SELECT * FROM watch_progress ORDER BY updatedAtMs DESC LIMIT 200")
     fun observeAll(): Flow<List<WatchProgressEntity>>
 
+    @Query("SELECT * FROM watch_progress ORDER BY updatedAtMs DESC LIMIT 500")
+    suspend fun getAll(): List<WatchProgressEntity>
+
     @Query("SELECT * FROM watch_progress WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
     fun observeOne(mediaId: String, episodeKey: String): Flow<WatchProgressEntity?>
 
@@ -54,6 +57,9 @@ interface WatchedStatusDao {
     @Query("SELECT * FROM watched_status ORDER BY updatedAtMs DESC")
     fun observeAll(): Flow<List<WatchedStatusEntity>>
 
+    @Query("SELECT * FROM watched_status ORDER BY updatedAtMs DESC")
+    suspend fun getAll(): List<WatchedStatusEntity>
+
     @Query("SELECT isWatched FROM watched_status WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
     fun observeIsWatched(mediaId: String, episodeKey: String): Flow<Boolean?>
 
@@ -65,6 +71,9 @@ interface WatchedStatusDao {
 interface WatchStatsDao {
     @Query("SELECT * FROM watch_stats ORDER BY updatedAtMs DESC")
     fun observeAll(): Flow<List<WatchStatsRecordEntity>>
+
+    @Query("SELECT * FROM watch_stats ORDER BY updatedAtMs DESC")
+    suspend fun getAll(): List<WatchStatsRecordEntity>
 
     @Query("SELECT * FROM watch_stats WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
     suspend fun getOne(mediaId: String, episodeKey: String): WatchStatsRecordEntity?
@@ -98,6 +107,9 @@ interface PlaylistDao {
 
     @Query("SELECT * FROM playlist_items ORDER BY addedAtMs DESC")
     fun observeAllItems(): Flow<List<PlaylistItemEntity>>
+
+    @Query("SELECT * FROM playlist_items ORDER BY addedAtMs DESC")
+    suspend fun getAllItems(): List<PlaylistItemEntity>
 
     @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY addedAtMs DESC")
     suspend fun getItemsForPlaylist(playlistId: String): List<PlaylistItemEntity>

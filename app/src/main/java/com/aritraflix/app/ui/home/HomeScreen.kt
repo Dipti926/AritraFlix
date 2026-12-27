@@ -3,6 +3,7 @@ package com.aritraflix.app.ui.home
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -60,10 +62,12 @@ fun HomeScreen(
     onOpenDetail: (MediaType, String, String?) -> Unit,
     onQuickPlay: (MediaType, String, String?) -> Unit,
     onOpenItem: ((CatalogItem) -> Unit)? = null,
+    onOpenProfile: (() -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val progressList by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val profileSummary by viewModel.profileSummary.collectAsStateWithLifecycle()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     Box(
@@ -105,16 +109,36 @@ fun HomeScreen(
                                         .padding(horizontal = 18.dp, vertical = 12.dp)
                                 ) {
                                     BrandWordmark()
-                                    Surface(
-                                        color = Color.Black.copy(alpha = 0.42f),
-                                        shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        IconButton(onClick = {
-                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                            viewModel.refresh()
-                                        }) {
-                                            Icon(Icons.Rounded.Refresh, "Refresh", tint = Color.White)
+                                        Surface(
+                                            color = Color.Black.copy(alpha = 0.42f),
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                                        ) {
+                                            IconButton(onClick = {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                viewModel.refresh()
+                                            }) {
+                                                Icon(Icons.Rounded.Refresh, "Refresh", tint = Color.White)
+                                            }
+                                        }
+                                        if (onOpenProfile != null) {
+                                            com.aritraflix.app.ui.profile.ProfileAvatar(
+                                                avatarId = profileSummary.second,
+                                                googlePhotoUrl = profileSummary.third,
+                                                size = 42.dp,
+                                                borderColor = Color.White.copy(alpha = 0.28f),
+                                                borderWidth = 1.5.dp,
+                                                modifier = Modifier
+                                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                        onOpenProfile()
+                                                    }
+                                            )
                                         }
                                     }
                                 }

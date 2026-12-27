@@ -52,6 +52,17 @@ class PreferencesStore @Inject constructor(
     private val videoBrightnessKey = floatPreferencesKey("video_brightness")
     private val videoContrastKey = floatPreferencesKey("video_contrast")
     private val videoSaturationKey = floatPreferencesKey("video_saturation")
+    private val profileNameKey = stringPreferencesKey("profile_display_name")
+    private val profileAvatarIdKey = stringPreferencesKey("profile_avatar_id")
+    private val profileUpdatedAtKey = androidx.datastore.preferences.core.longPreferencesKey("profile_updated_at_ms")
+
+    val profileFlow: Flow<Triple<String, String, Long>> = context.aritraSettingsStore.data.map { prefs ->
+        Triple(
+            prefs[profileNameKey]?.takeIf { it.isNotBlank() } ?: "Guest",
+            prefs[profileAvatarIdKey]?.takeIf { it.isNotBlank() } ?: "preset:1",
+            prefs[profileUpdatedAtKey] ?: 0L
+        )
+    }
 
     val settingsFlow: Flow<AppSettings> = context.aritraSettingsStore.data.map { prefs ->
         val decoder = runCatching {
@@ -179,6 +190,14 @@ class PreferencesStore @Inject constructor(
             it[videoBrightnessKey] = brightness.coerceIn(0.5f, 1.5f)
             it[videoContrastKey] = contrast.coerceIn(0.5f, 1.8f)
             it[videoSaturationKey] = saturation.coerceIn(0.0f, 2.0f)
+        }
+    }
+
+    suspend fun setProfile(displayName: String, avatarId: String, updatedAtMs: Long = System.currentTimeMillis()) {
+        context.aritraSettingsStore.edit {
+            it[profileNameKey] = displayName.trim().ifBlank { "Guest" }
+            it[profileAvatarIdKey] = avatarId.trim().ifBlank { "preset:1" }
+            it[profileUpdatedAtKey] = updatedAtMs
         }
     }
 }
