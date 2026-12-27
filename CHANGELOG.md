@@ -2,6 +2,22 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.3.1] - 2026-12-27
+
+Hotfix resolving the `NeedRemoteConsent` error when authorizing **Google Drive AppData** cloud sync after signing in with Google.
+
+### Fixed
+- **Google Drive AppData OAuth Consent Prompt (`NeedRemoteConsent`)**
+  - Updated `GoogleAuthManager.getDriveAccessToken()` to return a typed `DriveTokenResult` and explicitly catch `UserRecoverableAuthException` (preserving `e.intent` instead of swallowing it into a plain error message)
+  - Propagated `CloudSyncResult.ConsentRequired(intent)` through `CloudSyncRepository` and `ProfileViewModel` without flashing a red `NeedRemoteConsent` error banner
+  - Launched Google's recoverable consent intent in `ProfileScreen` via `rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult())` and immediately retried Drive AppData sync when `Activity.RESULT_OK` is returned (guarded against infinite consent loops)
+  - Added clean cancellation &amp; launch-failure feedback if the user dismisses the consent dialog
+  - Added automatic single retry with `GoogleAuthUtil.clearToken()` when Drive returns `HTTP 401` (expired/revoked cached token)
+
+### Changed
+- Bumped `versionCode` to `12`, `versionName` to `1.3.1`
+- Updated `README.md` and `docs/index.html` references to `v1.3.1`
+
 ## [v1.3.0] - 2026-12-27 (Stable Release)
 
 **Stable Release** introducing a dedicated **Profile** section with custom **gallery &amp; preinstalled avatars**, **Google Sign-In** (modeled after [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)'s multi-tier flow), and private **Google Drive AppData cloud sync** for your watchlists, playlists, add-ons, plugins, and watch history across devices.

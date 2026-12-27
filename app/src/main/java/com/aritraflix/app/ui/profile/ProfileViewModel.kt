@@ -11,6 +11,7 @@ import com.aritraflix.app.data.profile.PresetAvatar
 import com.aritraflix.app.data.profile.ProfileAvatarRepository
 import com.aritraflix.app.data.remote.GoogleAuthManager
 import com.aritraflix.app.data.repository.CloudSyncRepository
+import com.aritraflix.app.data.repository.CloudSyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,9 @@ class ProfileViewModel @Inject constructor(
 
     private val _launchLegacySignInIntent = MutableStateFlow<Intent?>(null)
     val launchLegacySignInIntent: StateFlow<Intent?> = _launchLegacySignInIntent.asStateFlow()
+
+    private val _launchDriveConsentIntent = MutableStateFlow<Intent?>(null)
+    val launchDriveConsentIntent: StateFlow<Intent?> = _launchDriveConsentIntent.asStateFlow()
 
     val uiState: StateFlow<ProfileUiState> = combine(
         preferencesStore.profileFlow,
@@ -199,26 +203,70 @@ class ProfileViewModel @Inject constructor(
         syncCloudNowInternal()
     }
 
-    fun syncCloudNow() {
-        if (isSyncingFlow.value) return
-        viewModelScope.launch(Dispatchers.IO) {
-            syncCloudNowInternal()
+    fun consumeDriveConsentIntent() {
+        _launchDriveConsentIntent.value = null
+    }
+
+    fun onDriveConsentResult(resultCode: Int) {
+        if (resultCode == Activity.RESULT_OK) {
+            showStatus("Google Drive authorized. Syncing your cloud library…", error = false)
+            viewModelScope.launch(Dispatchers.IO) {
+                // Retry sync once immediately after consent without looping the prompt
+                syncCloudNowInternal(allowConsentPrompt = false)
+            }
+        } else {
+            isSyncingFlow.value = false
+            showStatus(
+                "Google Drive permission cancelled. Tap Sync Now anytime to authorize.",
+                error = true
+            )
         }
     }
 
-    private suspend fun syncCloudNowInternal() {
+    fun onDriveConsentLaunchFailed(errorMessage: String?) {
+        isSyncingFlow.value = false
+        showStatus(
+            errorMessage ?: "Could not open Google Drive consent prompt.",
+            error = true
+        )
+    }
+
+    fun syncCloudNow() {
+        if (isSyncingFlow.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            syncCloudNowInternal(allowConsentPrompt = true)
+        }
+    }
+
+    private suspend fun syncCloudNowInternal(allowConsentPrompt: Boolean = true) {
         isSyncingFlow.value = true
         val res = cloudSyncRepository.syncNow()
         isSyncingFlow.value = false
-        res.onSuccess { summary ->
-            showStatus(summary, error = false)
-        }.onFailure { err ->
-            showStatus(err.message ?: "Cloud sync failed.", error = true)
+        when (res) {
+            is CloudSyncResult.Success -> {
+                showStatus(res.summary, error = false)
+            }
+            is CloudSyncResult.ConsentRequired -> {
+                if (allowConsentPrompt) {
+                    // Do NOT show a red NeedRemoteConsent error banner while launching consent
+                    clearStatus()
+                    _launchDriveConsentIntent.value = res.intent
+                } else {
+                    showStatus(
+                        "Google Drive permission was not granted yet. Tap Sync Now to try again.",
+                        error = true
+                    )
+                }
+            }
+            is CloudSyncResult.Failure -> {
+                showStatus(res.message, error = true)
+            }
         }
     }
 
     fun signOutGoogle() {
         viewModelScope.launch(Dispatchers.IO) {
+            _launchDriveConsentIntent.value = null
             googleAuthManager.signOut()
             showStatus("Signed out of Google Cloud Sync.", error = false)
         }

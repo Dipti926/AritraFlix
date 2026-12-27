@@ -11,7 +11,9 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.data.local.SecureCredentialStore
+import com.google.android.gms.auth.GoogleAuthException
 import com.google.android.gms.auth.GoogleAuthUtil
+import com.google.android.gms.auth.UserRecoverableAuthException
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
@@ -25,8 +27,10 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
@@ -38,6 +42,12 @@ data class GoogleSignInResult(
     val photoUrl: String?,
     val idToken: String? = null
 )
+
+sealed class DriveTokenResult {
+    data class Success(val accessToken: String) : DriveTokenResult()
+    data class ConsentRequired(val intent: Intent) : DriveTokenResult()
+    data class Error(val message: String, val cause: Throwable? = null) : DriveTokenResult()
+}
 
 /**
  * Multi-tier normal Google Sign-In flow modeled directly after Euthopiar:
@@ -157,18 +167,50 @@ class GoogleAuthManager @Inject constructor(
         throw IllegalStateException(msg, err)
     }
 
-    /** Fetches a real OAuth2 access token for Google Drive AppData sync on IO dispatcher. */
-    suspend fun getDriveAccessToken(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val account = getLastSignedInAccount()?.account
-                ?: credentials.googleEmail?.let { android.accounts.Account(it, "com.google") }
-                ?: error("Sign in with Google to sync with the cloud.")
-            GoogleAuthUtil.getToken(
+    /**
+     * Fetches a real OAuth2 access token for Google Drive AppData sync on IO dispatcher.
+     * When Play Services requires remote consent (e.g. `NeedRemoteConsent`), returns
+     * [DriveTokenResult.ConsentRequired] carrying the recoverable [Intent] to launch.
+     */
+    suspend fun getDriveAccessToken(): DriveTokenResult = withContext(Dispatchers.IO) {
+        val account = getLastSignedInAccount()?.account
+            ?: credentials.googleEmail?.let { android.accounts.Account(it, "com.google") }
+            ?: return@withContext DriveTokenResult.Error("Sign in with Google to sync with the cloud.")
+
+        try {
+            val token = GoogleAuthUtil.getToken(
                 context,
                 account,
                 "oauth2:${Constants.GOOGLE_DRIVE_APPDATA_SCOPE}"
             )
+            DriveTokenResult.Success(token)
+        } catch (e: UserRecoverableAuthException) {
+            val consentIntent = e.intent
+            if (consentIntent != null) {
+                DriveTokenResult.ConsentRequired(consentIntent)
+            } else {
+                DriveTokenResult.Error(
+                    "Google Drive permission requires consent (${e.message ?: "no consent screen returned"}). Please sign out and sign in again.",
+                    e
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GoogleAuthException) {
+            DriveTokenResult.Error(e.message ?: "Google Drive authorization failed.", e)
+        } catch (e: IOException) {
+            DriveTokenResult.Error(
+                "Network error while authorizing Google Drive sync. Check your internet connection.",
+                e
+            )
+        } catch (t: Throwable) {
+            DriveTokenResult.Error(t.message ?: "Google Drive authorization failed.", t)
         }
+    }
+
+    /** Invalidates a cached OAuth2 access token so the next fetch requests a fresh token from Play Services. */
+    suspend fun clearDriveToken(token: String) = withContext(Dispatchers.IO) {
+        runCatching { GoogleAuthUtil.clearToken(context, token) }
     }
 
     suspend fun signOut() = withContext(Dispatchers.IO) {

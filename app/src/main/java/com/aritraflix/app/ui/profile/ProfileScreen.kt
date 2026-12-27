@@ -113,6 +113,7 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pendingLegacyIntent by viewModel.launchLegacySignInIntent.collectAsStateWithLifecycle()
+    val pendingDriveConsentIntent by viewModel.launchDriveConsentIntent.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val haptic = LocalHapticFeedback.current
@@ -137,10 +138,26 @@ fun ProfileScreen(
         viewModel.onLegacySignInResult(res.data)
     }
 
+    val driveConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        viewModel.onDriveConsentResult(res.resultCode)
+    }
+
     LaunchedEffect(pendingLegacyIntent) {
         val intent = pendingLegacyIntent ?: return@LaunchedEffect
         viewModel.consumeLegacySignInIntent()
         legacyGoogleSignInLauncher.launch(intent)
+    }
+
+    LaunchedEffect(pendingDriveConsentIntent) {
+        val intent = pendingDriveConsentIntent ?: return@LaunchedEffect
+        viewModel.consumeDriveConsentIntent()
+        runCatching {
+            driveConsentLauncher.launch(intent)
+        }.onFailure { err ->
+            viewModel.onDriveConsentLaunchFailed(err.message)
+        }
     }
 
     val copyText: (String) -> Unit = { value ->

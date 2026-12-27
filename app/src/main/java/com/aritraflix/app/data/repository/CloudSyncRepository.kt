@@ -1,5 +1,6 @@
 package com.aritraflix.app.data.repository
 
+import android.content.Intent
 import android.os.Build
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.data.local.AddonDao
@@ -15,6 +16,7 @@ import com.aritraflix.app.data.local.WatchStatsDao
 import com.aritraflix.app.data.local.WatchStatsRecordEntity
 import com.aritraflix.app.data.local.WatchedStatusDao
 import com.aritraflix.app.data.local.WatchedStatusEntity
+import com.aritraflix.app.data.remote.DriveTokenResult
 import com.aritraflix.app.data.remote.GoogleAuthManager
 import com.aritraflix.app.domain.usecase.CloudAddonPayload
 import com.aritraflix.app.domain.usecase.CloudPlaylistItemPayload
@@ -25,6 +27,7 @@ import com.aritraflix.app.domain.usecase.CloudSyncMerger
 import com.aritraflix.app.domain.usecase.CloudWatchProgressPayload
 import com.aritraflix.app.domain.usecase.CloudWatchStatsPayload
 import com.aritraflix.app.domain.usecase.CloudWatchedStatusPayload
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -43,6 +46,14 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
+
+sealed class CloudSyncResult {
+    data class Success(val summary: String) : CloudSyncResult()
+    data class ConsentRequired(val intent: Intent) : CloudSyncResult()
+    data class Failure(val message: String) : CloudSyncResult()
+}
+
+private class DriveUnauthorizedException : Exception("Google Drive token expired or revoked.")
 
 /**
  * Syncs add-ons/plugins, playlists/watchlists, watch history, watch stats, and profile metadata
@@ -63,12 +74,20 @@ class CloudSyncRepository @Inject constructor(
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun syncNow(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val token = googleAuthManager.getDriveAccessToken().getOrElse { err ->
-                error("Could not authorize Google Drive AppData sync: ${err.message ?: "sign in again"}")
-            }
+    suspend fun syncNow(): CloudSyncResult = withContext(Dispatchers.IO) {
+        syncNowWithRetry(allowTokenRefresh = true)
+    }
 
+    private suspend fun syncNowWithRetry(allowTokenRefresh: Boolean): CloudSyncResult {
+        val token = when (val tokenResult = googleAuthManager.getDriveAccessToken()) {
+            is DriveTokenResult.Success -> tokenResult.accessToken
+            is DriveTokenResult.ConsentRequired -> return CloudSyncResult.ConsentRequired(tokenResult.intent)
+            is DriveTokenResult.Error -> return CloudSyncResult.Failure(
+                "Could not authorize Google Drive AppData sync: ${tokenResult.message}"
+            )
+        }
+
+        return try {
             // 1. Snapshot local state
             val localBundle = buildLocalBundle()
 
@@ -93,11 +112,24 @@ class CloudSyncRepository @Inject constructor(
             uploadSyncBundle(token, remoteFileId, payloadJson)
 
             credentials.googleLastCloudSyncMs = System.currentTimeMillis()
-            buildString {
-                append("Cloud sync complete · ")
-                append("${merged.addons.size} add-ons, ")
-                append("${merged.playlists.size} playlists")
+            CloudSyncResult.Success(
+                buildString {
+                    append("Cloud sync complete · ")
+                    append("${merged.addons.size} add-ons, ")
+                    append("${merged.playlists.size} playlists")
+                }
+            )
+        } catch (e: DriveUnauthorizedException) {
+            if (allowTokenRefresh) {
+                googleAuthManager.clearDriveToken(token)
+                syncNowWithRetry(allowTokenRefresh = false)
+            } else {
+                CloudSyncResult.Failure("Google Drive session expired. Please tap Sync Now or sign in again.")
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            CloudSyncResult.Failure(t.message ?: "Cloud sync failed.")
         }
     }
 
@@ -320,6 +352,7 @@ class CloudSyncRepository @Inject constructor(
             .get()
             .build()
         okHttpClient.newCall(req).execute().use { res ->
+            if (res.code == 401) throw DriveUnauthorizedException()
             if (!res.isSuccessful) {
                 error("Google Drive lookup failed (HTTP ${res.code}).")
             }
@@ -338,6 +371,7 @@ class CloudSyncRepository @Inject constructor(
             .get()
             .build()
         okHttpClient.newCall(req).execute().use { res ->
+            if (res.code == 401) throw DriveUnauthorizedException()
             if (!res.isSuccessful) return null
             val raw = res.body?.string().orEmpty()
             if (raw.isBlank()) return null
@@ -366,6 +400,7 @@ class CloudSyncRepository @Inject constructor(
                 .build()
         }
         okHttpClient.newCall(req).execute().use { res ->
+            if (res.code == 401) throw DriveUnauthorizedException()
             if (!res.isSuccessful) {
                 error("Google Drive upload failed (HTTP ${res.code}).")
             }
