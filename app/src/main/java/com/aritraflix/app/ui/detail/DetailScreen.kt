@@ -838,11 +838,15 @@ fun DetailScreen(
 
             // Stream Selection Sheet (preserved!)
             if (state.showStreamSheet) {
+                val sheetTitle = state.activeEpisodeForStreams?.let {
+                    "${state.details?.title.orEmpty()} · ${it.codeLabel}"
+                } ?: state.details?.title.orEmpty()
                 StreamSelectionBottomSheet(
+                    title = sheetTitle,
                     streams = state.streams,
-                    statuses = state.addonStreamStatuses,
+                    addonStatuses = state.addonStreamStatuses,
                     isLoading = state.isLoadingStreams,
-                    onSelect = { stream -> viewModel.selectStream(stream, onPlay) },
+                    onSelectStream = { stream -> viewModel.selectManualStream(stream, onPlay) },
                     onDismiss = viewModel::dismissStreamSheet
                 )
             }
