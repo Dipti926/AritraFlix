@@ -102,6 +102,7 @@ fun DetailScreen(
     preferredAddonUrl: String?,
     onBack: () -> Unit,
     onPlay: (PlaybackRequest) -> Unit,
+    onOpenItem: ((com.aritraflix.app.domain.model.CatalogItem) -> Unit)? = null,
     viewModel: DetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -174,8 +175,12 @@ fun DetailScreen(
                                     .fillMaxWidth()
                                     .height(410.dp)
                             ) {
-                                AsyncImage(
-                                    model = details.backdropUrl ?: details.posterUrl,
+                                com.aritraflix.app.ui.components.AritraPosterImage(
+                                    posterUrl = details.backdropUrl ?: details.posterUrl,
+                                    backdropUrl = details.posterUrl,
+                                    imdbId = details.imdbId,
+                                    tmdbId = details.tmdbId,
+                                    mediaId = details.id,
                                     contentDescription = details.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -246,16 +251,19 @@ fun DetailScreen(
                                     }
                                     Spacer(Modifier.height(10.dp))
 
+                                    val runtimeLabel = com.aritraflix.app.core.FormatUtils.formatRuntimeMinutes(details.runtimeMinutes)
                                     val metaParts = buildList {
                                         details.year?.let { add("$it") }
-                                        details.runtimeMinutes?.takeIf { it > 0 }?.let { add("${it}m") }
+                                        runtimeLabel?.let { add(it) }
+                                        details.contentRating?.takeIf { it.isNotBlank() }?.let { add(it) }
                                         add(if (details.type == MediaType.SERIES) "Series" else "HD")
                                     }
                                     Text(
                                         text = metaParts.joinToString("  •  "),
-                                        color = Color.White.copy(alpha = 0.82f),
+                                        color = Color.White.copy(alpha = 0.85f),
                                         fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center
                                     )
 
                                     details.rating?.takeIf { it > 0.0 }?.let { score ->
@@ -478,8 +486,11 @@ fun DetailScreen(
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(Color(0xFF1A1B22))
                                             ) {
-                                                AsyncImage(
-                                                    model = ep.thumbnailUrl ?: details.backdropUrl,
+                                                com.aritraflix.app.ui.components.AritraPosterImage(
+                                                    posterUrl = ep.thumbnailUrl ?: details.backdropUrl,
+                                                    backdropUrl = details.posterUrl,
+                                                    imdbId = details.imdbId,
+                                                    mediaId = details.id,
                                                     contentDescription = ep.title,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
@@ -551,8 +562,8 @@ fun DetailScreen(
                                                     .clip(RoundedCornerShape(14.dp))
                                                     .background(expressive.surfaceContainer)
                                             ) {
-                                                AsyncImage(
-                                                    model = trailer.thumbnailUrl,
+                                                com.aritraflix.app.ui.components.AritraPosterImage(
+                                                    posterUrl = trailer.thumbnailUrl,
                                                     contentDescription = trailer.title,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
@@ -608,21 +619,14 @@ fun DetailScreen(
                                                     .clip(CircleShape)
                                                     .background(expressive.surfaceContainerHigh)
                                             ) {
-                                                if (!member.profileUrl.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = member.profileUrl,
-                                                        contentDescription = member.name,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        text = member.name.take(1).uppercase(),
-                                                        color = Color.White.copy(alpha = 0.7f),
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 20.sp
-                                                    )
-                                                }
+                                                com.aritraflix.app.ui.components.AritraPosterImage(
+                                                    posterUrl = member.profileUrl,
+                                                    contentDescription = member.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    placeholderText = member.name.take(1).uppercase(),
+                                                    placeholderBackground = expressive.surfaceContainerHigh,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
                                             }
                                             Spacer(Modifier.height(6.dp))
                                             Text(
@@ -650,9 +654,11 @@ fun DetailScreen(
                             }
                         }
 
-                        // 8. Information Grid + Genres + Source Provider
+                        // 8. Information Grid + Genres + Studios + Streaming Providers + Source Provider
                         item(key = "info_grid") {
                             Spacer(Modifier.height(24.dp))
+                            val runtimeFormatted = com.aritraflix.app.core.FormatUtils.formatRuntimeMinutes(details.runtimeMinutes)
+                            val directorLabel = if (details.type == MediaType.SERIES) "Creator" else "Director"
                             Surface(
                                 color = expressive.surfaceContainer,
                                 shape = RoundedCornerShape(22.dp),
@@ -667,12 +673,20 @@ fun DetailScreen(
                                 ) {
                                     Text("Information", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                                     Row(modifier = Modifier.fillMaxWidth()) {
-                                        InfoGridCell("Director", details.director.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "—", Modifier.weight(1f))
+                                        InfoGridCell(
+                                            directorLabel,
+                                            details.director.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "—",
+                                            Modifier.weight(1f)
+                                        )
                                         InfoGridCell("Release", details.year?.toString() ?: "—", Modifier.weight(1f))
                                     }
                                     Row(modifier = Modifier.fillMaxWidth()) {
-                                        InfoGridCell("Runtime", details.runtimeMinutes?.takeIf { it > 0 }?.let { "$it min" } ?: "—", Modifier.weight(1f))
-                                        InfoGridCell("Content", details.type.displayLabel, Modifier.weight(1f))
+                                        InfoGridCell("Runtime", runtimeFormatted ?: "—", Modifier.weight(1f))
+                                        InfoGridCell(
+                                            "Content Rating",
+                                            details.contentRating?.takeIf { it.isNotBlank() } ?: "NR",
+                                            Modifier.weight(1f)
+                                        )
                                     }
                                     details.rating?.takeIf { it > 0 }?.let { score ->
                                         Row(
@@ -702,6 +716,56 @@ fun DetailScreen(
                                                         fontWeight = FontWeight.SemiBold,
                                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                                     )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (details.studios.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Studio", color = NetflixTextSecondary, fontSize = 11.sp)
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                details.studios.forEach { studio ->
+                                                    Surface(
+                                                        color = Color.White.copy(alpha = 0.08f),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                                                    ) {
+                                                        Text(
+                                                            text = studio,
+                                                            color = Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (details.streamingProviders.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Streaming on", color = NetflixTextSecondary, fontSize = 11.sp)
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                details.streamingProviders.forEach { provider ->
+                                                    Surface(
+                                                        color = expressive.primaryContainer,
+                                                        shape = RoundedCornerShape(50),
+                                                        border = BorderStroke(1.dp, expressive.primary.copy(alpha = 0.35f))
+                                                    ) {
+                                                        Text(
+                                                            text = provider,
+                                                            color = Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -779,10 +843,11 @@ fun DetailScreen(
                                                 .width(136.dp)
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .clickable {
-                                                    if (!sim.id.startsWith("tmdb:")) {
-                                                        viewModel.load(sim.type, sim.id, sim.addonUrl.ifBlank { null })
+                                                    if (onOpenItem != null) {
+                                                        onOpenItem(sim)
                                                     } else {
-                                                        Toast.makeText(context, sim.title, Toast.LENGTH_SHORT).show()
+                                                        viewModel.preparePreview(sim)
+                                                        viewModel.load(sim.type, sim.id, sim.addonUrl.ifBlank { null })
                                                     }
                                                 }
                                         ) {
@@ -793,8 +858,10 @@ fun DetailScreen(
                                                     .clip(RoundedCornerShape(14.dp))
                                                     .background(expressive.surfaceContainer)
                                             ) {
-                                                AsyncImage(
-                                                    model = sim.posterUrl ?: sim.backdropUrl,
+                                                com.aritraflix.app.ui.components.AritraPosterImage(
+                                                    posterUrl = sim.posterUrl,
+                                                    backdropUrl = sim.backdropUrl,
+                                                    mediaId = sim.id,
                                                     contentDescription = sim.title,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()

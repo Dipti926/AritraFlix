@@ -3,8 +3,7 @@ package com.aritraflix.app.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aritraflix.app.data.local.PreferencesStore
-import com.aritraflix.app.data.local.SecureCredentialStore
-import com.aritraflix.app.data.remote.TmdbApi
+import com.aritraflix.app.data.remote.TmdbService
 import com.aritraflix.app.domain.model.AddonStreamStatus
 import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.CatalogItem
@@ -29,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -80,8 +80,7 @@ class DetailViewModel @Inject constructor(
     private val libraryRepository: com.aritraflix.app.domain.repository.LibraryRepository,
     private val preferencesStore: PreferencesStore,
     private val detailPreviewHolder: DetailPreviewHolder,
-    private val tmdbApi: TmdbApi,
-    private val credentials: SecureCredentialStore
+    private val tmdbService: TmdbService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DetailUiState())
@@ -91,14 +90,41 @@ class DetailViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     private var loadedKey: String? = null
+    private var loadedType: MediaType? = null
+    private var loadedId: String? = null
+    private var loadedAddonUrl: String? = null
+    private var metaJob: Job? = null
+    private var observerJob: Job? = null
     private var streamSearchJob: Job? = null
     private var subtitleSearchJob: Job? = null
     private var prewarmJob: Job? = null
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            tmdbService.tmdbConfigVersion.drop(1).collect {
+                val t = loadedType
+                val id = loadedId
+                if (t != null && id != null) {
+                    refreshMetaOnly(t, id, loadedAddonUrl, forceRefresh = true)
+                }
+            }
+        }
+    }
+
+    fun preparePreview(item: CatalogItem) {
+        detailPreviewHolder.set(item)
+    }
 
     fun load(type: MediaType, id: String, preferredAddonUrl: String?) {
         val key = "${type.apiValue}:$id"
         if (loadedKey == key && _uiState.value.details != null) return
         loadedKey = key
+        loadedType = type
+        loadedId = id
+        loadedAddonUrl = preferredAddonUrl
+
+        observerJob?.cancel()
+        metaJob?.cancel()
 
         // 1. Seed instantaneously from the clicked CatalogItem (0ms render — no blank spinner!)
         val preview = detailPreviewHolder.consumeIfMatches(type, id)
@@ -117,15 +143,15 @@ class DetailViewModel @Inject constructor(
                     year = preview.year,
                     rating = preview.rating,
                     genres = preview.genres,
-                    imdbId = preview.id.takeIf { it.startsWith("tt") }
+                    imdbId = preview.id.takeIf { it.startsWith("tt", ignoreCase = true) }
                 )
             )
         } else {
             _uiState.value = DetailUiState(isLoading = true)
         }
 
-        // 2. Start speculative movie stream discovery IMMEDIATELY in parallel with meta fetch!
-        if (type == MediaType.MOVIE) {
+        // 2. Start speculative movie stream discovery IMMEDIATELY in parallel with meta fetch when IMDb ID is known
+        if (type == MediaType.MOVIE && id.startsWith("tt", ignoreCase = true)) {
             prewarmJob?.cancel()
             prewarmJob = viewModelScope.launch(Dispatchers.IO) {
                 runCatching {
@@ -134,7 +160,7 @@ class DetailViewModel @Inject constructor(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        observerJob = viewModelScope.launch(Dispatchers.IO) {
             libraryRepository.ensureDefaultWatchlistSeeded()
             launch {
                 watchHistoryRepository.observeWatchedStatus(id, null).collect { watched ->
@@ -156,13 +182,32 @@ class DetailViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(mediaPlaylistIds = ids)
                 }
             }
+        }
 
+        refreshMetaOnly(type, id, preferredAddonUrl, forceRefresh = false, hadPreview = preview != null)
+    }
+
+    private fun refreshMetaOnly(
+        type: MediaType,
+        id: String,
+        preferredAddonUrl: String?,
+        forceRefresh: Boolean,
+        hadPreview: Boolean = _uiState.value.details != null
+    ) {
+        metaJob?.cancel()
+        metaJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.value = _uiState.value.copy(isRefreshingMeta = true)
             val details = runCatching {
-                addonRepository.fetchMeta(type, id, preferredAddonUrl)
+                addonRepository.fetchMeta(
+                    type = type,
+                    id = id,
+                    preferredAddonUrl = preferredAddonUrl,
+                    forceRefresh = forceRefresh
+                )
             }.getOrNull()
 
             if (details == null) {
-                if (preview == null) {
+                if (!hadPreview && _uiState.value.details == null) {
                     _uiState.value = DetailUiState(
                         isLoading = false,
                         errorMessage = "Could not load details from active add-ons."
@@ -173,86 +218,47 @@ class DetailViewModel @Inject constructor(
                 return@launch
             }
 
+            // Use enriched TMDB recommendations/similar when present, else match cached Home catalog genres
+            val resolvedSimilar = if (details.similarItems.isNotEmpty()) {
+                details.similarItems
+            } else {
+                val cachedRows = runCatching { addonRepository.getCachedHomeCatalogRows() }.getOrDefault(emptyList())
+                val myGenres = details.genres.map { it.lowercase() }.toSet()
+                cachedRows.asSequence()
+                    .flatMap { it.items.asSequence() }
+                    .filter { it.id != details.id && it.type == details.type }
+                    .distinctBy { it.id }
+                    .sortedByDescending { item ->
+                        item.genres.count { it.lowercase() in myGenres }
+                    }
+                    .take(12)
+                    .toList()
+            }
+
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 isRefreshingMeta = false,
                 details = details,
-                selectedSeason = details.seasons.firstOrNull()?.seasonNumber ?: 1
+                selectedSeason = _uiState.value.selectedSeason.takeIf { sel ->
+                    details.seasons.any { it.seasonNumber == sel }
+                } ?: details.seasons.firstOrNull()?.seasonNumber ?: 1,
+                trailers = details.trailers,
+                similarItems = resolvedSimilar,
+                sourceProviderName = details.sourceProvider.ifBlank { "Nuvio Catalog" }
             )
 
-            // Fetch trailers & "More like this" in parallel without blocking primary Resume action
-            launch { loadTrailersAndSimilar(details) }
-        }
-    }
-
-    private suspend fun loadTrailersAndSimilar(details: MediaDetails) {
-        val tmdbKey = credentials.tmdbApiKey.trim()
-        val tmdbType = if (details.type == MediaType.SERIES) "tv" else "movie"
-        var resolvedTmdbId = details.tmdbId
-        if (resolvedTmdbId == null && tmdbKey.isNotBlank() && !details.imdbId.isNullOrBlank()) {
-            resolvedTmdbId = runCatching {
-                val found = tmdbApi.findByExternalId(details.imdbId, tmdbKey)
-                if (details.type == MediaType.SERIES) found.tvResults.firstOrNull()?.id
-                else found.movieResults.firstOrNull()?.id
-            }.getOrNull()
-        }
-
-        if (resolvedTmdbId != null && tmdbKey.isNotBlank()) {
-            val videos = runCatching {
-                tmdbApi.getVideos(tmdbType, resolvedTmdbId, tmdbKey).results
-                    .filter { it.site.equals("YouTube", true) && it.key.isNotBlank() }
-                    .sortedByDescending {
-                        (if (it.type.equals("Trailer", true)) 2 else 0) + (if (it.official) 1 else 0)
+            // If we opened a tmdb: movie and just discovered its IMDb ID, prewarm streams silently
+            if (type == MediaType.MOVIE && !id.startsWith("tt", ignoreCase = true)) {
+                val discoveredImdb = details.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+                if (discoveredImdb != null) {
+                    prewarmJob?.cancel()
+                    prewarmJob = viewModelScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            addonRepository.observeStreamsProgressive(type, discoveredImdb).collect { }
+                        }
                     }
-                    .take(8)
-                    .map {
-                        TrailerItem(
-                            id = it.id.ifBlank { it.key },
-                            title = it.name.ifBlank { "Trailer" },
-                            youtubeKey = it.key,
-                            thumbnailUrl = "https://img.youtube.com/vi/${it.key}/hqdefault.jpg"
-                        )
-                    }
-            }.getOrDefault(emptyList())
-            if (videos.isNotEmpty()) {
-                _uiState.value = _uiState.value.copy(trailers = videos)
+                }
             }
-
-            val tmdbSimilar = runCatching {
-                val recs = tmdbApi.getRecommendations(tmdbType, resolvedTmdbId, tmdbKey).results
-                val raw = if (recs.isNotEmpty()) recs else tmdbApi.getSimilar(tmdbType, resolvedTmdbId, tmdbKey).results
-                raw.take(14).map { dto ->
-                    CatalogItem(
-                        id = "tmdb:${dto.id}",
-                        type = details.type,
-                        title = dto.title ?: dto.name ?: "",
-                        posterUrl = dto.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
-                        backdropUrl = dto.backdropPath?.let { "https://image.tmdb.org/t/p/w780$it" },
-                        year = (dto.releaseDate ?: dto.firstAirDate)?.take(4)?.toIntOrNull(),
-                        rating = dto.voteAverage?.takeIf { it > 0 }
-                    )
-                }.filter { it.title.isNotBlank() }
-            }.getOrDefault(emptyList())
-            if (tmdbSimilar.isNotEmpty()) {
-                _uiState.value = _uiState.value.copy(similarItems = tmdbSimilar)
-                return
-            }
-        }
-
-        // Fallback: curated genre matches from cached Home catalog rows (works with zero API keys!)
-        val cachedRows = runCatching { addonRepository.getCachedHomeCatalogRows() }.getOrDefault(emptyList())
-        val myGenres = details.genres.map { it.lowercase() }.toSet()
-        val fallback = cachedRows.asSequence()
-            .flatMap { it.items.asSequence() }
-            .filter { it.id != details.id && it.type == details.type }
-            .distinctBy { it.id }
-            .sortedByDescending { item ->
-                item.genres.count { it.lowercase() in myGenres }
-            }
-            .take(12)
-            .toList()
-        if (fallback.isNotEmpty()) {
-            _uiState.value = _uiState.value.copy(similarItems = fallback)
         }
     }
 
@@ -292,12 +298,22 @@ class DetailViewModel @Inject constructor(
         }
     }
 
+    private fun resolveStreamLookupId(details: MediaDetails, episode: Episode?): String {
+        if (episode != null) {
+            val baseImdb = details.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+            if (episode.id.startsWith("tt", ignoreCase = true)) return episode.id
+            if (baseImdb != null) return "$baseImdb:${episode.seasonNumber}:${episode.episodeNumber}"
+            return episode.id
+        }
+        return details.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) } ?: details.id
+    }
+
     fun requestPlay(
         episode: Episode?,
         onLaunchPlayer: (PlaybackRequest) -> Unit
     ) {
         val details = _uiState.value.details ?: return
-        val targetStreamId = episode?.id ?: details.id
+        val targetStreamId = resolveStreamLookupId(details, episode)
 
         streamSearchJob?.cancel()
         subtitleSearchJob?.cancel()
@@ -520,6 +536,8 @@ class DetailViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        metaJob?.cancel()
+        observerJob?.cancel()
         streamSearchJob?.cancel()
         subtitleSearchJob?.cancel()
         prewarmJob?.cancel()

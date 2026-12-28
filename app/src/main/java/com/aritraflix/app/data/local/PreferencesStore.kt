@@ -44,6 +44,9 @@ class PreferencesStore @Inject constructor(
     private val cacheLimitMbKey = intPreferencesKey("cache_limit_mb")
     private val clearCacheOnCloseKey = booleanPreferencesKey("clear_cache_on_close")
     private val tmdbEnabledKey = booleanPreferencesKey("tmdb_enrichment_enabled")
+    private val tmdbKeyVerifiedKey = booleanPreferencesKey("tmdb_key_verified")
+    private val lastTmdbCheckAtKey = androidx.datastore.preferences.core.longPreferencesKey("last_tmdb_check_at_ms")
+    private val tmdbConfigVersionKey = androidx.datastore.preferences.core.longPreferencesKey("tmdb_config_version")
     private val nightModeKey = stringPreferencesKey("night_mode")
     private val audioAmpDbKey = intPreferencesKey("audio_amplification_db")
     private val keepAudioAmpKey = booleanPreferencesKey("keep_audio_amplification")
@@ -74,6 +77,10 @@ class PreferencesStore @Inject constructor(
 
     val settingsUpdatedAtFlow: Flow<Long> = context.aritraSettingsStore.data.map { prefs ->
         prefs[settingsUpdatedAtKey] ?: 0L
+    }
+
+    val tmdbConfigVersionFlow: Flow<Long> = context.aritraSettingsStore.data.map { prefs ->
+        prefs[tmdbConfigVersionKey] ?: 0L
     }
 
     val profileFlow: Flow<Triple<String, String, Long>> = context.aritraSettingsStore.data.map { prefs ->
@@ -128,6 +135,9 @@ class PreferencesStore @Inject constructor(
             cacheLimitMb = (prefs[cacheLimitMbKey] ?: Constants.DEFAULT_CACHE_LIMIT_MB).coerceIn(0, 16384),
             clearCacheOnClose = prefs[clearCacheOnCloseKey] ?: false,
             tmdbEnrichmentEnabled = prefs[tmdbEnabledKey] ?: false,
+            tmdbKeyVerified = prefs[tmdbKeyVerifiedKey] ?: false,
+            lastTmdbCheckAt = prefs[lastTmdbCheckAtKey] ?: 0L,
+            tmdbConfigVersion = prefs[tmdbConfigVersionKey] ?: 0L,
             nightMode = nightMode,
             audioAmplificationDb = (prefs[audioAmpDbKey] ?: 0).coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB),
             keepAudioAmplification = prefs[keepAudioAmpKey] ?: true,
@@ -195,7 +205,30 @@ class PreferencesStore @Inject constructor(
     }
 
     suspend fun setTmdbEnrichmentEnabled(enabled: Boolean) {
-        context.aritraSettingsStore.edit { it[tmdbEnabledKey] = enabled }
+        context.aritraSettingsStore.edit {
+            it[tmdbEnabledKey] = enabled
+            it[tmdbConfigVersionKey] = (it[tmdbConfigVersionKey] ?: 0L) + 1L
+        }
+    }
+
+    suspend fun setTmdbVerificationState(
+        verified: Boolean,
+        checkedAtMs: Long,
+        bumpConfigVersion: Boolean = verified
+    ) {
+        context.aritraSettingsStore.edit {
+            it[tmdbKeyVerifiedKey] = verified
+            it[lastTmdbCheckAtKey] = checkedAtMs
+            if (bumpConfigVersion) {
+                it[tmdbConfigVersionKey] = (it[tmdbConfigVersionKey] ?: 0L) + 1L
+            }
+        }
+    }
+
+    suspend fun bumpTmdbConfigVersion() {
+        context.aritraSettingsStore.edit {
+            it[tmdbConfigVersionKey] = (it[tmdbConfigVersionKey] ?: 0L) + 1L
+        }
     }
 
     suspend fun setNightMode(mode: NightMode) {

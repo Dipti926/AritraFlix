@@ -760,39 +760,156 @@ fun SettingsScreen(
 
             // 9. Optional TMDB Enrichment
             item(key = "tmdb") {
+                val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
+                var showTmdbSecret by remember { mutableStateOf(false) }
+
+                LaunchedEffect(ui.tmdbVerifiedTick) {
+                    if (ui.tmdbVerifiedTick > 0L) {
+                        haptics.confirm()
+                    }
+                }
+
                 SettingsCard(title = "TMDB Metadata Enrichment (Optional)") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Enable TMDB enrichment", color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text("Adds HD backdrops, logos, cast photos, and episode stills.", style = MaterialTheme.typography.bodyMedium, color = NetflixTextSecondary)
+                            Text("Adds HD backdrops, logos, cast photos, trailers, certifications, and similar titles.", style = MaterialTheme.typography.bodyMedium, color = NetflixTextSecondary)
                         }
                         Switch(checked = settings.tmdbEnrichmentEnabled, onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.lightTick()
                             viewModel.setTmdbEnabled(it)
                         })
                     }
-                    if (settings.tmdbEnrichmentEnabled) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = ui.tmdbKeyDraft,
-                            onValueChange = viewModel::updateTmdbKey,
-                            label = { Text("TMDB API Key (v3)") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = darkFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.saveTmdbKey()
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = NetflixRed, contentColor = Color.White)
-                        ) {
-                            Text("Save TMDB Key", color = Color.White, fontWeight = FontWeight.Bold)
+                    AnimatedVisibility(visible = settings.tmdbEnrichmentEnabled) {
+                        Column {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = ui.tmdbKeyDraft,
+                                onValueChange = viewModel::updateTmdbKey,
+                                label = { Text("TMDB API Key (v3) or Token (v4)") },
+                                visualTransformation = if (showTmdbSecret) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                trailingIcon = {
+                                    TextButton(onClick = {
+                                        haptics.lightTick()
+                                        showTmdbSecret = !showTmdbSecret
+                                    }) {
+                                        Text(
+                                            text = if (showTmdbSecret) "Hide" else "Show",
+                                            color = NetflixTextSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                },
+                                supportingText = ui.tmdbKeyTypeLabel?.let { label ->
+                                    { Text("Detected: $label", color = NetflixTextSecondary, fontSize = 11.sp) }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = darkFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        haptics.lightTick()
+                                        viewModel.saveTmdbKey()
+                                    },
+                                    enabled = !ui.isTestingTmdb,
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NetflixRed, contentColor = Color.White),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Save TMDB Key", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.lightTick()
+                                        viewModel.testTmdbConnection()
+                                    },
+                                    enabled = !ui.isTestingTmdb && ui.tmdbKeyDraft.isNotBlank(),
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (ui.isTestingTmdb) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Testing…", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    } else {
+                                        Text("Test Connection", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(visible = ui.tmdbStatusMessage != null) {
+                                val (bgColor, fgColor, borderColor) = when (ui.tmdbStatusType) {
+                                    TmdbStatusType.VALID -> Triple(
+                                        Color(0xFF122B1B),
+                                        NetflixGreen,
+                                        NetflixGreen.copy(alpha = 0.45f)
+                                    )
+                                    TmdbStatusType.INVALID -> Triple(
+                                        Color(0xFF3A1219),
+                                        Color(0xFFFF9AA6),
+                                        Color(0xFFFF6B7A).copy(alpha = 0.45f)
+                                    )
+                                    TmdbStatusType.NETWORK_ERROR -> Triple(
+                                        Color(0xFF35280D),
+                                        Color(0xFFFFD166),
+                                        Color(0xFFFFD166).copy(alpha = 0.45f)
+                                    )
+                                    TmdbStatusType.IDLE -> Triple(
+                                        Color.Transparent,
+                                        NetflixTextSecondary,
+                                        Color.Transparent
+                                    )
+                                }
+                                Surface(
+                                    color = bgColor,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, borderColor),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    ) {
+                                        if (ui.tmdbStatusType == TmdbStatusType.VALID) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = fgColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = ui.tmdbStatusMessage.orEmpty(),
+                                            color = fgColor,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

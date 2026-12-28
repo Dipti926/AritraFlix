@@ -12,6 +12,7 @@ object Constants {
     const val DEFAULT_HOME_CATALOG_URL = "https://catalog.nuvio.tv/manifest.json"
     const val DEFAULT_HOME_CATALOG_NAME = "Nuvio Catalog"
     const val PUBLIC_OPENSUBTITLES_V3_BASE_URL = "https://opensubtitles-v3.strem.io"
+    const val PUBLIC_CINEMETA_BASE_URL = "https://v3-cinemeta.strem.io"
 
     /** Tracking & Metadata API base URLs */
     const val TRAKT_BASE_URL = "https://api.trakt.tv/"
@@ -26,7 +27,9 @@ object Constants {
     const val APP_CERT_SHA1 = "6E:02:C8:B0:88:0B:26:FE:ED:F1:76:09:3F:BE:C9:06:1B:B0:30:A6"
     const val TMDB_BASE_URL = "https://api.themoviedb.org/3/"
     const val TMDB_IMAGE_BASE_W500 = "https://image.tmdb.org/t/p/w500"
+    const val TMDB_IMAGE_BASE_W780 = "https://image.tmdb.org/t/p/w780"
     const val TMDB_IMAGE_BASE_ORIGINAL = "https://image.tmdb.org/t/p/original"
+    const val METAHUB_POSTER_BASE = "https://images.metahub.space/poster/medium"
 
     /** Scrobble watched threshold defaults */
     const val WATCHED_THRESHOLD_PERCENT = 80.0

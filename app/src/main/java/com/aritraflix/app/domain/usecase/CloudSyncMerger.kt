@@ -261,8 +261,15 @@ object CloudSyncMerger {
         remote.forEach { r ->
             val key = "${r.mediaId}|${r.episodeKey}"
             val cur = map[key]
-            if (cur == null || r.updatedAtMs > cur.updatedAtMs) {
-                map[key] = r
+            map[key] = when {
+                cur == null -> r
+                r.updatedAtMs > cur.updatedAtMs -> r.copy(
+                    posterUrl = r.posterUrl?.takeIf { it.isNotBlank() } ?: cur.posterUrl
+                )
+                cur.posterUrl.isNullOrBlank() && !r.posterUrl.isNullOrBlank() -> cur.copy(
+                    posterUrl = r.posterUrl
+                )
+                else -> cur
             }
         }
         return map.values.sortedByDescending { it.updatedAtMs }.take(500)

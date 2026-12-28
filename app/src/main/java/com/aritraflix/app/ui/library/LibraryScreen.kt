@@ -83,6 +83,7 @@ import com.aritraflix.app.ui.theme.NetflixTextSecondary
 @Composable
 fun LibraryScreen(
     onOpenDetail: (MediaType, String, String?) -> Unit,
+    onOpenItem: ((com.aritraflix.app.domain.model.CatalogItem) -> Unit)? = null,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -458,25 +459,44 @@ fun LibraryScreen(
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             viewModel.openPlaylist(null)
-                                            onOpenDetail(item.mediaType, item.mediaId, null)
+                                            if (onOpenItem != null) {
+                                                onOpenItem(
+                                                    com.aritraflix.app.domain.model.CatalogItem(
+                                                        id = item.mediaId,
+                                                        type = item.mediaType,
+                                                        title = item.title,
+                                                        posterUrl = item.posterUrl,
+                                                        backdropUrl = item.backdropUrl,
+                                                        year = item.year,
+                                                        rating = item.rating,
+                                                        genres = item.genres
+                                                    )
+                                                )
+                                            } else {
+                                                onOpenDetail(item.mediaType, item.mediaId, null)
+                                            }
                                         }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(8.dp)
                                     ) {
-                                        if (!item.posterUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = item.posterUrl,
-                                                contentDescription = item.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .width(42.dp)
-                                                    .height(60.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                        }
+                                        com.aritraflix.app.ui.components.AritraPosterImage(
+                                            posterUrl = item.posterUrl,
+                                            backdropUrl = item.backdropUrl,
+                                            imdbId = item.imdbId,
+                                            tmdbId = item.tmdbId,
+                                            mediaId = item.mediaId,
+                                            contentDescription = item.title,
+                                            contentScale = ContentScale.Crop,
+                                            placeholderIcon = if (item.mediaType == MediaType.SERIES) Icons.Rounded.Tv else Icons.Rounded.Movie,
+                                            placeholderIconSize = 20.dp,
+                                            modifier = Modifier
+                                                .width(42.dp)
+                                                .height(60.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                        )
+                                        Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
@@ -735,23 +755,15 @@ private fun TitleCarouselRow(
                         .clip(RoundedCornerShape(14.dp))
                         .background(NetflixSurfaceElevated)
                 ) {
-                    if (!entry.posterUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = entry.posterUrl,
-                            contentDescription = entry.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (entry.mediaType == MediaType.SERIES) Icons.Rounded.Tv else Icons.Rounded.Movie,
-                            contentDescription = null,
-                            tint = NetflixTextSecondary,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .align(Alignment.Center)
-                        )
-                    }
+                    com.aritraflix.app.ui.components.AritraPosterImage(
+                        posterUrl = entry.posterUrl,
+                        mediaId = entry.mediaId,
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        placeholderIcon = if (entry.mediaType == MediaType.SERIES) Icons.Rounded.Tv else Icons.Rounded.Movie,
+                        placeholderIconSize = 30.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
                     entry.qualityLabel?.takeIf { it.isNotBlank() && it != "Other" }?.let { q ->
                         Surface(
                             color = Color.Black.copy(alpha = 0.72f),

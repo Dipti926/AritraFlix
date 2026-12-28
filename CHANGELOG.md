@@ -2,6 +2,21 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.5] - 2026-12-28
+
+TMDB API key/token verification with app-wide reactive metadata enrichment, resilient poster loading across Home & Library, instant accurate search with request cancellation, and complete Movie/Series Details metadata.
+
+### Added
+- **Test Connection** button and live verification status for **TMDB API Key (v3) / Bearer Token (v4)** in Settings (`SettingsScreen` / `SettingsViewModel` / `TmdbAuthHelper` / `TmdbService`), with automatic key-type detection, visibility toggle, haptic confirmation tick, persisted verification state (`DataStore`), and automatic background metadata and poster enrichment across the app once verified.
+
+### Fixed
+- **Missing/blank movie posters** in **Now Watching** (Home) and **Currently Watching** (Library) screens via `PosterUrlResolver` (normalizing relative TMDB paths, `//` URLs, and `http://` -> `https://` with Metahub fallback), singleton Coil `ImageLoader` (`25%` memory cache, `100 MB` disk cache, `15s` timeouts, `User-Agent` header), `AritraPosterImage` automatic fallback stepping, and non-destructive sync guards across Room, Trakt, Simkl, and Google Drive Cloud Sync.
+- **Search lag and unrelated/stale search results** via `debounce(150ms)` + `distinctUntilChanged` + `flatMapLatest` request cancellation, proper query encoding, strict real-search-only endpoints (TMDB `/search/multi` + searchable add-ons / Cinemeta), `SearchRelevanceRanker` relevance sorting and cross-source deduplication, shimmer loading state, and instant local-cache matching.
+- **Incomplete Movie Details metadata** (`Director`/`Creator`, `Runtime`, age certification `Content Rating`, genres, studios, streaming providers, cast portraits, trailers, and clickable similar movies) using full TMDB `append_to_response` + Cinemeta fallback enrichment and persistent `MediaDetailsCache`.
+
+### Changed
+- Bumped `versionCode` to `22`, `versionName` to `1.6.5`.
+
 ## [v1.6.4] - 2026-12-28
 
 **Material 3 Expressive Home Screen Redesign** with GPU-friendly soft ambient color glows, artwork-driven dynamic theming, warm gold rating accents, and refined system-respecting haptic feedback across the UI.

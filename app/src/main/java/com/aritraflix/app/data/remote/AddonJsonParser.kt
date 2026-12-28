@@ -110,9 +110,15 @@ object AddonJsonParser {
                 id = id,
                 type = type,
                 title = title,
-                posterUrl = obj["poster"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
-                backdropUrl = obj["background"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
-                logoUrl = obj["logo"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
+                posterUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(
+                    obj["poster"]?.jsonPrimitive?.contentOrNull
+                ),
+                backdropUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeBackdropUrl(
+                    obj["background"]?.jsonPrimitive?.contentOrNull
+                ),
+                logoUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(
+                    obj["logo"]?.jsonPrimitive?.contentOrNull
+                ),
                 description = obj["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 year = year,
                 rating = rating,
@@ -122,7 +128,7 @@ object AddonJsonParser {
         }
     }
 
-    fun parseMeta(rawJson: String): MediaDetails? {
+    fun parseMeta(rawJson: String, sourceProvider: String = "Nuvio Catalog"): MediaDetails? {
         val root = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull() ?: return null
         val obj = root["meta"] as? JsonObject ?: return null
         val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -133,7 +139,8 @@ object AddonJsonParser {
         val releaseInfo = obj["releaseInfo"]?.jsonPrimitive?.contentOrNull
         val year = FormatUtils.parseYear(releaseInfo) ?: obj["year"]?.jsonPrimitive?.intOrNull
         val runtimeStr = obj["runtime"]?.jsonPrimitive?.contentOrNull
-        val runtimeMin = runtimeStr?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
+        val runtimeMin = FormatUtils.parseRuntimeMinutes(runtimeStr)
+            ?: obj["runtime"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
         val rating = obj["imdbRating"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
             ?: obj["imdbRating"]?.jsonPrimitive?.doubleOrNull
         val genres = ((obj["genres"] as? JsonArray) ?: (obj["genre"] as? JsonArray)).orEmpty()
@@ -142,8 +149,70 @@ object AddonJsonParser {
             val n = it.jsonPrimitive.contentOrNull?.trim().orEmpty()
             if (n.isBlank()) null else CastMember(name = n)
         }
-        val director = (obj["director"] as? JsonArray).orEmpty()
+
+        val directorFromArray = (obj["director"] as? JsonArray).orEmpty()
             .mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf { d -> d.isNotBlank() } }
+        val directorFromString = (obj["director"] as? JsonPrimitive)?.contentOrNull
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val directorFromLinks = (obj["links"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val linkObj = el as? JsonObject ?: return@mapNotNull null
+            val cat = linkObj["category"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (cat.equals("Directors", true) || cat.equals("Director", true)) {
+                linkObj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+            } else null
+        }
+        val director = (directorFromArray + directorFromString + directorFromLinks).distinct()
+
+        val ignoredRatings = setOf("n/a", "nr", "movie", "series", "unknown", "")
+        val contentRating = listOf("certification", "ageRating", "rated", "contentRating")
+            .firstNotNullOfOrNull { key ->
+                obj[key]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.takeIf { it.lowercase() !in ignoredRatings }
+            }
+
+        val studios = (obj["productionCompanies"] as? JsonArray).orEmpty().mapNotNull { el ->
+            when (el) {
+                is JsonPrimitive -> el.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                is JsonObject -> el["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                else -> null
+            }
+        }.distinct().take(4)
+
+        val trailers = buildList {
+            (obj["trailers"] as? JsonArray).orEmpty().forEachIndexed { idx, el ->
+                val tObj = el as? JsonObject ?: return@forEachIndexed
+                val ytKey = tObj["source"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (ytKey.isBlank()) return@forEachIndexed
+                val tType = tObj["type"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "Trailer" }
+                add(
+                    com.aritraflix.app.domain.model.TrailerItem(
+                        id = "addon-tr-$ytKey-$idx",
+                        title = tType,
+                        youtubeKey = ytKey,
+                        thumbnailUrl = "https://img.youtube.com/vi/$ytKey/hqdefault.jpg"
+                    )
+                )
+            }
+            if (isEmpty()) {
+                (obj["trailerStreams"] as? JsonArray).orEmpty().forEachIndexed { idx, el ->
+                    val tObj = el as? JsonObject ?: return@forEachIndexed
+                    val ytKey = tObj["ytId"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (ytKey.isBlank()) return@forEachIndexed
+                    val tTitle = tObj["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "Trailer" }
+                    add(
+                        com.aritraflix.app.domain.model.TrailerItem(
+                            id = "addon-ts-$ytKey-$idx",
+                            title = tTitle,
+                            youtubeKey = ytKey,
+                            thumbnailUrl = "https://img.youtube.com/vi/$ytKey/hqdefault.jpg"
+                        )
+                    )
+                }
+            }
+        }.distinctBy { it.youtubeKey }
 
         val tmdbId = obj["moviedb_id"]?.jsonPrimitive?.intOrNull
             ?: obj["moviedb_id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
@@ -168,7 +237,9 @@ object AddonJsonParser {
                 episodeNumber = epNum,
                 title = epTitle,
                 overview = v["overview"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-                thumbnailUrl = v["thumbnail"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
+                thumbnailUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(
+                    v["thumbnail"]?.jsonPrimitive?.contentOrNull
+                ),
                 released = v["released"]?.jsonPrimitive?.contentOrNull?.take(10)
             )
         }
@@ -189,9 +260,15 @@ object AddonJsonParser {
             type = type,
             title = title,
             description = obj["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-            posterUrl = obj["poster"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
-            backdropUrl = obj["background"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
-            logoUrl = obj["logo"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http", true) },
+            posterUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(
+                obj["poster"]?.jsonPrimitive?.contentOrNull
+            ),
+            backdropUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeBackdropUrl(
+                obj["background"]?.jsonPrimitive?.contentOrNull
+            ),
+            logoUrl = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(
+                obj["logo"]?.jsonPrimitive?.contentOrNull
+            ),
             year = year,
             runtimeMinutes = runtimeMin,
             rating = rating,
@@ -200,7 +277,11 @@ object AddonJsonParser {
             director = director,
             seasons = seasons,
             imdbId = imdbId,
-            tmdbId = tmdbId
+            tmdbId = tmdbId,
+            contentRating = contentRating,
+            studios = studios,
+            trailers = trailers,
+            sourceProvider = sourceProvider
         )
     }
 

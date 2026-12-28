@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.data.local.SecureCredentialStore
+import com.aritraflix.app.data.remote.TmdbAuthHelper
+import com.aritraflix.app.data.remote.TmdbKeyType
+import com.aritraflix.app.data.remote.TmdbService
+import com.aritraflix.app.data.remote.TmdbVerificationResult
 import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.AudioDecoderMode
 import com.aritraflix.app.domain.model.DecoderMode
@@ -14,6 +18,7 @@ import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.TorrentProfile
 import com.aritraflix.app.domain.model.TrackingAccountStatus
 import com.aritraflix.app.domain.model.TrackingProvider
+import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.engine.torrent.TorrentEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -24,13 +29,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class TmdbStatusType {
+    IDLE,
+    VALID,
+    INVALID,
+    NETWORK_ERROR
+}
+
 data class SettingsUiState(
     val cacheSizeBytes: Long = 0L,
     val tmdbKeyDraft: String = "",
+    val isTestingTmdb: Boolean = false,
+    val tmdbStatusType: TmdbStatusType = TmdbStatusType.IDLE,
+    val tmdbStatusMessage: String? = null,
+    val tmdbKeyTypeLabel: String? = null,
+    val tmdbVerifiedTick: Long = 0L,
     val traktClientIdDraft: String = "",
     val traktClientSecretDraft: String = "",
     val simklClientIdDraft: String = "",
@@ -46,6 +64,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesStore: PreferencesStore,
     private val credentials: SecureCredentialStore,
     private val trackingRepository: TrackingRepository,
+    private val addonRepository: AddonRepository,
+    private val tmdbService: TmdbService,
     private val torrentEngine: TorrentEngine
 ) : ViewModel() {
 
@@ -64,6 +84,8 @@ class SettingsViewModel @Inject constructor(
         SettingsUiState(
             cacheSizeBytes = torrentEngine.getCacheSizeBytes(),
             tmdbKeyDraft = credentials.tmdbApiKey,
+            tmdbKeyTypeLabel = TmdbAuthHelper.detectKeyType(credentials.tmdbApiKey)
+                .takeIf { it != TmdbKeyType.NONE }?.displayLabel,
             traktClientIdDraft = credentials.traktClientId,
             traktClientSecretDraft = credentials.traktClientSecret,
             simklClientIdDraft = credentials.simklClientId
@@ -72,6 +94,25 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val saved = preferencesStore.settingsFlow.first()
+            val storedKey = credentials.tmdbApiKey
+            val keyType = TmdbAuthHelper.detectKeyType(storedKey)
+            if (keyType != TmdbKeyType.NONE && saved.lastTmdbCheckAt > 0L) {
+                _uiState.value = _uiState.value.copy(
+                    tmdbStatusType = if (saved.tmdbKeyVerified) TmdbStatusType.VALID else TmdbStatusType.INVALID,
+                    tmdbStatusMessage = if (saved.tmdbKeyVerified) {
+                        "TMDB connected • Valid key"
+                    } else {
+                        "Invalid TMDB key or token. Check your API settings."
+                    },
+                    tmdbKeyTypeLabel = keyType.displayLabel
+                )
+            }
+        }
+    }
 
     fun setDecoderMode(mode: DecoderMode) {
         viewModelScope.launch { preferencesStore.setDecoderMode(mode) }
@@ -201,16 +242,98 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTmdbEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferencesStore.setTmdbEnrichmentEnabled(enabled) }
+        viewModelScope.launch {
+            preferencesStore.setTmdbEnrichmentEnabled(enabled)
+            addonRepository.clearMetadataAndSearchCaches()
+        }
     }
 
     fun updateTmdbKey(value: String) {
-        _uiState.value = _uiState.value.copy(tmdbKeyDraft = value)
+        val detected = TmdbAuthHelper.detectKeyType(value)
+        _uiState.value = _uiState.value.copy(
+            tmdbKeyDraft = value,
+            tmdbKeyTypeLabel = detected.takeIf { it != TmdbKeyType.NONE }?.displayLabel,
+            tmdbStatusType = TmdbStatusType.IDLE,
+            tmdbStatusMessage = null
+        )
     }
 
     fun saveTmdbKey() {
-        credentials.tmdbApiKey = _uiState.value.tmdbKeyDraft
-        _uiState.value = _uiState.value.copy(statusMessage = "TMDB API key saved securely.", isErrorStatus = false)
+        val normalized = TmdbAuthHelper.normalizeCredential(_uiState.value.tmdbKeyDraft)
+        credentials.tmdbApiKey = normalized
+        addonRepository.clearMetadataAndSearchCaches()
+        _uiState.value = _uiState.value.copy(
+            tmdbKeyDraft = normalized,
+            tmdbKeyTypeLabel = TmdbAuthHelper.detectKeyType(normalized)
+                .takeIf { it != TmdbKeyType.NONE }?.displayLabel,
+            statusMessage = if (normalized.isBlank()) "TMDB credential cleared." else "TMDB credential saved securely.",
+            isErrorStatus = false
+        )
+        if (normalized.isNotBlank()) {
+            testTmdbConnection()
+        } else {
+            viewModelScope.launch {
+                preferencesStore.setTmdbVerificationState(verified = false, checkedAtMs = 0L, bumpConfigVersion = true)
+            }
+            _uiState.value = _uiState.value.copy(
+                tmdbStatusType = TmdbStatusType.IDLE,
+                tmdbStatusMessage = null
+            )
+        }
+    }
+
+    fun testTmdbConnection() {
+        if (_uiState.value.isTestingTmdb) return
+        val candidate = TmdbAuthHelper.normalizeCredential(
+            _uiState.value.tmdbKeyDraft.ifBlank { credentials.tmdbApiKey }
+        )
+        _uiState.value = _uiState.value.copy(
+            isTestingTmdb = true,
+            tmdbKeyDraft = candidate,
+            tmdbStatusType = TmdbStatusType.IDLE,
+            tmdbStatusMessage = null
+        )
+        viewModelScope.launch {
+            val result = tmdbService.verifyCredential(candidate)
+            val now = System.currentTimeMillis()
+            when (result) {
+                is TmdbVerificationResult.Valid -> {
+                    credentials.tmdbApiKey = candidate
+                    addonRepository.clearMetadataAndSearchCaches()
+                    preferencesStore.setTmdbVerificationState(
+                        verified = true,
+                        checkedAtMs = now,
+                        bumpConfigVersion = true
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        isTestingTmdb = false,
+                        tmdbStatusType = TmdbStatusType.VALID,
+                        tmdbStatusMessage = "TMDB connected • Valid key",
+                        tmdbKeyTypeLabel = result.keyType.displayLabel,
+                        tmdbVerifiedTick = _uiState.value.tmdbVerifiedTick + 1L
+                    )
+                }
+                is TmdbVerificationResult.Invalid -> {
+                    preferencesStore.setTmdbVerificationState(
+                        verified = false,
+                        checkedAtMs = now,
+                        bumpConfigVersion = false
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        isTestingTmdb = false,
+                        tmdbStatusType = TmdbStatusType.INVALID,
+                        tmdbStatusMessage = result.message
+                    )
+                }
+                is TmdbVerificationResult.NetworkError -> {
+                    _uiState.value = _uiState.value.copy(
+                        isTestingTmdb = false,
+                        tmdbStatusType = TmdbStatusType.NETWORK_ERROR,
+                        tmdbStatusMessage = result.message
+                    )
+                }
+            }
+        }
     }
 
     fun updateTraktDrafts(id: String, secret: String) {

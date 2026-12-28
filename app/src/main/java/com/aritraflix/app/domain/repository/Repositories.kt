@@ -27,7 +27,13 @@ interface AddonRepository {
     suspend fun fetchHomeCatalogRows(): List<CatalogRow>
     suspend fun searchCatalogs(query: String): List<CatalogItem>
     fun observeSearchProgressive(query: String): Flow<List<CatalogItem>>
-    suspend fun fetchMeta(type: MediaType, id: String, preferredAddonUrl: String? = null): MediaDetails?
+    suspend fun fetchMeta(
+        type: MediaType,
+        id: String,
+        preferredAddonUrl: String? = null,
+        forceRefresh: Boolean = false
+    ): MediaDetails?
+    fun clearMetadataAndSearchCaches()
     fun getCachedStreams(type: MediaType, id: String): List<StreamSource>?
     fun observeStreamsProgressive(type: MediaType, id: String, forceRefresh: Boolean = false): Flow<StreamSearchProgress>
     suspend fun fetchStreams(type: MediaType, id: String): List<StreamSource>
@@ -38,6 +44,7 @@ interface WatchHistoryRepository {
     fun observeProgress(mediaId: String, episodeId: String? = null): Flow<WatchProgress?>
     fun observeAllProgress(): Flow<List<WatchProgress>>
     suspend fun saveProgress(progress: WatchProgress)
+    suspend fun updatePosterUrl(mediaId: String, posterUrl: String)
     suspend fun getProgress(mediaId: String, episodeId: String? = null): WatchProgress?
     fun observeWatchedStatus(mediaId: String, episodeId: String? = null): Flow<Boolean>
     suspend fun setWatchedStatus(status: WatchedStatus)
@@ -92,6 +99,7 @@ interface LibraryRepository {
     suspend fun deletePlaylist(playlistId: String)
     suspend fun addItemToPlaylist(playlistId: String, item: com.aritraflix.app.domain.model.PlaylistItem)
     suspend fun removeItemFromPlaylist(playlistId: String, mediaId: String)
+    suspend fun updatePosterUrl(mediaId: String, posterUrl: String)
     suspend fun recordPlaybackDelta(
         mediaId: String,
         episodeId: String?,

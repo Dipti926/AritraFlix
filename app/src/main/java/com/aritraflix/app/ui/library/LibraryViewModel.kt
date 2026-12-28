@@ -2,6 +2,8 @@ package com.aritraflix.app.ui.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aritraflix.app.core.PosterUrlResolver
+import com.aritraflix.app.data.remote.TmdbService
 import com.aritraflix.app.domain.model.LibraryFilter
 import com.aritraflix.app.domain.model.LibraryStats
 import com.aritraflix.app.domain.model.MediaType
@@ -10,6 +12,7 @@ import com.aritraflix.app.domain.model.TrackingAccountStatus
 import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.domain.model.WatchStatsRecord
 import com.aritraflix.app.domain.model.WatchedStatus
+import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.repository.LibraryRepository
 import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.domain.repository.WatchHistoryRepository
@@ -20,8 +23,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 data class LibraryTitleEntry(
@@ -54,7 +59,9 @@ data class LibraryUiState(
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val watchHistoryRepository: WatchHistoryRepository,
-    private val trackingRepository: TrackingRepository
+    private val trackingRepository: TrackingRepository,
+    private val addonRepository: AddonRepository,
+    private val tmdbService: TmdbService
 ) : ViewModel() {
 
     private val filterFlow = MutableStateFlow(LibraryFilter.ALL)
@@ -62,6 +69,7 @@ class LibraryViewModel @Inject constructor(
     private val syncMessageFlow = MutableStateFlow<String?>(null)
     private val showCreateDialogFlow = MutableStateFlow(false)
     private val openedPlaylistIdFlow = MutableStateFlow<String?>(null)
+    private val attemptedPosterKeys = ConcurrentHashMap.newKeySet<String>()
 
     private data class CoreData(
         val playlists: List<Playlist>,
@@ -116,34 +124,48 @@ class LibraryViewModel @Inject constructor(
             data.progress.filter { it.progressFraction >= 0.85f }.forEach { add(it.mediaId) }
         }
 
-        // Deduplicate by mediaId keeping most recently updated entry
+        // Deduplicate by mediaId keeping most recently updated entry and best available poster
         val mergedByMedia = LinkedHashMap<String, LibraryTitleEntry>()
         data.progress.sortedByDescending { it.updatedAtMs }.forEach { prog ->
-            if (prog.mediaId !in mergedByMedia) {
+            val existing = mergedByMedia[prog.mediaId]
+            val resolvedPoster = PosterUrlResolver.resolve(
+                rawUrl = prog.posterUrl ?: existing?.posterUrl,
+                mediaId = prog.mediaId
+            )
+            if (existing == null) {
                 mergedByMedia[prog.mediaId] = LibraryTitleEntry(
                     mediaId = prog.mediaId,
                     mediaType = prog.mediaType,
                     title = prog.title,
-                    posterUrl = prog.posterUrl,
+                    posterUrl = resolvedPoster,
                     progressFraction = prog.progressFraction,
                     qualityLabel = qualityByMedia[prog.mediaId],
                     isCompleted = prog.mediaId in finishedIds,
                     updatedAtMs = prog.updatedAtMs
                 )
+            } else if (existing.posterUrl.isNullOrBlank() && !resolvedPoster.isNullOrBlank()) {
+                mergedByMedia[prog.mediaId] = existing.copy(posterUrl = resolvedPoster)
             }
         }
         data.statsRecords.sortedByDescending { it.updatedAtMs }.forEach { rec ->
-            if (rec.mediaId !in mergedByMedia) {
+            val existing = mergedByMedia[rec.mediaId]
+            val resolvedPoster = PosterUrlResolver.resolve(
+                rawUrl = rec.posterUrl ?: existing?.posterUrl,
+                mediaId = rec.mediaId
+            )
+            if (existing == null) {
                 mergedByMedia[rec.mediaId] = LibraryTitleEntry(
                     mediaId = rec.mediaId,
                     mediaType = rec.mediaType,
                     title = rec.title,
-                    posterUrl = rec.posterUrl,
+                    posterUrl = resolvedPoster,
                     progressFraction = if (rec.isCompleted) 1f else 0f,
                     qualityLabel = rec.qualityLabel,
                     isCompleted = rec.mediaId in finishedIds,
                     updatedAtMs = rec.updatedAtMs
                 )
+            } else if (existing.posterUrl.isNullOrBlank() && !resolvedPoster.isNullOrBlank()) {
+                mergedByMedia[rec.mediaId] = existing.copy(posterUrl = resolvedPoster)
             }
         }
 
@@ -172,6 +194,59 @@ class LibraryViewModel @Inject constructor(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             libraryRepository.ensureDefaultWatchlistSeeded()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(uiState, tmdbService.tmdbConfigVersion) { state, version ->
+                state to version
+            }.collect { (state, version) ->
+                enrichMissingPosters(state, version)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            tmdbService.tmdbConfigVersion.drop(1).collect { version ->
+                attemptedPosterKeys.clear()
+                enrichMissingPosters(uiState.value, version)
+            }
+        }
+    }
+
+    private suspend fun enrichMissingPosters(state: LibraryUiState, tmdbVersion: Long) {
+        val candidates = buildList {
+            state.currentlyWatching.forEach { add(Triple(it.mediaId, it.mediaType, it.posterUrl to null)) }
+            state.completedTitles.forEach { add(Triple(it.mediaId, it.mediaType, it.posterUrl to null)) }
+            state.playlists.flatMap { it.items }.forEach {
+                add(Triple(it.mediaId, it.mediaType, it.posterUrl to it.tmdbId))
+            }
+        }.distinctBy { it.first }
+            .filter { (_, _, pair) ->
+                val norm = PosterUrlResolver.normalizeUrl(pair.first)
+                norm == null || norm.contains("metahub.space")
+            }
+            .take(24)
+
+        if (candidates.isEmpty()) return
+        val cachedHome = runCatching {
+            addonRepository.getCachedHomeCatalogRows()
+                .asSequence()
+                .flatMap { it.items.asSequence() }
+                .associateBy { it.id }
+        }.getOrDefault(emptyMap())
+
+        for ((mediaId, mediaType, pair) in candidates) {
+            val attemptKey = "$mediaId:$tmdbVersion"
+            if (!attemptedPosterKeys.add(attemptKey)) continue
+            val fromHome = cachedHome[mediaId]?.posterUrl ?: cachedHome[mediaId]?.backdropUrl
+            val fromTmdb = if (fromHome.isNullOrBlank()) {
+                tmdbService.resolvePosterAndBackdrop(mediaId, mediaType, pair.second).first
+            } else null
+            val best = PosterUrlResolver.normalizeUrl(fromHome)
+                ?: PosterUrlResolver.normalizeUrl(fromTmdb)
+                ?: if (pair.first.isNullOrBlank()) PosterUrlResolver.metahubPosterUrl(mediaId) else null
+
+            if (!best.isNullOrBlank() && best != pair.first) {
+                runCatching { watchHistoryRepository.updatePosterUrl(mediaId, best) }
+                runCatching { libraryRepository.updatePosterUrl(mediaId, best) }
+            }
         }
     }
 

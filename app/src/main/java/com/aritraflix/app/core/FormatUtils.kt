@@ -194,4 +194,31 @@ object FormatUtils {
             "${base.trimEnd('/')}/manifest.json"
         }
     }
+
+    private val hoursMinutesRegex = Regex("""(\d+)\s*h(?:ours?|rs?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?""", RegexOption.IGNORE_CASE)
+    private val minutesRegex = Regex("""(\d+)\s*(?:m|min|mins|minute|minutes)?\b""", RegexOption.IGNORE_CASE)
+
+    fun formatRuntimeMinutes(minutes: Int?): String? {
+        if (minutes == null || minutes <= 0) return null
+        return if (minutes >= 60) {
+            val h = minutes / 60
+            val m = minutes % 60
+            if (m == 0) "${h}h" else "${h}h ${m}m"
+        } else {
+            "${minutes}m"
+        }
+    }
+
+    fun parseRuntimeMinutes(raw: String?): Int? {
+        val clean = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val hm = hoursMinutesRegex.find(clean)
+        if (hm != null) {
+            val hours = hm.groupValues[1].toIntOrNull() ?: 0
+            val mins = hm.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+            val total = hours * 60 + mins
+            return total.takeIf { it > 0 }
+        }
+        val m = minutesRegex.find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return m?.takeIf { it > 0 }
+    }
 }

@@ -152,7 +152,10 @@ fun AritraFlixNavHost(
                 )
             }
             composable(BottomTab.LIBRARY.route) {
-                LibraryScreen(onOpenDetail = openDetail)
+                LibraryScreen(
+                    onOpenDetail = openDetail,
+                    onOpenItem = openDetailItem
+                )
             }
             composable(BottomTab.ADDONS.route) {
                 AddonsScreen()
@@ -189,7 +192,8 @@ fun AritraFlixNavHost(
                     mediaId = id,
                     preferredAddonUrl = addon,
                     onBack = { navController.popBackStack() },
-                    onPlay = openPlayer
+                    onPlay = openPlayer,
+                    onOpenItem = openDetailItem
                 )
             }
             composable("player") {

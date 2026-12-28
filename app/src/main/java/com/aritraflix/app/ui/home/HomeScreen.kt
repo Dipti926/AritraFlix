@@ -329,8 +329,10 @@ private fun ExpressiveHeroBanner(
             .height(540.dp)
     ) {
         // Full-bleed hero artwork
-        AsyncImage(
-            model = hero.backdropUrl ?: hero.posterUrl,
+        com.aritraflix.app.ui.components.AritraPosterImage(
+            posterUrl = hero.backdropUrl ?: hero.posterUrl,
+            backdropUrl = hero.posterUrl,
+            mediaId = hero.id,
             contentDescription = hero.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -792,8 +794,9 @@ private fun NowWatchingCard(
                 .height(222.dp)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = entry.posterUrl,
+                com.aritraflix.app.ui.components.AritraPosterImage(
+                    posterUrl = entry.posterUrl,
+                    mediaId = entry.mediaId,
                     contentDescription = entry.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

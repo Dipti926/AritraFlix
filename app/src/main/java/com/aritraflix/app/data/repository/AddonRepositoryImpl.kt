@@ -2,15 +2,17 @@ package com.aritraflix.app.data.repository
 
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
+import com.aritraflix.app.core.PosterUrlResolver
 import com.aritraflix.app.data.local.AddonDao
 import com.aritraflix.app.data.local.AddonEntity
 import com.aritraflix.app.data.local.HomeCatalogCache
-import com.aritraflix.app.data.local.PreferencesStore
-import com.aritraflix.app.data.local.SecureCredentialStore
+import com.aritraflix.app.data.local.MediaDetailsCache
+import com.aritraflix.app.data.local.PlaylistDao
+import com.aritraflix.app.data.local.WatchProgressDao
 import com.aritraflix.app.data.remote.AddonApi
 import com.aritraflix.app.data.remote.AddonJsonParser
-import com.aritraflix.app.data.remote.TmdbApi
 import com.aritraflix.app.data.remote.TmdbMetadataMerger
+import com.aritraflix.app.data.remote.TmdbService
 import com.aritraflix.app.domain.model.AddonConfig
 import com.aritraflix.app.domain.model.AddonManifest
 import com.aritraflix.app.domain.model.AddonStreamStatus
@@ -22,6 +24,7 @@ import com.aritraflix.app.domain.model.StreamSearchProgress
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.repository.AddonRepository
+import com.aritraflix.app.domain.usecase.SearchRelevanceRanker
 import dagger.Lazy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -29,7 +32,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -50,22 +52,50 @@ private data class CachedStreamEntry(
     val timestampMs: Long
 )
 
+private data class CachedMetaEntry(
+    val details: MediaDetails,
+    val timestampMs: Long,
+    val tmdbVersion: Long
+)
+
 @Singleton
 class AddonRepositoryImpl @Inject constructor(
     private val addonDaoLazy: Lazy<AddonDao>,
     private val addonApiLazy: Lazy<AddonApi>,
-    private val tmdbApiLazy: Lazy<TmdbApi>,
+    private val tmdbService: TmdbService,
     private val homeCatalogCache: HomeCatalogCache,
-    private val preferencesStore: PreferencesStore,
-    private val secureCredentialStore: SecureCredentialStore,
+    private val mediaDetailsCache: MediaDetailsCache,
+    private val watchProgressDaoLazy: Lazy<WatchProgressDao>,
+    private val playlistDaoLazy: Lazy<PlaylistDao>,
     private val json: Json
 ) : AddonRepository {
 
     private val addonDao: AddonDao get() = addonDaoLazy.get()
     private val addonApi: AddonApi get() = addonApiLazy.get()
-    private val tmdbApi: TmdbApi get() = tmdbApiLazy.get()
+    private val watchProgressDao: WatchProgressDao get() = watchProgressDaoLazy.get()
+    private val playlistDao: PlaylistDao get() = playlistDaoLazy.get()
 
     private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
+    private val searchCache = ConcurrentHashMap<String, Pair<List<CatalogItem>, Long>>()
+    private val metaCache = ConcurrentHashMap<String, CachedMetaEntry>()
+
+    @Volatile
+    private var lastSeenTmdbVersion: Long = 0L
+
+    override fun clearMetadataAndSearchCaches() {
+        searchCache.clear()
+        metaCache.clear()
+        tmdbService.clearPosterCache()
+    }
+
+    private fun syncCachesWithTmdbVersion(currentVersion: Long) {
+        if (currentVersion != lastSeenTmdbVersion) {
+            lastSeenTmdbVersion = currentVersion
+            searchCache.clear()
+            metaCache.clear()
+            tmdbService.clearPosterCache()
+        }
+    }
 
     override fun observeAddons(): Flow<List<AddonConfig>> =
         addonDao.observeAll().map { entities -> entities.mapNotNull { it.toDomainOrNull() } }
@@ -193,6 +223,7 @@ class AddonRepositoryImpl @Inject constructor(
             )
             addonDao.upsert(entity)
             streamCache.clear()
+            searchCache.clear()
             AddonConfig(
                 manifestUrl = normalized,
                 manifest = manifest,
@@ -206,11 +237,13 @@ class AddonRepositoryImpl @Inject constructor(
     override suspend fun removeAddon(manifestUrl: String) = withContext(Dispatchers.IO) {
         addonDao.delete(manifestUrl)
         streamCache.clear()
+        searchCache.clear()
     }
 
     override suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         addonDao.setEnabled(manifestUrl, enabled)
         streamCache.clear()
+        searchCache.clear()
     }
 
     override suspend fun moveAddon(manifestUrl: String, direction: Int) = withContext(Dispatchers.IO) {
@@ -231,8 +264,6 @@ class AddonRepositoryImpl @Inject constructor(
         latest
     }
 
-    private val searchCache = ConcurrentHashMap<String, Pair<List<CatalogItem>, Long>>()
-
     override suspend fun searchCatalogs(query: String): List<CatalogItem> = withContext(Dispatchers.IO) {
         var latest = emptyList<CatalogItem>()
         observeSearchProgressive(query).collect { latest = it }
@@ -245,7 +276,9 @@ class AddonRepositoryImpl @Inject constructor(
             send(emptyList())
             return@channelFlow
         }
-        val cacheKey = clean.lowercase()
+        val tmdbVersion = tmdbService.tmdbConfigVersion.value
+        syncCachesWithTmdbVersion(tmdbVersion)
+        val cacheKey = "$tmdbVersion:${clean.lowercase()}"
         val cachedQuery = searchCache[cacheKey]
         if (cachedQuery != null && System.currentTimeMillis() - cachedQuery.second <= SEARCH_CACHE_TTL_MS) {
             send(cachedQuery.first)
@@ -253,86 +286,144 @@ class AddonRepositoryImpl @Inject constructor(
         }
 
         val mutex = Mutex()
-        val seenKeys = LinkedHashSet<String>()
-        val merged = ArrayList<CatalogItem>()
+        val rawPool = ArrayList<CatalogItem>()
 
-        // 1. Instant local match from cached home catalog rows (< 5ms)
-        val localMatches = runCatching {
-            homeCatalogCache.load()
-                .asSequence()
-                .flatMap { it.items.asSequence() }
-                .filter { it.title.contains(clean, ignoreCase = true) }
-                .distinctBy { "${it.type.apiValue}:${it.id}" }
-                .take(40)
-                .toList()
+        // 1. Instant local cache matches (Home catalog cache, Continue Watching, Library playlists)
+        val localPool = runCatching {
+            val fromHome = homeCatalogCache.load().flatMap { it.items }
+            val fromProgress = watchProgressDao.getAll().map {
+                CatalogItem(
+                    id = it.mediaId,
+                    type = MediaType.fromApi(it.mediaType),
+                    title = it.title,
+                    posterUrl = PosterUrlResolver.resolve(rawUrl = it.posterUrl, mediaId = it.mediaId)
+                )
+            }
+            val fromPlaylists = playlistDao.getAllItems().map {
+                CatalogItem(
+                    id = it.mediaId,
+                    type = MediaType.fromApi(it.mediaType),
+                    title = it.title,
+                    posterUrl = PosterUrlResolver.resolve(
+                        rawUrl = it.posterUrl,
+                        imdbId = it.imdbId,
+                        backdropUrl = it.backdropUrl,
+                        mediaId = it.mediaId
+                    ),
+                    backdropUrl = it.backdropUrl,
+                    year = it.year,
+                    rating = it.rating,
+                    genres = it.genresCsv.split(',').map { g -> g.trim() }.filter { g -> g.isNotBlank() }
+                )
+            }
+            fromHome + fromProgress + fromPlaylists
         }.getOrDefault(emptyList())
 
-        if (localMatches.isNotEmpty()) {
-            mutex.withLock {
-                localMatches.forEach { item ->
-                    val k = "${item.type.apiValue}:${item.id}"
-                    if (seenKeys.add(k)) merged.add(item)
-                }
-            }
-            send(localMatches)
+        val initialRanked = SearchRelevanceRanker.rankAndDeduplicate(clean, localPool)
+        if (initialRanked.isNotEmpty()) {
+            mutex.withLock { rawPool.addAll(initialRanked) }
+            send(initialRanked)
         }
 
-        // 2. Parallel progressive fetch across every enabled searchable add-on
+        // 2. Parallel remote search strictly against real search endpoints (never unfiltered trending!)
         val encoded = URLEncoder.encode(clean, StandardCharsets.UTF_8.name()).replace("+", "%20")
         val enabled = addonDao.getAll()
             .filter { it.isEnabled }
             .mapNotNull { it.toDomainOrNull() }
             .filter { it.manifest.supportsCatalog }
 
+        val searchableTargets = enabled.flatMap { addon ->
+            addon.manifest.catalogs
+                .filter { it.supportsSearch }
+                .map { cat -> addon to cat }
+        }
+        val tmdbActive = tmdbService.isEnrichmentActive()
+        val hasAnyCinemetaTarget = searchableTargets.any { (addon, _) ->
+            addon.baseUrl.contains("cinemeta", ignoreCase = true)
+        }
+
+        val emitRankedBatch: suspend (List<CatalogItem>) -> Unit = { incoming ->
+            if (incoming.isNotEmpty()) {
+                val ranked = mutex.withLock {
+                    rawPool.addAll(incoming)
+                    SearchRelevanceRanker.rankAndDeduplicate(clean, rawPool)
+                }
+                send(ranked)
+            }
+        }
+
         coroutineScope {
-            enabled.forEach { addon ->
-                val searchable = addon.manifest.catalogs.filter { it.supportsSearch }
-                val targets = searchable.ifEmpty { addon.manifest.catalogs.take(2) }
-                targets.forEach { cat ->
+            searchableTargets.forEach { (addon, cat) ->
+                launch {
+                    val url = "${addon.baseUrl}/catalog/${encodeSeg(cat.type)}/${encodeSeg(cat.id)}/search=$encoded.json"
+                    val raw = runCatching { getText(url) }.getOrNull().orEmpty()
+                    if (raw.isBlank()) return@launch
+                    val items = AddonJsonParser.parseCatalog(raw, addon.manifestUrl)
+                    emitRankedBatch(items)
+                }
+            }
+
+            if (tmdbActive) {
+                launch {
+                    val tmdbResults = tmdbService.searchMulti(clean)
+                    emitRankedBatch(tmdbResults)
+                }
+            }
+
+            // Always include Cinemeta search when no enabled addon exposes a searchable catalog (e.g. default Nuvio)
+            if (searchableTargets.isEmpty() || !hasAnyCinemetaTarget) {
+                listOf("movie", "series").forEach { mediaType ->
                     launch {
-                        val url = "${addon.baseUrl}/catalog/${encodeSeg(cat.type)}/${encodeSeg(cat.id)}/search=$encoded.json"
+                        val url = "${Constants.PUBLIC_CINEMETA_BASE_URL}/catalog/$mediaType/top/search=$encoded.json"
                         val raw = runCatching { getText(url) }.getOrNull().orEmpty()
                         if (raw.isBlank()) return@launch
-                        val items = AddonJsonParser.parseCatalog(raw, addon.manifestUrl)
-                        if (items.isEmpty()) return@launch
-                        val snapshot = mutex.withLock {
-                            var added = false
-                            items.forEach { item ->
-                                val k = "${item.type.apiValue}:${item.id}"
-                                if (seenKeys.add(k)) {
-                                    merged.add(item)
-                                    added = true
-                                }
-                            }
-                            if (added) merged.toList() else null
-                        }
-                        if (snapshot != null) {
-                            send(snapshot)
-                        }
+                        val items = AddonJsonParser.parseCatalog(raw, "${Constants.PUBLIC_CINEMETA_BASE_URL}/manifest.json")
+                        emitRankedBatch(items)
                     }
                 }
             }
         }
 
-        val finalResults = mutex.withLock { merged.toList() }
+        val finalResults = mutex.withLock {
+            SearchRelevanceRanker.rankAndDeduplicate(clean, rawPool)
+        }
         if (finalResults.isNotEmpty()) {
             searchCache[cacheKey] = finalResults to System.currentTimeMillis()
-        } else if (localMatches.isEmpty()) {
+            send(finalResults)
+        } else if (initialRanked.isEmpty()) {
             send(emptyList())
         }
     }.flowOn(Dispatchers.IO)
 
-    private val metaCache = ConcurrentHashMap<String, Pair<MediaDetails, Long>>()
-
     override suspend fun fetchMeta(
         type: MediaType,
         id: String,
-        preferredAddonUrl: String?
+        preferredAddonUrl: String?,
+        forceRefresh: Boolean
     ): MediaDetails? = withContext(Dispatchers.IO) {
+        val tmdbVersion = tmdbService.tmdbConfigVersion.value
+        syncCachesWithTmdbVersion(tmdbVersion)
+        val tmdbActive = tmdbService.isEnrichmentActive()
         val cacheKey = "${type.apiValue}:$id"
-        val cached = metaCache[cacheKey]
-        if (cached != null && System.currentTimeMillis() - cached.second <= META_CACHE_TTL_MS) {
-            return@withContext cached.first
+
+        if (!forceRefresh) {
+            val mem = metaCache[cacheKey]
+            if (
+                mem != null &&
+                System.currentTimeMillis() - mem.timestampMs <= META_CACHE_TTL_MS &&
+                (!tmdbActive || mem.details.isTmdbEnriched || mem.tmdbVersion == tmdbVersion)
+            ) {
+                return@withContext mem.details
+            }
+            val disk = mediaDetailsCache.get(
+                key = cacheKey,
+                currentTmdbVersion = tmdbVersion,
+                requireTmdbIfActive = tmdbActive
+            )
+            if (disk != null) {
+                metaCache[cacheKey] = CachedMetaEntry(disk, System.currentTimeMillis(), tmdbVersion)
+                return@withContext disk
+            }
         }
 
         val enabled = addonDao.getAll()
@@ -344,31 +435,124 @@ class AddonRepositoryImpl @Inject constructor(
             enabled.sortedByDescending { it.manifestUrl == preferredAddonUrl }
         } else enabled
 
-        // Query preferred addon first, and race fallbacks in parallel so slow addons never stall Detail
+        val explicitTmdbId = PosterUrlResolver.extractTmdbId(id)
+        val explicitImdbId = PosterUrlResolver.extractImdbId(id)
+
+        var baseDetails: MediaDetails?
+        var tmdbDto: com.aritraflix.app.data.remote.TmdbDetailsResponse?
+
+        if (explicitTmdbId != null && tmdbActive) {
+            // Item came from TMDB search or "More like this": resolve TMDB first to discover IMDb ID
+            tmdbDto = tmdbService.fetchFullDetails(type, id, imdbId = null, tmdbId = explicitTmdbId)
+            val discoveredImdb = PosterUrlResolver.extractImdbId(tmdbDto?.externalIds?.imdbId)
+            baseDetails = if (discoveredImdb != null) {
+                val addonMeta = fetchAddonMeta(type, discoveredImdb, ordered, preferredAddonUrl)
+                if (addonMeta != null && !needsCinemetaFill(addonMeta)) {
+                    addonMeta
+                } else {
+                    val cinemeta = fetchCinemetaMeta(type, discoveredImdb)
+                    TmdbMetadataMerger.mergeAddonFallback(addonMeta, cinemeta)
+                }
+            } else null
+        } else {
+            // Fetch addon metadata and full TMDB details concurrently
+            coroutineScope {
+                val addonDeferred = async { fetchAddonMeta(type, id, ordered, preferredAddonUrl) }
+                val tmdbDeferred = async {
+                    if (tmdbActive) {
+                        tmdbService.fetchFullDetails(type, id, imdbId = explicitImdbId, tmdbId = null)
+                    } else null
+                }
+                baseDetails = addonDeferred.await()
+                tmdbDto = tmdbDeferred.await()
+            }
+
+            // Fill missing fields (Director, Runtime, Content Rating, Cast, Seasons) via Cinemeta fallback
+            val currentBase = baseDetails
+            val currentTmdb = tmdbDto
+            val effectiveImdb = PosterUrlResolver.extractImdbId(currentBase?.imdbId)
+                ?: explicitImdbId
+                ?: PosterUrlResolver.extractImdbId(currentTmdb?.externalIds?.imdbId)
+            val usedCinemetaAlready = currentBase?.sourceProvider.equals("Cinemeta", ignoreCase = true)
+            if (effectiveImdb != null && !usedCinemetaAlready && (currentBase == null || needsCinemetaFill(currentBase))) {
+                val cinemeta = fetchCinemetaMeta(type, effectiveImdb)
+                baseDetails = TmdbMetadataMerger.mergeAddonFallback(currentBase, cinemeta)
+            }
+        }
+
+        val finalTmdb = tmdbDto
+        val finalBase = baseDetails
+        val enriched = if (finalTmdb != null) {
+            val seedBase = finalBase ?: MediaDetails(
+                id = id,
+                type = type,
+                title = (finalTmdb.title ?: finalTmdb.name).orEmpty(),
+                imdbId = PosterUrlResolver.extractImdbId(finalTmdb.externalIds?.imdbId),
+                tmdbId = finalTmdb.id,
+                sourceProvider = "TMDB"
+            )
+            val seasonsMap = if (type == MediaType.SERIES && seedBase.seasons.isNotEmpty()) {
+                val targetTmdbId = finalTmdb.id
+                coroutineScope {
+                    seedBase.seasons.take(5).map { season ->
+                        async {
+                            val s = tmdbService.fetchSeason(targetTmdbId, season.seasonNumber)
+                            if (s != null) season.seasonNumber to s else null
+                        }
+                    }.awaitAll().filterNotNull().toMap()
+                }
+            } else emptyMap()
+            TmdbMetadataMerger.merge(seedBase, finalTmdb, seasonsMap).copy(id = id)
+        } else {
+            finalBase?.copy(id = id)
+        } ?: return@withContext null
+
+        metaCache[cacheKey] = CachedMetaEntry(enriched, System.currentTimeMillis(), tmdbVersion)
+        mediaDetailsCache.put(cacheKey, enriched, tmdbVersion)
+        enriched
+    }
+
+    private fun needsCinemetaFill(details: MediaDetails): Boolean =
+        details.director.isEmpty() ||
+            details.runtimeMinutes == null ||
+            details.runtimeMinutes <= 0 ||
+            details.description.isBlank() ||
+            details.cast.isEmpty() ||
+            details.contentRating.isNullOrBlank() ||
+            (details.type == MediaType.SERIES && details.seasons.isEmpty())
+
+    private suspend fun fetchAddonMeta(
+        type: MediaType,
+        id: String,
+        ordered: List<AddonConfig>,
+        preferredAddonUrl: String?
+    ): MediaDetails? {
         val preferred = ordered.firstOrNull { !preferredAddonUrl.isNullOrBlank() && it.manifestUrl == preferredAddonUrl }
-        var baseDetails: MediaDetails? = if (preferred != null) {
+        var found: MediaDetails? = if (preferred != null) {
             val url = "${preferred.baseUrl}/meta/${type.apiValue}/${encodeSeg(id)}.json"
             val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-            if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw) else null
+            if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw, preferred.manifest.name) else null
         } else null
 
-        if (baseDetails == null) {
+        if (found == null) {
             val remaining = if (preferred != null) ordered.drop(1) else ordered
-            baseDetails = coroutineScope {
+            found = coroutineScope {
                 remaining.map { addon ->
                     async {
                         val url = "${addon.baseUrl}/meta/${type.apiValue}/${encodeSeg(id)}.json"
                         val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-                        if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw) else null
+                        if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw, addon.manifest.name) else null
                     }
                 }.awaitAll().firstOrNull { it != null }
             }
         }
+        return found
+    }
 
-        val details = baseDetails ?: return@withContext null
-        val enriched = enrichWithTmdbIfEnabled(details)
-        metaCache[cacheKey] = enriched to System.currentTimeMillis()
-        enriched
+    private suspend fun fetchCinemetaMeta(type: MediaType, imdbId: String): MediaDetails? {
+        val url = "${Constants.PUBLIC_CINEMETA_BASE_URL}/meta/${type.apiValue}/${encodeSeg(imdbId)}.json"
+        val raw = runCatching { getText(url) }.getOrNull().orEmpty()
+        return if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw, "Cinemeta") else null
     }
 
     override fun getCachedStreams(type: MediaType, id: String): List<StreamSource>? {
@@ -490,37 +674,6 @@ class AddonRepositoryImpl @Inject constructor(
         }
 
         (fromAddons + fallbackOpenSubs).distinctBy { it.url }
-    }
-
-    private suspend fun enrichWithTmdbIfEnabled(base: MediaDetails): MediaDetails {
-        val settings = preferencesStore.settingsFlow.first()
-        val apiKey = secureCredentialStore.tmdbApiKey
-        if (!settings.tmdbEnrichmentEnabled || apiKey.isBlank()) return base
-
-        return runCatching {
-            val tmdbId = base.tmdbId ?: base.imdbId?.let { imdb ->
-                val find = tmdbApi.findByExternalId(imdb, apiKey)
-                if (base.type == MediaType.SERIES) find.tvResults.firstOrNull()?.id
-                else find.movieResults.firstOrNull()?.id
-            } ?: return@runCatching base
-
-            val mediaTypePath = if (base.type == MediaType.SERIES) "tv" else "movie"
-            val detailsDto = tmdbApi.getDetails(mediaTypePath, tmdbId, apiKey)
-            val seasonsMap = if (base.type == MediaType.SERIES && base.seasons.isNotEmpty()) {
-                coroutineScope {
-                    base.seasons.take(5).map { season ->
-                        async {
-                            val s = runCatching {
-                                tmdbApi.getSeason(tmdbId, season.seasonNumber, apiKey)
-                            }.getOrNull()
-                            if (s != null) season.seasonNumber to s else null
-                        }
-                    }.awaitAll().filterNotNull().toMap()
-                }
-            } else emptyMap()
-
-            TmdbMetadataMerger.merge(base, detailsDto, seasonsMap)
-        }.getOrDefault(base)
     }
 
     private suspend fun fetchManifestFromNetwork(manifestUrl: String): AddonManifest {

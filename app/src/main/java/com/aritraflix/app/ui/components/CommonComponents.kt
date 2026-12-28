@@ -142,8 +142,10 @@ fun PosterCard(
                 .aspectRatio(2f / 3f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = item.posterUrl ?: item.backdropUrl,
+                AritraPosterImage(
+                    posterUrl = item.posterUrl,
+                    backdropUrl = item.backdropUrl,
+                    mediaId = item.id,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

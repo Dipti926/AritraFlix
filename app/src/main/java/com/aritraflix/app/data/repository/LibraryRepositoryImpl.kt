@@ -188,6 +188,12 @@ class LibraryRepositoryImpl @Inject constructor(
             Unit
         }
 
+    override suspend fun updatePosterUrl(mediaId: String, posterUrl: String) = withContext(Dispatchers.IO) {
+        val normalized = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(posterUrl) ?: return@withContext
+        watchStatsDao.updatePosterForMedia(mediaId, normalized)
+        playlistDao.updatePosterForMedia(mediaId, normalized)
+    }
+
     override suspend fun recordPlaybackDelta(
         mediaId: String,
         episodeId: String?,
@@ -209,7 +215,9 @@ class LibraryRepositoryImpl @Inject constructor(
             .distinct()
             .joinToString(",")
         val resolvedQuality = qualityLabel.ifBlank { prev?.qualityLabel ?: "Other" }
-        val resolvedPoster = posterUrl?.takeIf { it.isNotBlank() } ?: prev?.posterUrl
+        val resolvedPoster = com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(posterUrl)
+            ?: com.aritraflix.app.core.PosterUrlResolver.normalizeUrl(prev?.posterUrl)
+            ?: com.aritraflix.app.core.PosterUrlResolver.metahubPosterUrl(mediaId)
 
         watchStatsDao.upsert(
             WatchStatsRecordEntity(

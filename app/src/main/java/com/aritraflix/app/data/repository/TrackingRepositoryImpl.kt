@@ -398,7 +398,7 @@ class TrackingRepositoryImpl @Inject constructor(
                         episodeId = epId,
                         mediaType = MediaType.SERIES,
                         title = title,
-                        posterUrl = null,
+                        posterUrl = com.aritraflix.app.core.PosterUrlResolver.metahubPosterUrl(imdb),
                         positionMs = (progressPct * 1000.0).toLong(),
                         durationMs = 100_000L
                     )
@@ -415,7 +415,7 @@ class TrackingRepositoryImpl @Inject constructor(
                         episodeId = null,
                         mediaType = MediaType.MOVIE,
                         title = title,
-                        posterUrl = null,
+                        posterUrl = com.aritraflix.app.core.PosterUrlResolver.metahubPosterUrl(imdb),
                         positionMs = (progressPct * 1000.0).toLong(),
                         durationMs = 100_000L
                     )
@@ -937,6 +937,7 @@ class TrackingRepositoryImpl @Inject constructor(
                     mediaId = mediaId,
                     mediaType = if (isShow) MediaType.SERIES else MediaType.MOVIE,
                     title = title,
+                    posterUrl = com.aritraflix.app.core.PosterUrlResolver.metahubPosterUrl(imdb),
                     year = year,
                     imdbId = imdb,
                     tmdbId = tmdb

@@ -50,6 +50,9 @@ interface WatchProgressDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchProgressEntity)
+
+    @Query("UPDATE watch_progress SET posterUrl = :posterUrl WHERE mediaId = :mediaId")
+    suspend fun updatePosterForMedia(mediaId: String, posterUrl: String)
 }
 
 @Dao
@@ -80,6 +83,9 @@ interface WatchStatsDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchStatsRecordEntity)
+
+    @Query("UPDATE watch_stats SET posterUrl = :posterUrl WHERE mediaId = :mediaId")
+    suspend fun updatePosterForMedia(mediaId: String, posterUrl: String)
 }
 
 @Dao
@@ -119,6 +125,9 @@ interface PlaylistDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItem(item: PlaylistItemEntity)
+
+    @Query("UPDATE playlist_items SET posterUrl = :posterUrl WHERE mediaId = :mediaId")
+    suspend fun updatePosterForMedia(mediaId: String, posterUrl: String)
 
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId AND mediaId = :mediaId")
     suspend fun deleteItem(playlistId: String, mediaId: String)

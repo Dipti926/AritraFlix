@@ -278,6 +278,9 @@ data class AppSettings(
     val cacheLimitMb: Int = 2048,
     val clearCacheOnClose: Boolean = false,
     val tmdbEnrichmentEnabled: Boolean = false,
+    val tmdbKeyVerified: Boolean = false,
+    val lastTmdbCheckAt: Long = 0L,
+    val tmdbConfigVersion: Long = 0L,
     val nightMode: NightMode = NightMode.OFF,
     val audioAmplificationDb: Int = 0,
     val keepAudioAmplification: Boolean = true,
@@ -367,12 +370,14 @@ data class CatalogRow(
     val items: List<CatalogItem>
 )
 
+@Serializable
 data class CastMember(
     val name: String,
     val role: String = "",
     val profileUrl: String? = null
 )
 
+@Serializable
 data class Episode(
     val id: String,
     val seasonNumber: Int,
@@ -385,11 +390,13 @@ data class Episode(
     val codeLabel: String get() = "S${seasonNumber.toString().padStart(2, '0')}E${episodeNumber.toString().padStart(2, '0')}"
 }
 
+@Serializable
 data class Season(
     val seasonNumber: Int,
     val episodes: List<Episode>
 )
 
+@Serializable
 data class MediaDetails(
     val id: String,
     val type: MediaType,
@@ -407,9 +414,16 @@ data class MediaDetails(
     val seasons: List<Season> = emptyList(),
     val imdbId: String? = null,
     val tmdbId: Int? = null,
-    val isTmdbEnriched: Boolean = false
+    val isTmdbEnriched: Boolean = false,
+    val contentRating: String? = null,
+    val studios: List<String> = emptyList(),
+    val streamingProviders: List<String> = emptyList(),
+    val trailers: List<TrailerItem> = emptyList(),
+    val similarItems: List<CatalogItem> = emptyList(),
+    val sourceProvider: String = "Nuvio Catalog"
 )
 
+@Serializable
 data class TrailerItem(
     val id: String,
     val title: String,

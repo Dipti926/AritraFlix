@@ -153,7 +153,14 @@ class ForegroundSyncManager @Inject constructor(
         for (remote in remoteItems) {
             val local = watchHistoryRepository.getProgress(remote.mediaId, remote.episodeId)
             if (local == null || remote.updatedAtMs > local.updatedAtMs) {
-                watchHistoryRepository.saveProgress(remote)
+                val mergedPoster = remote.posterUrl?.takeIf { it.isNotBlank() } ?: local?.posterUrl
+                val merged = if (local != null && local.durationMs > 100_000L && remote.durationMs in 1L..100_000L) {
+                    val pos = (remote.progressFraction * local.durationMs).toLong()
+                    remote.copy(posterUrl = mergedPoster, positionMs = pos, durationMs = local.durationMs)
+                } else {
+                    remote.copy(posterUrl = mergedPoster)
+                }
+                watchHistoryRepository.saveProgress(merged)
             }
         }
     }
