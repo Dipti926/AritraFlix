@@ -178,7 +178,7 @@ data class SubtitleStyle(
     val verticalOffsetPx: Int = 48,
     val outlineThickness: Int = 2,
     val delayMs: Long = 0L,
-    val edgeStyle: CaptionEdgeStyle = CaptionEdgeStyle.DROP_SHADOW,
+    val edgeStyle: CaptionEdgeStyle = CaptionEdgeStyle.CRISP_OUTLINE,
     val backgroundStyle: CaptionBackgroundStyle = CaptionBackgroundStyle.NONE,
     val backgroundOpacityPercent: Int = 60,
     val animationStyle: CaptionAnimationStyle = CaptionAnimationStyle.FADE,

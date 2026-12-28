@@ -76,7 +76,7 @@ object VlcOptionsBuilder {
         val outlineThickness = when (subtitleStyle.edgeStyle) {
             CaptionEdgeStyle.NONE -> 0
             CaptionEdgeStyle.DROP_SHADOW -> subtitleStyle.outlineThickness.coerceIn(0, 2)
-            CaptionEdgeStyle.CRISP_OUTLINE -> subtitleStyle.outlineThickness.coerceIn(2, 4)
+            CaptionEdgeStyle.CRISP_OUTLINE -> subtitleStyle.outlineThickness.coerceIn(0, 4)
             CaptionEdgeStyle.SOFT_GLOW -> subtitleStyle.outlineThickness.coerceIn(1, 3)
         }
         val shadowOpacity = when (subtitleStyle.edgeStyle) {
