@@ -41,8 +41,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.5.0"
+        versionCode = 17
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -189,8 +189,9 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.google.android.gms:play-services-auth:20.7.0")
 
-    // Image loading
+    // Image loading & artwork-driven dynamic color extraction
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.palette:palette-ktx:1.0.0")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

@@ -100,4 +100,57 @@ interface TmdbApi {
         @Path("seasonNumber") seasonNumber: Int,
         @Query("api_key") apiKey: String
     ): TmdbSeasonResponse
+
+    @GET("{mediaType}/{tmdbId}/videos")
+    suspend fun getVideos(
+        @Path("mediaType") mediaType: String,
+        @Path("tmdbId") tmdbId: Int,
+        @Query("api_key") apiKey: String
+    ): TmdbVideosResponse
+
+    @GET("{mediaType}/{tmdbId}/recommendations")
+    suspend fun getRecommendations(
+        @Path("mediaType") mediaType: String,
+        @Path("tmdbId") tmdbId: Int,
+        @Query("api_key") apiKey: String
+    ): TmdbMediaListResponse
+
+    @GET("{mediaType}/{tmdbId}/similar")
+    suspend fun getSimilar(
+        @Path("mediaType") mediaType: String,
+        @Path("tmdbId") tmdbId: Int,
+        @Query("api_key") apiKey: String
+    ): TmdbMediaListResponse
 }
+
+@Serializable
+data class TmdbVideosResponse(
+    val results: List<TmdbVideoDto> = emptyList()
+)
+
+@Serializable
+data class TmdbVideoDto(
+    val id: String = "",
+    val key: String = "",
+    val name: String = "",
+    val site: String = "",
+    val type: String = "",
+    val official: Boolean = false
+)
+
+@Serializable
+data class TmdbMediaListResponse(
+    val results: List<TmdbSimilarItemDto> = emptyList()
+)
+
+@Serializable
+data class TmdbSimilarItemDto(
+    val id: Int,
+    val title: String? = null,
+    val name: String? = null,
+    @SerialName("backdrop_path") val backdropPath: String? = null,
+    @SerialName("poster_path") val posterPath: String? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("first_air_date") val firstAirDate: String? = null,
+    @SerialName("vote_average") val voteAverage: Double? = null
+)

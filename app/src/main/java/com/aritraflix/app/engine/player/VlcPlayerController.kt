@@ -626,19 +626,27 @@ class VlcPlayerController(
 
     fun selectAudioTrack(id: Int) {
         if (isReleased) return
+        val mp = mediaPlayer ?: return
+        val available = runCatching { mp.audioTracks?.toList().orEmpty() }.getOrDefault(emptyList())
+        if (id != -1 && available.isNotEmpty() && available.none { it.id == id }) return
         selectedAudioTrackId = id
-        selectedAudioTrackName = _state.value.audioTracks.firstOrNull { it.id == id }?.name
+        selectedAudioTrackName = available.firstOrNull { it.id == id }?.name
+            ?: _state.value.audioTracks.firstOrNull { it.id == id }?.name
         pendingRestoreAudio = false
-        runCatching { mediaPlayer?.setAudioTrack(id) }
+        runCatching { mp.setAudioTrack(id) }
         refreshTracks()
     }
 
     fun selectSubtitleTrack(id: Int) {
         if (isReleased) return
+        val mp = mediaPlayer ?: return
+        val available = runCatching { mp.spuTracks?.toList().orEmpty() }.getOrDefault(emptyList())
+        if (id != -1 && available.isNotEmpty() && available.none { it.id == id }) return
         selectedSubtitleTrackId = id
-        selectedSubtitleTrackName = _state.value.subtitleTracks.firstOrNull { it.id == id }?.name
+        selectedSubtitleTrackName = available.firstOrNull { it.id == id }?.name
+            ?: _state.value.subtitleTracks.firstOrNull { it.id == id }?.name
         pendingRestoreSubtitle = false
-        runCatching { mediaPlayer?.setSpuTrack(id) }
+        runCatching { mp.setSpuTrack(id) }
         refreshTracks()
     }
 

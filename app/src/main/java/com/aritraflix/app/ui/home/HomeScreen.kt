@@ -74,11 +74,14 @@ fun HomeScreen(
     val profileSummary by viewModel.profileSummary.collectAsStateWithLifecycle()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NetflixBg)
-    ) {
+    val heroArtwork = state.heroItem?.backdropUrl ?: state.heroItem?.posterUrl
+    com.aritraflix.app.ui.theme.ExpressiveDynamicTheme(artworkUrl = heroArtwork) {
+        val expressive = com.aritraflix.app.ui.theme.LocalExpressiveColors.current
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(expressive.background)
+        ) {
         when {
             state.isLoading && state.rows.isEmpty() -> {
                 HomeSkeleton()
@@ -410,6 +413,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

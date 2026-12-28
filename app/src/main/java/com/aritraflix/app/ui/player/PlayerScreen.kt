@@ -1184,11 +1184,30 @@ fun PlayerScreen(
     }
 
     if (showSubtitleStyleDialog) {
-        com.aritraflix.app.ui.settings.SubtitleStudioSheet(
+        SubtitlesGlassDrawer(
+            subtitleTracks = playerState.subtitleTracks,
+            externalSubtitles = req.externalSubtitles,
+            selectedExternalUrl = resumeState?.selectedExternalSubtitleUrl,
+            isUsingOverlay = overlayCues.isNotEmpty(),
             style = effectiveSubtitleStyle,
-            onUpdate = { updated ->
+            onSelectEmbeddedTrack = { track ->
+                controller.selectSubtitleTrack(track.id)
+                viewModel.onSubtitleTrackSelected(track.id, track.name)
+            },
+            onSelectExternalSubtitle = { sub ->
+                runCatching { controller.addExternalSubtitle(sub.url, selectNow = false) }
+                viewModel.loadExternalSubtitleCues(sub.url, persistUrl = true, request = req)
+            },
+            onPickLocalSubtitle = {
+                localSubtitlePicker.launch(arrayOf("*/*"))
+            },
+            onStyleChange = { updated ->
+                // STRICTLY decoupled from LibVLC: updates ONLY immutable Compose StateFlow + DataStore!
+                // Never releases, recreates, or mutates MediaPlayer/LibVLC when changing subtitle style.
                 viewModel.onSubtitleStyleChanged(updated)
-                controller.updateSubtitleStyle(updated, reloadStream = overlayCues.isEmpty())
+                if (updated.delayMs != effectiveSubtitleStyle.delayMs) {
+                    runCatching { controller.setSubtitleDelayMs(updated.delayMs) }
+                }
             },
             onDismiss = { showSubtitleStyleDialog = false }
         )

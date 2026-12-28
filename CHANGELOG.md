@@ -2,6 +2,36 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.0] - 2026-12-28
+
+Major **Material 3 Expressive**, **Artwork-Driven Dynamic Color**, **Media Details Redesign**, and **Crash-Free Apple Glass Subtitles** update.
+
+### Added
+- **App-Wide Material 3 Expressive & Artwork-Driven Dynamic Color (`ExpressiveDynamicTheme`)**
+  - Integrated `androidx.palette:palette-ktx:1.0.0` with an in-memory LRU cache (`32` entries) extracting vibrant/dominant palettes from visible artwork on **Home** (hero banner) and **Media Details** (poster/backdrop)
+  - Smoothly animates `primary`, `primaryContainer`, `surfaceContainer`, `surfaceContainerHigh`, and `background` via `animateColorAsState` while keeping deep OLED-friendly dark surfaces and falling back cleanly to AritraFlix crimson
+- **Redesigned Continue Watching / Media Details Screen (`DetailScreen`)**
+  - Full-bleed edge-to-edge backdrop hero fading smoothly via multi-stop vertical gradient into the dynamic OLED background with a circular translucent back button
+  - Centered title logo (or expressive fallback text), `Year • Runtime • Quality` metadata row, and gold **IMDb** badge + numeric rating
+  - Full-width expressive pill **`Resume` / `Play`** button tinted with the dynamic primary color, slim watched progress bar, and remaining time readout (`min left`)
+  - 5-button Quick Action row: **Watching**, **Playlist**, **Download**, **Share**, and **TV**
+  - Smoothly expandable **Synopsis** (`animateContentSize`, 3-line truncation with tap to expand)
+  - **Trailers** section (TMDB `/videos`, 16:9 rounded thumbnails launching YouTube)
+  - **Cast & Crew** circular portraits with actor & character names
+  - **Information Grid** (`Director`, `Release`, `Runtime`, `Content`, gold IMDb `Rating`, rounded **Genre** pill chips, and `Source Provider` caption)
+  - **More like this** section with featured banner card (`More like <Title>…`) and horizontal carousel powered by TMDB `/recommendations` & `/similar` (with automatic catalog genre fallback when no TMDB key is set)
+- **Apple Glass Subtitle Pill & Right-Side Frosted Subtitles Drawer (`SubtitlesGlassDrawer`)**
+  - Upgraded `StyledSubtitleOverlay` to the **Apple Glass** pill look: soft translucent dark pill (`Color.Black.copy(alpha = 0.28f)`), rounded `16.dp` corners, `1.dp` hairline border (`Color.White.copy(alpha = 0.28f)`), generous padding, zero double/ghosted shadow artifacts, and smooth `AnimatedContent` fade transitions
+  - New right-side frosted glass drawer (~41% width in landscape, rounded left corners `24.dp`) with `Tracks` / `Style & Place` segmented tabs, live `"We'll always have Paris."` preview card with reset button, preset chips (`Cinema`, `Netflix`, `Apple Glass`, `Anime Crisp`), `Text size` stepper, color swatches, glass border toggle, opacity slider, and vertical `Place` slider
+- **Unit Tests:** Added `ExpressiveThemeAndSubtitleStyleTest` covering dynamic palette extraction, OLED dark surfaces, and Apple Glass defaults
+
+### Fixed
+- **Crash-Free Subtitle Style Switching:** Marked `SubtitleStyle` with `@Immutable` and strictly decoupled all subtitle style changes (presets, size, color, opacity, border, position) from the native `LibVLC` / `MediaPlayer` instance — updates ONLY Compose `StateFlow` + `DataStore` with zero video reload, flicker, or force-close
+- **Defensive Track Switching:** Validated track IDs against available tracks and guarded against null/released `MediaPlayer` before calling native `setAudioTrack` / `setSpuTrack`
+
+### Changed
+- Bumped `versionCode` to `17`, `versionName` to `1.6.0`
+
 ## [v1.5.0] - 2026-12-28
 
 Major **Instant Resume & Live Subtitle Studio** release fixing per-title playback state persistence, real in-player **Glass Pill / Dark Pill / Solid Box** subtitle rendering, and the **Home "Now Watching"** section.

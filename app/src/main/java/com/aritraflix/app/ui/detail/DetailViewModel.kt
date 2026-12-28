@@ -3,8 +3,11 @@ package com.aritraflix.app.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aritraflix.app.data.local.PreferencesStore
+import com.aritraflix.app.data.local.SecureCredentialStore
+import com.aritraflix.app.data.remote.TmdbApi
 import com.aritraflix.app.domain.model.AddonStreamStatus
 import com.aritraflix.app.domain.model.AppSettings
+import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.Episode
 import com.aritraflix.app.domain.model.MediaDetails
 import com.aritraflix.app.domain.model.MediaType
@@ -12,6 +15,8 @@ import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
+import com.aritraflix.app.domain.model.TrailerItem
+import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.domain.model.WatchedStatus
 import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.repository.TrackingRepository
@@ -27,7 +32,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import com.aritraflix.app.domain.model.CatalogItem
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,6 +55,10 @@ data class DetailUiState(
     val details: MediaDetails? = null,
     val selectedSeason: Int = 1,
     val isWatched: Boolean = false,
+    val watchProgress: WatchProgress? = null,
+    val trailers: List<TrailerItem> = emptyList(),
+    val similarItems: List<CatalogItem> = emptyList(),
+    val sourceProviderName: String = "Nuvio Catalog",
     val playlists: List<com.aritraflix.app.domain.model.Playlist> = emptyList(),
     val mediaPlaylistIds: Set<String> = emptySet(),
     val showPlaylistSheet: Boolean = false,
@@ -71,7 +79,9 @@ class DetailViewModel @Inject constructor(
     private val trackingRepository: TrackingRepository,
     private val libraryRepository: com.aritraflix.app.domain.repository.LibraryRepository,
     private val preferencesStore: PreferencesStore,
-    private val detailPreviewHolder: DetailPreviewHolder
+    private val detailPreviewHolder: DetailPreviewHolder,
+    private val tmdbApi: TmdbApi,
+    private val credentials: SecureCredentialStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DetailUiState())
@@ -132,6 +142,11 @@ class DetailViewModel @Inject constructor(
                 }
             }
             launch {
+                watchHistoryRepository.observeProgress(id, null).collect { prog ->
+                    _uiState.value = _uiState.value.copy(watchProgress = prog)
+                }
+            }
+            launch {
                 libraryRepository.observePlaylists().collect { lists ->
                     _uiState.value = _uiState.value.copy(playlists = lists)
                 }
@@ -164,6 +179,80 @@ class DetailViewModel @Inject constructor(
                 details = details,
                 selectedSeason = details.seasons.firstOrNull()?.seasonNumber ?: 1
             )
+
+            // Fetch trailers & "More like this" in parallel without blocking primary Resume action
+            launch { loadTrailersAndSimilar(details) }
+        }
+    }
+
+    private suspend fun loadTrailersAndSimilar(details: MediaDetails) {
+        val tmdbKey = credentials.tmdbApiKey.trim()
+        val tmdbType = if (details.type == MediaType.SERIES) "tv" else "movie"
+        var resolvedTmdbId = details.tmdbId
+        if (resolvedTmdbId == null && tmdbKey.isNotBlank() && !details.imdbId.isNullOrBlank()) {
+            resolvedTmdbId = runCatching {
+                val found = tmdbApi.findByExternalId(details.imdbId, tmdbKey)
+                if (details.type == MediaType.SERIES) found.tvResults.firstOrNull()?.id
+                else found.movieResults.firstOrNull()?.id
+            }.getOrNull()
+        }
+
+        if (resolvedTmdbId != null && tmdbKey.isNotBlank()) {
+            val videos = runCatching {
+                tmdbApi.getVideos(tmdbType, resolvedTmdbId, tmdbKey).results
+                    .filter { it.site.equals("YouTube", true) && it.key.isNotBlank() }
+                    .sortedByDescending {
+                        (if (it.type.equals("Trailer", true)) 2 else 0) + (if (it.official) 1 else 0)
+                    }
+                    .take(8)
+                    .map {
+                        TrailerItem(
+                            id = it.id.ifBlank { it.key },
+                            title = it.name.ifBlank { "Trailer" },
+                            youtubeKey = it.key,
+                            thumbnailUrl = "https://img.youtube.com/vi/${it.key}/hqdefault.jpg"
+                        )
+                    }
+            }.getOrDefault(emptyList())
+            if (videos.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(trailers = videos)
+            }
+
+            val tmdbSimilar = runCatching {
+                val recs = tmdbApi.getRecommendations(tmdbType, resolvedTmdbId, tmdbKey).results
+                val raw = if (recs.isNotEmpty()) recs else tmdbApi.getSimilar(tmdbType, resolvedTmdbId, tmdbKey).results
+                raw.take(14).map { dto ->
+                    CatalogItem(
+                        id = "tmdb:${dto.id}",
+                        type = details.type,
+                        title = dto.title ?: dto.name ?: "",
+                        posterUrl = dto.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
+                        backdropUrl = dto.backdropPath?.let { "https://image.tmdb.org/t/p/w780$it" },
+                        year = (dto.releaseDate ?: dto.firstAirDate)?.take(4)?.toIntOrNull(),
+                        rating = dto.voteAverage?.takeIf { it > 0 }
+                    )
+                }.filter { it.title.isNotBlank() }
+            }.getOrDefault(emptyList())
+            if (tmdbSimilar.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(similarItems = tmdbSimilar)
+                return
+            }
+        }
+
+        // Fallback: curated genre matches from cached Home catalog rows (works with zero API keys!)
+        val cachedRows = runCatching { addonRepository.getCachedHomeCatalogRows() }.getOrDefault(emptyList())
+        val myGenres = details.genres.map { it.lowercase() }.toSet()
+        val fallback = cachedRows.asSequence()
+            .flatMap { it.items.asSequence() }
+            .filter { it.id != details.id && it.type == details.type }
+            .distinctBy { it.id }
+            .sortedByDescending { item ->
+                item.genres.count { it.lowercase() in myGenres }
+            }
+            .take(12)
+            .toList()
+        if (fallback.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(similarItems = fallback)
         }
     }
 

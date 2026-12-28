@@ -169,9 +169,10 @@ enum class SubtitlePreset(
     }
 }
 
+@androidx.compose.runtime.Immutable
 @Serializable
 data class SubtitleStyle(
-    val fontSizeSp: Int = 22,
+    val fontSizeSp: Int = 20,
     val fontColorHex: String = "#FFFFFF",
     val fontFamily: SubtitleFont = SubtitleFont.DEFAULT,
     val isBold: Boolean = false,
@@ -180,10 +181,11 @@ data class SubtitleStyle(
     val delayMs: Long = 0L,
     val edgeStyle: CaptionEdgeStyle = CaptionEdgeStyle.CRISP_OUTLINE,
     val backgroundStyle: CaptionBackgroundStyle = CaptionBackgroundStyle.NONE,
-    val backgroundOpacityPercent: Int = 60,
+    val backgroundOpacityPercent: Int = 28,
     val animationStyle: CaptionAnimationStyle = CaptionAnimationStyle.FADE,
     val verticalPosition: CaptionVerticalPosition = CaptionVerticalPosition.BOTTOM,
-    val horizontalAlign: CaptionHorizontalAlign = CaptionHorizontalAlign.CENTER
+    val horizontalAlign: CaptionHorizontalAlign = CaptionHorizontalAlign.CENTER,
+    val showBackgroundBorder: Boolean = true
 ) {
     val presetSummary: String
         get() = "${fontSizeSp}sp · ${backgroundStyle.shortLabel} · ${animationStyle.shortLabel}"
@@ -384,6 +386,13 @@ data class MediaDetails(
     val imdbId: String? = null,
     val tmdbId: Int? = null,
     val isTmdbEnriched: Boolean = false
+)
+
+data class TrailerItem(
+    val id: String,
+    val title: String,
+    val youtubeKey: String,
+    val thumbnailUrl: String
 )
 
 @Serializable
