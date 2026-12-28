@@ -2,6 +2,25 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.4.1] - 2026-12-28
+
+Cinematic **Netflix-inspired animated splash screen** using the AritraFlix ribbon-A logo and an original synthesized intro chime.
+
+### Added
+- **Animated Logo Asset (`res/drawable/aritraflix_logo_anim.gif`)**
+  - Generated from the AritraFlix ribbon **"A" + Play Triangle** logo with watermark removed, crimson ambient glow pulse, diagonal light sheen sweep, and smooth scale-in on pure `#000000` (320×320, 34 frames, ~746 KB)
+- **Original Intro Sound Effect (`res/raw/aritraflix_intro.wav`)**
+  - Synthesized 2.5-second deep sub-bass impact + airy metallic A-minor9/add11 chime bloom (24 kHz 16-bit PCM, ~120 KB, instant zero-latency decode, distinct from Netflix)
+- **Android 12+ System Splash & Compose `SplashIntroOverlay`**
+  - Added `androidx.core:core-splashscreen:1.0.1` + `io.coil-kt:coil-gif:2.7.0`
+  - Solid `#000000` `Theme.AritraFlix.Splash` theme hands off seamlessly into `SplashIntroOverlay` with zero white flash
+  - Audio safeguards: uses `AudioAttributes.USAGE_MEDIA` + `CONTENT_TYPE_SONIFICATION`, strictly respects silent/vibrate mode and zero media volume, never blocks navigation on failure, and releases `MediaPlayer` + `ImageLoader` immediately on completion/skip/dispose
+  - Strict 2.6s max duration with instant tap-to-skip and smooth cross-fade into **Home** while `HomeCatalogCache` pre-warms in parallel on `Dispatchers.IO`
+- **Unit Test:** Added `SplashIntroAudioPolicyTest` verifying silent/vibrate/zero-volume audio safeguards
+
+### Changed
+- Bumped `versionCode` to `14`, `versionName` to `1.4.1`
+
 ## [v1.4.0] - 2026-12-28
 
 Major **Playback & Subtitle Studio** update inspired by [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar), engineered with battery-safe defaults and zero breaking changes to existing features.
