@@ -12,9 +12,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedStatusEntity::class,
         WatchStatsRecordEntity::class,
         PlaylistEntity::class,
-        PlaylistItemEntity::class
+        PlaylistItemEntity::class,
+        PlaybackResumeStateEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AritraFlixDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class AritraFlixDatabase : RoomDatabase() {
     abstract fun watchedStatusDao(): WatchedStatusDao
     abstract fun watchStatsDao(): WatchStatsDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun playbackResumeStateDao(): PlaybackResumeStateDao
 
     companion object {
         /** Non-destructive migration preserving all existing add-ons, watch progress, and watched markers. */
@@ -77,6 +79,22 @@ abstract class AritraFlixDatabase : RoomDatabase() {
                         `tmdbId` INTEGER,
                         `addedAtMs` INTEGER NOT NULL,
                         PRIMARY KEY(`playlistId`, `mediaId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `playback_resume_state` (
+                        `mediaId` TEXT NOT NULL,
+                        `episodeKey` TEXT NOT NULL,
+                        `stateJson` TEXT NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`mediaId`, `episodeKey`)
                     )
                     """.trimIndent()
                 )

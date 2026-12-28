@@ -2,9 +2,12 @@ package com.aritraflix.app.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aritraflix.app.data.local.PlaybackResumeStore
 import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.CatalogRow
+import com.aritraflix.app.domain.model.PlaybackRequest
+import com.aritraflix.app.domain.model.PlaybackResumeState
 import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.domain.model.WatchProgressSource
 import com.aritraflix.app.domain.repository.AddonRepository
@@ -36,7 +39,8 @@ class HomeViewModel @Inject constructor(
     private val trackingRepository: TrackingRepository,
     preferencesStore: PreferencesStore,
     private val credentials: com.aritraflix.app.data.local.SecureCredentialStore,
-    watchHistoryRepository: WatchHistoryRepository
+    watchHistoryRepository: WatchHistoryRepository,
+    private val resumeStore: PlaybackResumeStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -46,6 +50,33 @@ class HomeViewModel @Inject constructor(
         combine(preferencesStore.profileFlow, credentials.authChangeTick) { profile, _ ->
             Triple(profile.first, profile.second, credentials.googlePhotoUrl)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Triple("Guest", "preset:1", null))
+
+    val resumeStates: StateFlow<Map<String, PlaybackResumeState>> =
+        resumeStore.observeAll()
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun buildDirectResumeRequest(progress: WatchProgress): PlaybackRequest? {
+        val saved = resumeStates.value[PlaybackResumeStore.keyFor(progress.mediaId, progress.episodeId)]
+            ?: return null
+        val stream = saved.stream ?: return null
+        return PlaybackRequest(
+            mediaId = progress.mediaId,
+            mediaType = progress.mediaType,
+            title = progress.title.ifBlank { saved.title },
+            subtitle = saved.subtitle,
+            episodeId = progress.episodeId ?: saved.episodeId,
+            seasonNumber = saved.seasonNumber,
+            episodeNumber = saved.episodeNumber,
+            imdbId = saved.imdbId,
+            tmdbId = saved.tmdbId,
+            posterUrl = progress.posterUrl ?: saved.posterUrl,
+            stream = stream,
+            externalSubtitles = saved.externalSubtitles,
+            startPositionMs = progress.positionMs,
+            genres = saved.genres
+        )
+    }
 
     private val _remoteProgress = MutableStateFlow<List<WatchProgress>>(emptyList())
 

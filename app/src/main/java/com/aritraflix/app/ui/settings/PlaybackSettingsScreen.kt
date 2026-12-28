@@ -1271,7 +1271,7 @@ private fun LanguagePickerSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubtitleStudioSheet(
+fun SubtitleStudioSheet(
     style: SubtitleStyle,
     onUpdate: (SubtitleStyle) -> Unit,
     onDismiss: () -> Unit

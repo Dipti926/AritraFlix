@@ -90,3 +90,14 @@ data class PlaylistItemEntity(
     val tmdbId: Int?,
     val addedAtMs: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "playback_resume_state",
+    primaryKeys = ["mediaId", "episodeKey"]
+)
+data class PlaybackResumeStateEntity(
+    val mediaId: String,
+    val episodeKey: String,
+    val stateJson: String,
+    val updatedAtMs: Long
+)

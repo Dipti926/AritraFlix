@@ -2,6 +2,35 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.5.0] - 2026-12-28
+
+Major **Instant Resume & Live Subtitle Studio** release fixing per-title playback state persistence, real in-player **Glass Pill / Dark Pill / Solid Box** subtitle rendering, and the **Home "Now Watching"** section.
+
+### Added
+- **Full Per-Title / Episode Resume Snapshot (Room DB v3 + non-destructive `MIGRATION_2_3`)**
+  - New `playback_resume_state` table (`PlaybackResumeStore`) saves and restores every selection per movie/episode:
+    - Exact **StreamSource** (and external subtitle list) — no more re-picking streams on resume
+    - Exact **audio track** (matched by ID or name, e.g. `Track 2 - [English]`)
+    - Exact **subtitle track** or external/local `.srt`/`.vtt` URL
+    - Exact **Subtitle Studio style** (font, size, bold, color, edge style, background style, opacity, animation, position, alignment, sync delay)
+    - Exact **Night Mode**, **dialogue amplification (dB)**, and **audio sync delay**
+- **Real Subtitle Studio Rendering Inside Player UI**
+  - Replaced the old stripped-down in-player `SubtitleCustomizationDialog` with the full **`SubtitleStudioSheet`** (live preview stage, 1-tap presets `Cinema`, `Netflix`, `Glass`, `Anime`, `Contrast`, font/edge/background/opacity/animation/position/alignment/delay controls)
+  - Added battery-safe zero-dependency `SubtitleCueParser` (SRT & WebVTT with `O(log n)` lookup) and `StyledSubtitleOverlay` rendering **Glass Pill** (translucent smoked pill with hairline rim), **Dark Pill**, **Solid Box**, shadows/glow/outline, placement, and single-shot enter animations live over the video
+  - Automatically suppresses LibVLC's flat native SPU draw when Compose overlay cues are active (zero double subtitles) and updates styles instantaneously without reloading the stream
+- **Demarcated "Now Watching" Section on Home**
+  - Redesigned section inside an elevated dark card with crimson accent bar, **"Now Watching"** header, **"Tap to resume"** badge, percentage watched pill (e.g. `42%`), centered frosted Play button, crimson progress bar, and episode code
+  - Tapping a card launches **directly into the Player** at the exact saved timestamp with every selection intact (gracefully falls back to Detail if no stream snapshot exists yet)
+- **Unit Tests:** Added `SubtitleCueParserAndResumeTest` covering SRT/WebVTT parsing, HTML/ASS tag stripping, delay-adjusted cue lookup, and full `PlaybackResumeState` round-trip serialization
+
+### Fixed
+- Fixed invisible dark-black section headers (`Continue Watching`, `Trending Movies`, and all catalog row titles) on Home by explicitly setting `Color.White`
+- Fixed hero banner genre pill wrapping awkwardly (`Actio` / `n`) by enforcing `maxLines = 1, softWrap = false` in `MetadataTag`
+- Loosed track restore matching in `VlcPlayerController` to match saved tracks by either ID or name
+
+### Changed
+- Bumped `versionCode` to `16`, `versionName` to `1.5.0`
+
 ## [v1.4.2] - 2026-12-28
 
 Reverted the custom animated splash screen and intro chime added in `v1.4.1`, returning to the original instant launch flow while keeping all `v1.4.0` **Playback & Subtitle Studio** features intact.

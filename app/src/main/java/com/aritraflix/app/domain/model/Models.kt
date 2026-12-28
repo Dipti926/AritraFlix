@@ -386,6 +386,7 @@ data class MediaDetails(
     val isTmdbEnriched: Boolean = false
 )
 
+@Serializable
 data class SubtitleTrack(
     val id: String,
     val url: String,
@@ -394,12 +395,14 @@ data class SubtitleTrack(
     val sourceName: String = ""
 )
 
+@Serializable
 enum class StreamKind {
     HTTP,
     TORRENT_INFOHASH,
     MAGNET
 }
 
+@Serializable
 data class StreamSource(
     val id: String,
     val kind: StreamKind,
@@ -421,6 +424,33 @@ data class StreamSource(
 ) {
     val isP2p: Boolean get() = kind == StreamKind.TORRENT_INFOHASH || kind == StreamKind.MAGNET
 }
+
+@Serializable
+data class PlaybackResumeState(
+    val mediaId: String,
+    val episodeId: String? = null,
+    val mediaType: MediaType = MediaType.MOVIE,
+    val title: String = "",
+    val subtitle: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+    val imdbId: String? = null,
+    val tmdbId: Int? = null,
+    val posterUrl: String? = null,
+    val genres: List<String> = emptyList(),
+    val stream: StreamSource? = null,
+    val externalSubtitles: List<SubtitleTrack> = emptyList(),
+    val selectedAudioTrackId: Int? = null,
+    val selectedAudioTrackName: String? = null,
+    val selectedSubtitleTrackId: Int? = null,
+    val selectedSubtitleTrackName: String? = null,
+    val selectedExternalSubtitleUrl: String? = null,
+    val subtitleStyle: SubtitleStyle? = null,
+    val nightMode: NightMode? = null,
+    val audioAmplificationDb: Int? = null,
+    val audioDelayMs: Long = 0L,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
 
 data class WatchProgress(
     val mediaId: String,

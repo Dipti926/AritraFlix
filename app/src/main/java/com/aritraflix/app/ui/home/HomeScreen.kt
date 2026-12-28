@@ -50,6 +50,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.MediaType
+import com.aritraflix.app.domain.model.PlaybackRequest
+import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.ui.components.BrandWordmark
 import com.aritraflix.app.ui.components.HeroGradientOverlay
 import com.aritraflix.app.ui.components.PosterCard
@@ -63,10 +65,12 @@ fun HomeScreen(
     onQuickPlay: (MediaType, String, String?) -> Unit,
     onOpenItem: ((CatalogItem) -> Unit)? = null,
     onOpenProfile: (() -> Unit)? = null,
+    onDirectResume: ((PlaybackRequest) -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val progressList by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val resumeStates by viewModel.resumeStates.collectAsStateWithLifecycle()
     val profileSummary by viewModel.profileSummary.collectAsStateWithLifecycle()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
@@ -235,38 +239,93 @@ fun HomeScreen(
                         }
                     }
 
-                    // Continue Watching row (backed by Room watch progress)
-                    val resumable = progressList.filter { it.progressFraction in 0.02f..0.95f }
+                    // Clearly demarcated Now Watching section (direct 1-tap resume with all saved selections!)
+                    val resumable = progressList.filter { it.progressFraction in 0.01f..0.96f }
                     if (resumable.isNotEmpty()) {
                         item(key = "continue") {
-                            Column(modifier = Modifier.padding(top = 18.dp)) {
-                                Text(
-                                    text = "Continue Watching",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 18.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    itemsIndexed(
-                                        resumable,
-                                        key = { idx, entry -> "${entry.mediaId}:${entry.episodeId.orEmpty()}:$idx" }
-                                    ) { _, entry ->
-                                        val cardItem = CatalogItem(
-                                            id = entry.mediaId,
-                                            type = entry.mediaType,
-                                            title = entry.title,
-                                            posterUrl = entry.posterUrl
-                                        )
-                                        PosterCard(
-                                            item = cardItem,
-                                            progressFraction = entry.progressFraction,
-                                            onClick = {
-                                                if (onOpenItem != null) onOpenItem(cardItem)
-                                                else onOpenDetail(entry.mediaType, entry.mediaId, null)
-                                            }
-                                        )
+                            Surface(
+                                color = Color(0xFF121318),
+                                shape = RoundedCornerShape(22.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                                    .padding(top = 18.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(vertical = 14.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp)
+                                            .padding(bottom = 12.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(4.dp)
+                                                    .height(22.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(NetflixRed)
+                                            )
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = "Now Watching",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = Color.White
+                                            )
+                                        }
+                                        Surface(
+                                            color = NetflixRed.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, NetflixRed.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = "Tap to resume",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        itemsIndexed(
+                                            resumable,
+                                            key = { idx, entry -> "${entry.mediaId}:${entry.episodeId.orEmpty()}:$idx" }
+                                        ) { _, entry ->
+                                            val savedState = resumeStates[
+                                                com.aritraflix.app.data.local.PlaybackResumeStore.keyFor(
+                                                    entry.mediaId,
+                                                    entry.episodeId
+                                                )
+                                            ]
+                                            NowWatchingCard(
+                                                entry = entry,
+                                                episodeLabel = savedState?.subtitle?.substringBefore("·")?.trim(),
+                                                hasSavedStream = savedState?.stream != null,
+                                                onClick = {
+                                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                    val directReq = viewModel.buildDirectResumeRequest(entry)
+                                                    if (directReq != null && onDirectResume != null) {
+                                                        onDirectResume(directReq)
+                                                    } else {
+                                                        val cardItem = CatalogItem(
+                                                            id = entry.mediaId,
+                                                            type = entry.mediaType,
+                                                            title = entry.title,
+                                                            posterUrl = entry.posterUrl
+                                                        )
+                                                        if (onOpenItem != null) onOpenItem(cardItem)
+                                                        else onOpenDetail(entry.mediaType, entry.mediaId, null)
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -288,10 +347,11 @@ fun HomeScreen(
                                 Text(
                                     text = row.title,
                                     style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Surface(
-                                    color = Color.White.copy(alpha = 0.07f),
+                                    color = Color.White.copy(alpha = 0.08f),
                                     shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
@@ -334,7 +394,8 @@ fun HomeScreen(
                                 Spacer(Modifier.height(14.dp))
                                 Text(
                                     text = state.errorMessage ?: "No catalogs available yet.",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = NetflixTextSecondary
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 Button(
@@ -342,7 +403,7 @@ fun HomeScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = NetflixRed),
                                     shape = RoundedCornerShape(50)
                                 ) {
-                                    Text("Retry", fontWeight = FontWeight.Bold)
+                                    Text("Retry", color = Color.White, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -350,6 +411,121 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NowWatchingCard(
+    entry: WatchProgress,
+    episodeLabel: String?,
+    hasSavedStream: Boolean,
+    onClick: () -> Unit
+) {
+    val pct = (entry.progressFraction * 100f).toInt().coerceIn(1, 99)
+    Column(
+        modifier = Modifier
+            .width(152.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(216.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A1B22))
+        ) {
+            AsyncImage(
+                model = entry.posterUrl,
+                contentDescription = entry.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Subtle dark vignette for badge/icon readability
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.25f),
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.72f)
+                        )
+                    )
+            )
+            // Top-left % watched badge
+            Surface(
+                color = Color.Black.copy(alpha = 0.78f),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, NetflixRed.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+            ) {
+                Text(
+                    text = "$pct%",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+            // Centered frosted play circle
+            Surface(
+                color = Color.Black.copy(alpha = 0.62f),
+                shape = androidx.compose.foundation.shape.CircleShape,
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .height(44.dp)
+                    .width(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Resume",
+                        tint = Color.White,
+                        modifier = Modifier.height(26.dp).width(26.dp)
+                    )
+                }
+            }
+            // Bottom crimson progress bar
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(Color.White.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(entry.progressFraction.coerceIn(0.02f, 1f))
+                        .height(4.dp)
+                        .background(NetflixRed)
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = entry.title,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = buildString {
+                if (!episodeLabel.isNullOrBlank()) append(episodeLabel).append(" · ")
+                append("$pct% watched")
+                if (hasSavedStream) append(" · Instant")
+            },
+            color = NetflixTextSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -365,6 +541,9 @@ private fun MetadataTag(label: String) {
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }

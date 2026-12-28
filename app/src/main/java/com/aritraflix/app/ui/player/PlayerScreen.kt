@@ -145,6 +145,9 @@ fun PlayerScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val torrentStats by viewModel.torrentStats.collectAsStateWithLifecycle()
     val expectedTorrentReqId by viewModel.expectedTorrentRequestId.collectAsStateWithLifecycle()
+    val resumeState by viewModel.resumeState.collectAsStateWithLifecycle()
+    val overlayCues by viewModel.overlayCues.collectAsStateWithLifecycle()
+    val hasLoadedResume by viewModel.hasLoadedResume.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
@@ -154,6 +157,12 @@ fun PlayerScreen(
         LaunchedEffect(Unit) { onExit() }
         return
     }
+
+    LaunchedEffect(req.mediaId, req.episodeId) {
+        viewModel.loadResumeStateFor(req)
+    }
+
+    val effectiveSubtitleStyle = resumeState?.subtitleStyle ?: settings.subtitleStyle
 
     val controller = remember {
         VlcPlayerController(
@@ -172,6 +181,22 @@ fun PlayerScreen(
     val playerState by controller.state.collectAsStateWithLifecycle()
     val seekStepMs = (settings.seekIntervalSeconds.coerceIn(5, 30) * 1000L)
     var hasAutoSkippedIntro by remember(req.mediaId, req.episodeId) { mutableStateOf(false) }
+
+    // Apply restored per-title Night Mode, Dialogue Amplification & Subtitle Style once loaded
+    LaunchedEffect(hasLoadedResume) {
+        if (hasLoadedResume) {
+            resumeState?.nightMode?.let { controller.setNightMode(it) }
+            resumeState?.audioAmplificationDb?.let { controller.setAudioAmplificationDb(it) }
+            resumeState?.subtitleStyle?.let { controller.updateSubtitleStyle(it, reloadStream = false) }
+        }
+    }
+
+    // Suppress LibVLC flat SPU draw whenever Compose StyledSubtitleOverlay renders active SRT/VTT cues
+    LaunchedEffect(overlayCues.isNotEmpty()) {
+        if (overlayCues.isNotEmpty()) {
+            controller.selectSubtitleTrack(-1)
+        }
+    }
 
     // Event-driven Auto-Skip Intro (piggybacks on existing LibVLC position updates, zero timers)
     LaunchedEffect(playerState.positionMs, settings.autoSkipIntro, settings.skipIntroDurationSeconds) {
@@ -244,7 +269,14 @@ fun PlayerScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             controller.addExternalSubtitle(uri.toString(), selectNow = true)
+            viewModel.loadExternalSubtitleCues(uri.toString(), persistUrl = true, request = req)
         }
     }
 
@@ -292,18 +324,26 @@ fun PlayerScreen(
     var videoLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
     var attachedUrl by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(resolvedPlaybackUrl, videoLayoutRef) {
+    LaunchedEffect(resolvedPlaybackUrl, videoLayoutRef, hasLoadedResume) {
+        if (!hasLoadedResume) return@LaunchedEffect
         val layout = videoLayoutRef ?: return@LaunchedEffect
         val url = resolvedPlaybackUrl ?: return@LaunchedEffect
         if (attachedUrl == url) return@LaunchedEffect
         attachedUrl = url
+        val saved = resumeState
+        val useOverlay = saved?.selectedExternalSubtitleUrl != null
         controller.attachAndPrepare(
             layout = layout,
             url = url,
             headers = req.stream.requestHeaders,
             decoderMode = settings.decoderMode,
             startPositionMs = req.startPositionMs,
-            externalSubtitles = req.externalSubtitles
+            externalSubtitles = req.externalSubtitles,
+            initialAudioTrackId = saved?.selectedAudioTrackId,
+            initialAudioTrackName = saved?.selectedAudioTrackName,
+            initialSubtitleTrackId = if (useOverlay) -1 else saved?.selectedSubtitleTrackId,
+            initialSubtitleTrackName = if (useOverlay) null else saved?.selectedSubtitleTrackName,
+            initialAudioDelayMs = saved?.audioDelayMs ?: 0L
         )
     }
 
@@ -504,6 +544,22 @@ fun PlayerScreen(
                     )
                 }
         )
+
+        // Live Compose Subtitle Studio overlay (Glass Pill, Dark Pill, Solid Box, placement, animations)
+        if (overlayCues.isNotEmpty()) {
+            val activeCue = remember(overlayCues, playerState.positionMs, effectiveSubtitleStyle.delayMs) {
+                com.aritraflix.app.engine.player.SubtitleCueParser.findActiveCue(
+                    cues = overlayCues,
+                    positionMs = playerState.positionMs,
+                    delayMs = effectiveSubtitleStyle.delayMs
+                )
+            }
+            StyledSubtitleOverlay(
+                cue = activeCue,
+                style = effectiveSubtitleStyle,
+                controlsVisible = showControls
+            )
+        }
 
         // P2P Pre-buffering Overlay
         if (req.stream.isP2p && resolvedPlaybackUrl == null && activeTorrentStats.errorMessage == null) {
@@ -1058,6 +1114,7 @@ fun PlayerScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     controller.selectAudioTrack(track.id)
+                                    viewModel.onAudioTrackSelected(track.id, track.name)
                                     showTracksDialog = false
                                 }
                                 .padding(vertical = 6.dp, horizontal = 8.dp)
@@ -1076,12 +1133,13 @@ fun PlayerScreen(
                         key = { idx, t -> "s:${t.id}:$idx" }
                     ) { _, track ->
                         Text(
-                            text = (if (track.isSelected) "● " else "○ ") + track.name,
-                            color = if (track.isSelected) NetflixRed else Color.White,
+                            text = (if (track.isSelected && overlayCues.isEmpty()) "● " else "○ ") + track.name,
+                            color = if (track.isSelected && overlayCues.isEmpty()) NetflixRed else Color.White,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     controller.selectSubtitleTrack(track.id)
+                                    viewModel.onSubtitleTrackSelected(track.id, track.name)
                                     showTracksDialog = false
                                 }
                                 .padding(vertical = 6.dp, horizontal = 8.dp)
@@ -1096,13 +1154,15 @@ fun PlayerScreen(
                             req.externalSubtitles,
                             key = { idx, sub -> "ext:${sub.url}:$idx" }
                         ) { _, sub ->
+                            val isSelectedExt = resumeState?.selectedExternalSubtitleUrl == sub.url
                             Text(
-                                text = "${sub.label} (${sub.language})",
-                                color = Color.White.copy(alpha = 0.9f),
+                                text = (if (isSelectedExt) "● " else "○ ") + "${sub.label} (${sub.language})",
+                                color = if (isSelectedExt) NetflixRed else Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        controller.addExternalSubtitle(sub.url, selectNow = true)
+                                        controller.addExternalSubtitle(sub.url, selectNow = false)
+                                        viewModel.loadExternalSubtitleCues(sub.url, persistUrl = true, request = req)
                                         showTracksDialog = false
                                     }
                                     .padding(vertical = 6.dp, horizontal = 8.dp)
@@ -1124,17 +1184,13 @@ fun PlayerScreen(
     }
 
     if (showSubtitleStyleDialog) {
-        SubtitleCustomizationDialog(
-            style = settings.subtitleStyle,
+        com.aritraflix.app.ui.settings.SubtitleStudioSheet(
+            style = effectiveSubtitleStyle,
             onUpdate = { updated ->
                 viewModel.onSubtitleStyleChanged(updated)
-                controller.updateSubtitleStyle(updated, reloadStream = true)
+                controller.updateSubtitleStyle(updated, reloadStream = overlayCues.isEmpty())
             },
-            onDismiss = { showSubtitleStyleDialog = false },
-            applyOnConfirm = true,
-            onDelayPreview = { delayMs ->
-                controller.setSubtitleDelayMs(delayMs)
-            }
+            onDismiss = { showSubtitleStyleDialog = false }
         )
     }
 }

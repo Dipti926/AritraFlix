@@ -141,7 +141,8 @@ fun AritraFlixNavHost(
                     onOpenDetail = openDetail,
                     onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) },
                     onOpenItem = openDetailItem,
-                    onOpenProfile = openProfile
+                    onOpenProfile = openProfile,
+                    onDirectResume = openPlayer
                 )
             }
             composable(BottomTab.SEARCH.route) {

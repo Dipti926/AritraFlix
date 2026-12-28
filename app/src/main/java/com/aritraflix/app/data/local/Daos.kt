@@ -126,3 +126,15 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId")
     suspend fun deleteAllItemsInPlaylist(playlistId: String)
 }
+
+@Dao
+interface PlaybackResumeStateDao {
+    @Query("SELECT * FROM playback_resume_state WHERE mediaId = :mediaId AND episodeKey = :episodeKey LIMIT 1")
+    suspend fun getOne(mediaId: String, episodeKey: String): PlaybackResumeStateEntity?
+
+    @Query("SELECT * FROM playback_resume_state ORDER BY updatedAtMs DESC LIMIT 100")
+    fun observeAll(): Flow<List<PlaybackResumeStateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: PlaybackResumeStateEntity)
+}

@@ -123,7 +123,12 @@ class VlcPlayerController(
         headers: Map<String, String>,
         decoderMode: DecoderMode,
         startPositionMs: Long,
-        externalSubtitles: List<SubtitleTrack>
+        externalSubtitles: List<SubtitleTrack>,
+        initialAudioTrackId: Int? = null,
+        initialAudioTrackName: String? = null,
+        initialSubtitleTrackId: Int? = null,
+        initialSubtitleTrackName: String? = null,
+        initialAudioDelayMs: Long = 0L
     ) {
         if (url.isBlank()) {
             _state.value = _state.value.copy(
@@ -143,14 +148,15 @@ class VlcPlayerController(
         lastKnownPositionMs = pendingSeekMs
         pendingSeekAttempts = if (pendingSeekMs > 1_000L) 8 else 0
         shouldPauseAfterReload = false
-        selectedAudioTrackId = null
-        selectedAudioTrackName = null
-        selectedSubtitleTrackId = null
-        selectedSubtitleTrackName = null
-        pendingRestoreAudio = false
-        pendingRestoreSubtitle = false
-        appliedInitialAudioPref = false
-        appliedInitialSubtitlePref = false
+        selectedAudioTrackId = initialAudioTrackId
+        selectedAudioTrackName = initialAudioTrackName
+        selectedSubtitleTrackId = initialSubtitleTrackId
+        selectedSubtitleTrackName = initialSubtitleTrackName
+        pendingRestoreAudio = initialAudioTrackId != null || !initialAudioTrackName.isNullOrBlank()
+        pendingRestoreSubtitle = initialSubtitleTrackId != null || !initialSubtitleTrackName.isNullOrBlank()
+        appliedInitialAudioPref = pendingRestoreAudio
+        appliedInitialSubtitlePref = pendingRestoreSubtitle
+        audioDelayMs = initialAudioDelayMs.coerceIn(Constants.AUDIO_DELAY_MIN_MS, Constants.AUDIO_DELAY_MAX_MS)
         addedExternalSubtitleUris.clear()
         hasAttemptedAutoSwFallback = false
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
@@ -317,9 +323,10 @@ class VlcPlayerController(
             val wantedId = selectedAudioTrackId
             val wantedName = selectedAudioTrackName
             val tracks = runCatching { mp.audioTracks }.getOrNull()
-            if (!tracks.isNullOrEmpty() && wantedId != null) {
-                val match = tracks.firstOrNull { it.id == wantedId }
+            if (!tracks.isNullOrEmpty() && (wantedId != null || !wantedName.isNullOrBlank())) {
+                val match = (wantedId?.let { id -> tracks.firstOrNull { it.id == id } })
                     ?: wantedName?.let { name -> tracks.firstOrNull { it.name == name } }
+                    ?: wantedName?.let { name -> tracks.firstOrNull { it.id >= 0 && it.name.contains(name, ignoreCase = true) } }
                 if (match != null) {
                     if (runCatching { mp.audioTrack }.getOrNull() != match.id) {
                         runCatching { mp.setAudioTrack(match.id) }
@@ -351,11 +358,12 @@ class VlcPlayerController(
             if (wantedId == -1) {
                 runCatching { mp.setSpuTrack(-1) }
                 pendingRestoreSubtitle = false
-            } else if (wantedId != null) {
+            } else if (wantedId != null || !wantedName.isNullOrBlank()) {
                 val tracks = runCatching { mp.spuTracks }.getOrNull()
                 if (!tracks.isNullOrEmpty()) {
-                    val match = tracks.firstOrNull { it.id == wantedId }
+                    val match = (wantedId?.let { id -> tracks.firstOrNull { it.id == id } })
                         ?: wantedName?.let { name -> tracks.firstOrNull { it.name == name } }
+                        ?: wantedName?.let { name -> tracks.firstOrNull { it.id >= 0 && it.name.contains(name, ignoreCase = true) } }
                     if (match != null) {
                         if (runCatching { mp.spuTrack }.getOrNull() != match.id) {
                             runCatching { mp.setSpuTrack(match.id) }
