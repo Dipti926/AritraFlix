@@ -1,0 +1,11 @@
+# AritraFlix - Project Rules
+- Stack: Kotlin, Jetpack Compose, Material 3 Expressive, LibVLC, P2P local HTTP proxy (Nuvio Engine v0.1.9)
+- Catalog/Metadata: Nuvio default catalog, Stremio add-ons, Trakt, Simkl, optional TMDB API
+- Design: Netflix-inspired UI, animated crimson ribbon "A" logo, 2s intro sound, haptic feedback, soft color glow
+- Themes: M3 Expressive, dynamic wallpaper/screen-context, glass, frosted glass, soft blur, pitch-black AMOLED
+- Rules:
+  - Read `PROJECT.md` and `PROGRESS.md` before starting any new task, and update `PROGRESS.md` upon completion.
+  - Read only the files needed for the current task.
+  - Do NOT rewrite unchanged files or strip existing features.
+  - Ensure high contrast (legible text on dark backgrounds/stream links).
+  - Keep responses brief; output only changed code or diffs.
