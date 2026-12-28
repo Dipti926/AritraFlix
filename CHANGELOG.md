@@ -2,6 +2,30 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.4] - 2026-12-28
+
+**Material 3 Expressive Home Screen Redesign** with GPU-friendly soft ambient color glows, artwork-driven dynamic theming, warm gold rating accents, and refined system-respecting haptic feedback across the UI.
+
+### Added
+- **Lightweight `AritraHaptics` Helper:** Uses Android `HapticFeedbackConstants` (`CONFIRM`, `CLOCK_TICK`, `SEGMENT_TICK`, `SEGMENT_FREQUENT_TICK`) respecting the user's system haptic settings for primary CTAs (`Play`, `Resume`), secondary actions (`More Info`, chips, avatar, cards), and bottom navigation tab switches.
+- **Redesigned Expressive Hero Banner:**
+  - Full-bleed dynamic backdrop/poster with multi-stop vertical gradient fade into the deep `#0C0C0F` base tinted by `Palette`.
+  - GPU-friendly soft radial ambient glows (`Brush.radialGradient`, `0.16f–0.22f` alpha — zero heavy full-screen blur passes) behind the title logo, primary **`Play`** pill button, and profile avatar ring.
+  - Scrollable tonal pill metadata chips (Release Year, Content Type, warm gold `★` Rating badge, and top Genres) with spring press scale.
+  - Side-by-side **`Play`** (dynamic primary fill + outer glow + crisp confirm haptic) and **`More Info`** (tonal outlined pill + light tick) buttons.
+- **Refined `Now Watching` Section:**
+  - Large organic rounded container (`30.dp`) with subtle radial accent tint, glowing vertical primary accent bar next to the header, and **`Tap to resume`** tonal chip.
+  - Continue-watching cards (`28.dp` corners, soft elevation, spring press scale) featuring animated progress bars with a gentle glowing track halo and centered play circle glow.
+- **Upgraded Bottom Navigation Bar & `PosterCard`:**
+  - Replaced the expensive `.blur(26.dp)` bar halo with a crisp GPU-friendly soft radial glow underneath the active selected tab indicator pill, `32.dp` organic corners, and `navSelect()` haptic ticks.
+  - Upgraded `PosterCard` with `24.dp` organic corners, subtle press/focus glow, warm gold rating pill, and `lightTick()` feedback.
+
+### Improved
+- Updated `ExpressiveColorPalette` with `surfaceContainerLow` and `ratingGold` tokens, aligned default dark base to `#0C0C0F`, and marked `HomeUiState` `@Immutable` for efficient recompositions.
+
+### Changed
+- Bumped `versionCode` to `21`, `versionName` to `1.6.4`.
+
 ## [v1.6.3] - 2026-12-28
 
 Subtitle background blur & complete removal toggle, smooth brightness gesture with automatic system brightness restore, battery drain optimizations, and foreground-only 15-minute sync for Cloud, Trakt, and Simkl.

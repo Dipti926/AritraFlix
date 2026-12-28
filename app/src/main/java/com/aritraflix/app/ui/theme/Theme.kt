@@ -12,20 +12,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Material 3 Expressive obsidian dark palette (keeps legacy token names for compatibility)
-val NetflixBg = Color(0xFF09090B)
-val NetflixSurface = Color(0xFF141418)
-val NetflixSurfaceElevated = Color(0xFF1F1F26)
+// Material 3 Expressive deep cinematic dark palette (keeps legacy token names for compatibility)
+val NetflixBg = Color(0xFF0C0C0F)
+val NetflixSurface = Color(0xFF141419)
+val NetflixSurfaceElevated = Color(0xFF1F1F28)
 val NetflixRed = Color(0xFFE50914)
 val NetflixRedDark = Color(0xFFB20710)
+val WarmGold = Color(0xFFFFCA4F)
 val NetflixTextPrimary = Color(0xFFFAFAFC)
-val NetflixTextSecondary = Color(0xFFA0A0AC)
-val NetflixDivider = Color(0xFF282832)
+val NetflixTextSecondary = Color(0xFFA2A2B0)
+val NetflixDivider = Color(0xFF282834)
 val NetflixGreen = Color(0xFF46D369)
 val TraktGradientStart = Color(0xFFC2185B)
 val TraktGradientEnd = Color(0xFFE50914)
-val FloatingNavBg = Color(0xD916161C)
-val GlassBorder = Color(0x22FFFFFF)
+val FloatingNavBg = Color(0xE614141B)
+val GlassBorder = Color(0x24FFFFFF)
 
 private val AritraFlixDarkColorScheme = darkColorScheme(
     primary = NetflixRed,

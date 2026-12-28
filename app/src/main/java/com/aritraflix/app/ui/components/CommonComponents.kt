@@ -97,14 +97,14 @@ fun PosterCard(
     progressFraction: Float? = null,
     fillWidth: Boolean = false
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = when {
-            pressed -> 0.94f
-            focused -> 1.06f
+            pressed -> 0.95f
+            focused -> 1.05f
             else -> 1f
         },
         animationSpec = spring(
@@ -113,6 +113,7 @@ fun PosterCard(
         ),
         label = "posterScale"
     )
+    val cardShape = RoundedCornerShape(24.dp)
 
     Column(
         modifier = modifier
@@ -122,68 +123,84 @@ fun PosterCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(cardShape)
             .clickable(interactionSource = interaction, indication = null) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.lightTick()
                 onClick()
             }
     ) {
-        Box(
+        Surface(
+            color = NetflixSurface,
+            shape = cardShape,
+            shadowElevation = if (pressed) 2.dp else 6.dp,
+            border = BorderStroke(
+                width = 0.75.dp,
+                color = if (focused || pressed) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f)
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(NetflixSurface)
         ) {
-            AsyncImage(
-                model = item.posterUrl ?: item.backdropUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (focused) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.White.copy(alpha = 0.08f))
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = item.posterUrl ?: item.backdropUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
-            }
-            if (item.rating != null && item.rating > 0.0) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = String.format("%.1f", item.rating),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NetflixGreen,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                if (focused || pressed) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.14f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                }
+                if (item.rating != null && item.rating > 0.0) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.74f),
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(0.5.dp, com.aritraflix.app.ui.theme.WarmGold.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(9.dp)
+                    ) {
+                        Text(
+                            text = String.format("%.1f", item.rating),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = com.aritraflix.app.ui.theme.WarmGold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (progressFraction != null && progressFraction > 0.02f) {
+                    LinearProgressIndicator(
+                        progress = { progressFraction.coerceIn(0f, 1f) },
+                        color = NetflixRed,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(4.dp)
                     )
                 }
             }
-            if (progressFraction != null && progressFraction > 0.02f) {
-                LinearProgressIndicator(
-                    progress = { progressFraction.coerceIn(0f, 1f) },
-                    color = NetflixRed,
-                    trackColor = Color.White.copy(alpha = 0.25f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(4.dp)
-                )
-            }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(9.dp))
         Text(
             text = item.title,
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
             color = Color.White,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
         item.year?.let { year ->
             Spacer(Modifier.height(1.dp))
@@ -191,7 +208,8 @@ fun PosterCard(
                 text = year.toString(),
                 fontSize = 12.sp,
                 color = NetflixTextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
     }

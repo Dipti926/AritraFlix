@@ -38,10 +38,12 @@ data class ExpressiveColorPalette(
     val primary: Color = NetflixRed,
     val onPrimary: Color = Color.White,
     val primaryContainer: Color = Color(0xFF3A1014),
-    val surfaceContainer: Color = Color(0xFF141418),
-    val surfaceContainerHigh: Color = Color(0xFF1E1E24),
-    val glassTint: Color = Color(0xFF141418).copy(alpha = 0.72f),
-    val background: Color = Color(0xFF08080A)
+    val surfaceContainerLow: Color = Color(0xFF101015),
+    val surfaceContainer: Color = Color(0xFF15151B),
+    val surfaceContainerHigh: Color = Color(0xFF1F1F27),
+    val glassTint: Color = Color(0xFF15151B).copy(alpha = 0.74f),
+    val ratingGold: Color = WarmGold,
+    val background: Color = Color(0xFF0C0C0F)
 )
 
 val LocalExpressiveColors = staticCompositionLocalOf { ExpressiveColorPalette() }
@@ -55,26 +57,29 @@ private val paletteCache = LruCache<String, ExpressiveColorPalette>(64)
 internal fun expressivePaletteFromSeed(seedArgb: Int?): ExpressiveColorPalette {
     if (seedArgb == null) return ExpressiveColorPalette()
     val hsv = rgbToHsv(seedArgb)
-    // Lift dark or muddy colors so accents stay crisp against OLED black
+    // Lift dark or muddy colors so accents stay crisp against deep cinematic dark
     hsv[1] = hsv[1].coerceIn(0.38f, 0.88f)
     hsv[2] = hsv[2].coerceIn(0.68f, 0.96f)
     val accent = hsvToComposeColor(hsv[0], hsv[1], hsv[2])
 
     val onPrimary = if (accent.luminance() > 0.45f) Color(0xFF0A0A0D) else Color.White
 
-    // Deep subtle ambient surface tinted with the artwork hue (OLED-friendly!)
+    // Deep subtle ambient surfaces tinted with the artwork hue (OLED-friendly)
     val primaryContainer = hsvToComposeColor(hsv[0], (hsv[1] * 0.45f).coerceAtMost(0.38f), 0.20f)
-    val surfaceContainer = hsvToComposeColor(hsv[0], (hsv[1] * 0.28f).coerceAtMost(0.18f), 0.085f)
-    val surfaceContainerHigh = hsvToComposeColor(hsv[0], (hsv[1] * 0.26f).coerceAtMost(0.18f), 0.135f)
-    val background = hsvToComposeColor(hsv[0], (hsv[1] * 0.22f).coerceAtMost(0.14f), 0.04f)
+    val surfaceContainerLow = hsvToComposeColor(hsv[0], (hsv[1] * 0.24f).coerceAtMost(0.16f), 0.068f)
+    val surfaceContainer = hsvToComposeColor(hsv[0], (hsv[1] * 0.28f).coerceAtMost(0.18f), 0.095f)
+    val surfaceContainerHigh = hsvToComposeColor(hsv[0], (hsv[1] * 0.26f).coerceAtMost(0.18f), 0.145f)
+    val background = hsvToComposeColor(hsv[0], (hsv[1] * 0.20f).coerceAtMost(0.13f), 0.055f)
 
     return ExpressiveColorPalette(
         primary = accent,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
+        surfaceContainerLow = surfaceContainerLow,
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceContainerHigh,
-        glassTint = surfaceContainer.copy(alpha = 0.72f),
+        glassTint = surfaceContainer.copy(alpha = 0.74f),
+        ratingGold = WarmGold,
         background = background
     )
 }
@@ -170,6 +175,7 @@ fun ExpressiveDynamicTheme(
     val primary by animateColorAsState(targetPalette.primary, spec, label = "dynPrimary")
     val onPrimary by animateColorAsState(targetPalette.onPrimary, spec, label = "dynOnPrimary")
     val primaryContainer by animateColorAsState(targetPalette.primaryContainer, spec, label = "dynPrimaryContainer")
+    val surfaceContainerLow by animateColorAsState(targetPalette.surfaceContainerLow, spec, label = "dynSurfaceLow")
     val surfaceContainer by animateColorAsState(targetPalette.surfaceContainer, spec, label = "dynSurface")
     val surfaceContainerHigh by animateColorAsState(targetPalette.surfaceContainerHigh, spec, label = "dynSurfaceHigh")
     val background by animateColorAsState(targetPalette.background, spec, label = "dynBg")
@@ -178,9 +184,11 @@ fun ExpressiveDynamicTheme(
         primary = primary,
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
+        surfaceContainerLow = surfaceContainerLow,
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceContainerHigh,
-        glassTint = surfaceContainer.copy(alpha = 0.72f),
+        glassTint = surfaceContainer.copy(alpha = 0.74f),
+        ratingGold = WarmGold,
         background = background
     )
 

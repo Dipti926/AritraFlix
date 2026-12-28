@@ -245,29 +245,13 @@ private fun FloatingPillBottomBar(
     onSelect: (BottomTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
     Box(modifier = modifier.fillMaxWidth()) {
-        // Subtle soft-blurred ambient glow behind the floating pill
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .blur(26.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.03f),
-                            NetflixRed.copy(alpha = 0.09f),
-                            Color.White.copy(alpha = 0.03f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(36.dp)
-                )
-        )
         Surface(
             color = FloatingNavBg,
-            shape = RoundedCornerShape(36.dp),
+            shape = RoundedCornerShape(32.dp),
             border = BorderStroke(1.dp, GlassBorder),
-            shadowElevation = 20.dp,
+            shadowElevation = 18.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -280,14 +264,19 @@ private fun FloatingPillBottomBar(
                 BottomTab.entries.forEach { tab ->
                     val selected = currentRoute == tab.route
                     val bg by animateColorAsState(
-                        targetValue = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-                        animationSpec = tween(160),
+                        targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                        animationSpec = tween(180),
                         label = "tabBg"
                     )
                     val fg by animateColorAsState(
                         targetValue = if (selected) Color.White else NetflixTextSecondary,
-                        animationSpec = tween(160),
+                        animationSpec = tween(180),
                         label = "tabFg"
+                    )
+                    val glowAlpha by animateFloatAsState(
+                        targetValue = if (selected) 0.20f else 0f,
+                        animationSpec = tween(220),
+                        label = "tabGlow"
                     )
                     val scale by animateFloatAsState(
                         targetValue = if (selected) 1.05f else 1f,
@@ -306,19 +295,39 @@ private fun FloatingPillBottomBar(
                                 scaleX = scale
                                 scaleY = scale
                             }
-                            .clip(RoundedCornerShape(30.dp))
-                            .background(bg)
+                            .clip(RoundedCornerShape(26.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.navSelect()
                                     onSelect(tab)
                                 }
                             )
-                            .padding(vertical = 8.dp)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        // Subtle GPU-friendly soft radial glow underneath active tab indicator
+                        if (glowAlpha > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(
+                                                NetflixRed.copy(alpha = glowAlpha),
+                                                Color.Transparent
+                                            )
+                                        ),
+                                        shape = RoundedCornerShape(26.dp)
+                                    )
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bg, shape = RoundedCornerShape(26.dp))
+                                .padding(vertical = 9.dp)
+                        ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
