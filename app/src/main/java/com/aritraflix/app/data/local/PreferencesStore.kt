@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.AppSettings
+import com.aritraflix.app.domain.model.AudioDecoderMode
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.data.local.SecureCredentialStore
 import com.aritraflix.app.domain.model.AppSettings
+import com.aritraflix.app.domain.model.AudioDecoderMode
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.DeviceAuthSession
 import com.aritraflix.app.domain.model.NightMode
