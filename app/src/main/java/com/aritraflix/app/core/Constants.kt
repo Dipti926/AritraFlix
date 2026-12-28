@@ -11,6 +11,7 @@ object Constants {
     const val DEFAULT_HOME_CATALOG_ID = "nuvio-catalog-default"
     const val DEFAULT_HOME_CATALOG_URL = "https://catalog.nuvio.tv/manifest.json"
     const val DEFAULT_HOME_CATALOG_NAME = "Nuvio Catalog"
+    const val PUBLIC_OPENSUBTITLES_V3_BASE_URL = "https://opensubtitles-v3.strem.io"
 
     /** Tracking & Metadata API base URLs */
     const val TRAKT_BASE_URL = "https://api.trakt.tv/"

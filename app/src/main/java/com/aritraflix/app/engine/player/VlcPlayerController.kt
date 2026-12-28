@@ -107,6 +107,9 @@ class VlcPlayerController(
     @Volatile
     private var isReleased: Boolean = false
 
+    @Volatile
+    private var composeOverlayActive: Boolean = false
+
     private val _state = MutableStateFlow(
         PlayerRuntimeState(
             subtitleDelayMs = subtitleStyle.delayMs,
@@ -224,7 +227,7 @@ class VlcPlayerController(
         return resumeAt to wasPlaying
     }
 
-    fun updateSubtitleStyle(newStyle: SubtitleStyle, reloadStream: Boolean = true) {
+    fun updateSubtitleStyle(newStyle: SubtitleStyle, reloadStream: Boolean = false) {
         if (isReleased) return
         val needsRecreate =
             newStyle.fontSizeSp != subtitleStyle.fontSizeSp ||
@@ -352,7 +355,13 @@ class VlcPlayerController(
                 }
             }
         }
-        if (pendingRestoreSubtitle) {
+        if (composeOverlayActive) {
+            if (runCatching { mp.spuTrack }.getOrNull() != -1) {
+                runCatching { mp.setSpuTrack(-1) }
+            }
+            pendingRestoreSubtitle = false
+            appliedInitialSubtitlePref = true
+        } else if (pendingRestoreSubtitle) {
             val wantedId = selectedSubtitleTrackId
             val wantedName = selectedSubtitleTrackName
             if (wantedId == -1) {
@@ -446,7 +455,7 @@ class VlcPlayerController(
                                     activeMp.addSlave(
                                         IMedia.Slave.Type.Subtitle,
                                         Uri.parse(uri),
-                                        isLast && selectedSubtitleTrackId != -1
+                                        isLast && !composeOverlayActive && selectedSubtitleTrackId != -1
                                     )
                                 }
                             }
@@ -606,6 +615,7 @@ class VlcPlayerController(
     fun addExternalSubtitle(uriString: String, selectNow: Boolean = true) {
         if (isReleased) return
         val mp = mediaPlayer ?: return
+        if (mp.isReleased) return
         addedExternalSubtitleUris.add(uriString)
         runCatching {
             mp.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(uriString), selectNow)
@@ -624,9 +634,26 @@ class VlcPlayerController(
         }, 350L)
     }
 
+    fun setComposeOverlayActive(active: Boolean) {
+        composeOverlayActive = active
+        if (!active || isReleased) return
+        pendingRestoreSubtitle = false
+        appliedInitialSubtitlePref = true
+        selectedSubtitleTrackId = -1
+        selectedSubtitleTrackName = null
+        val mp = mediaPlayer?.takeIf { !it.isReleased } ?: return
+        runCatching {
+            if (mp.spuTrack != -1) {
+                mp.setSpuTrack(-1)
+            }
+        }
+        refreshTracks()
+    }
+
     fun selectAudioTrack(id: Int) {
         if (isReleased) return
         val mp = mediaPlayer ?: return
+        if (mp.isReleased) return
         val available = runCatching { mp.audioTracks?.toList().orEmpty() }.getOrDefault(emptyList())
         if (id != -1 && available.isNotEmpty() && available.none { it.id == id }) return
         selectedAudioTrackId = id
@@ -640,6 +667,7 @@ class VlcPlayerController(
     fun selectSubtitleTrack(id: Int) {
         if (isReleased) return
         val mp = mediaPlayer ?: return
+        if (mp.isReleased) return
         val available = runCatching { mp.spuTracks?.toList().orEmpty() }.getOrDefault(emptyList())
         if (id != -1 && available.isNotEmpty() && available.none { it.id == id }) return
         selectedSubtitleTrackId = id
@@ -898,7 +926,10 @@ class VlcPlayerController(
     }
 
     private fun releaseInternal(markReleased: Boolean) {
-        if (markReleased) isReleased = true
+        if (markReleased) {
+            isReleased = true
+            composeOverlayActive = false
+        }
         mainHandler.removeCallbacksAndMessages(null)
         val mp = mediaPlayer
         val vlc = libVlc

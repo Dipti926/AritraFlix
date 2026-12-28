@@ -7,12 +7,15 @@ import com.aritraflix.app.data.local.PlaybackResumeStore
 import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.MediaType
 import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.domain.model.PlaybackResumeState
 import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.model.TorrentStats
 import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.domain.model.WatchedStatus
+import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.domain.repository.WatchHistoryRepository
 import com.aritraflix.app.engine.player.SubtitleCue
@@ -21,7 +24,11 @@ import com.aritraflix.app.engine.torrent.TorrentEngine
 import com.aritraflix.app.engine.torrent.TorrentEngineService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +40,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import android.net.Uri
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,6 +68,7 @@ class PlayerViewModel @Inject constructor(
     private val watchHistoryRepository: WatchHistoryRepository,
     private val trackingRepository: TrackingRepository,
     private val libraryRepository: com.aritraflix.app.domain.repository.LibraryRepository,
+    private val addonRepository: AddonRepository,
     private val torrentEngine: TorrentEngine,
     private val okHttpClient: OkHttpClient
 ) : ViewModel() {
@@ -77,42 +86,146 @@ class PlayerViewModel @Inject constructor(
     private val _resumeState = MutableStateFlow<PlaybackResumeState?>(null)
     val resumeState: StateFlow<PlaybackResumeState?> = _resumeState.asStateFlow()
 
+    // Single source of truth for live subtitle style across PlayerScreen, drawer, and Compose overlay
+    private val _subtitleStyle = MutableStateFlow(SubtitleStyle())
+    val subtitleStyle: StateFlow<SubtitleStyle> = _subtitleStyle.asStateFlow()
+
     private val _overlayCues = MutableStateFlow<List<SubtitleCue>>(emptyList())
     val overlayCues: StateFlow<List<SubtitleCue>> = _overlayCues.asStateFlow()
 
+    private val _availableExternalSubtitles = MutableStateFlow<List<SubtitleTrack>>(emptyList())
+    val availableExternalSubtitles: StateFlow<List<SubtitleTrack>> = _availableExternalSubtitles.asStateFlow()
+
+    private val _selectedExternalSubtitleUrl = MutableStateFlow<String?>(null)
+    val selectedExternalSubtitleUrl: StateFlow<String?> = _selectedExternalSubtitleUrl.asStateFlow()
+
+    private val _isLoadingExternalSubtitles = MutableStateFlow(false)
+    val isLoadingExternalSubtitles: StateFlow<Boolean> = _isLoadingExternalSubtitles.asStateFlow()
+
     private val _hasLoadedResume = MutableStateFlow(false)
     val hasLoadedResume: StateFlow<Boolean> = _hasLoadedResume.asStateFlow()
+
+    @Volatile
+    private var hasUserEditedSubtitleStyle = false
+
+    @Volatile
+    private var userPickedTrackInSession = false
+
+    private val subtitleLoadGeneration = AtomicLong(0L)
+    private var subtitleStylePersistJob: Job? = null
+    private var onlineSubFetchJob: Job? = null
 
     private var hasStartedScrobble = false
     private var lastSavedPosMs = 0L
     private var lastRecordedStatsPosMs = 0L
 
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val initial = preferencesStore.settingsFlow.first().subtitleStyle
+            if (!hasUserEditedSubtitleStyle && _resumeState.value?.subtitleStyle == null) {
+                _subtitleStyle.value = initial
+            }
+        }
+    }
+
     fun loadResumeStateFor(request: PlaybackRequest) {
+        onlineSubFetchJob?.cancel()
+        subtitleLoadGeneration.incrementAndGet()
+        hasUserEditedSubtitleStyle = false
+        userPickedTrackInSession = false
+        _overlayCues.value = emptyList()
+        _selectedExternalSubtitleUrl.value = null
+        _isLoadingExternalSubtitles.value = false
+        _availableExternalSubtitles.value = request.externalSubtitles
         _hasLoadedResume.value = false
+
         viewModelScope.launch(Dispatchers.IO) {
             val saved = resumeStore.get(request.mediaId, request.episodeId)
-            _resumeState.value = saved
-            // Immediately persist the active stream/metadata so resuming from Home always has the stream
-            resumeStore.save(
-                (saved ?: PlaybackResumeState(mediaId = request.mediaId, episodeId = request.episodeId)).copy(
-                    mediaType = request.mediaType,
-                    title = request.title,
-                    subtitle = request.subtitle ?: saved?.subtitle,
-                    seasonNumber = request.seasonNumber ?: saved?.seasonNumber,
-                    episodeNumber = request.episodeNumber ?: saved?.episodeNumber,
-                    imdbId = request.imdbId ?: saved?.imdbId,
-                    tmdbId = request.tmdbId ?: saved?.tmdbId,
-                    posterUrl = request.posterUrl ?: saved?.posterUrl,
-                    genres = if (request.genres.isNotEmpty()) request.genres else saved?.genres.orEmpty(),
-                    stream = request.stream,
-                    externalSubtitles = if (request.externalSubtitles.isNotEmpty()) request.externalSubtitles else saved?.externalSubtitles.orEmpty()
-                )
-            )
-            // If user previously picked an external/local subtitle URL, preload it for styled Compose overlay
-            saved?.selectedExternalSubtitleUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                loadExternalSubtitleCues(url, persistUrl = false, request = request)
+            val globalSettings = preferencesStore.settingsFlow.first()
+            val knownSubs = (request.externalSubtitles + saved?.externalSubtitles.orEmpty()).distinctBy { it.url }
+            val effectiveStyle = if (hasUserEditedSubtitleStyle) {
+                _subtitleStyle.value
+            } else {
+                saved?.subtitleStyle ?: globalSettings.subtitleStyle
             }
+
+            // Immediately persist the active stream/metadata so resuming from Home always has the stream
+            val mergedState = (saved ?: PlaybackResumeState(mediaId = request.mediaId, episodeId = request.episodeId)).copy(
+                mediaType = request.mediaType,
+                title = request.title,
+                subtitle = request.subtitle ?: saved?.subtitle,
+                seasonNumber = request.seasonNumber ?: saved?.seasonNumber,
+                episodeNumber = request.episodeNumber ?: saved?.episodeNumber,
+                imdbId = request.imdbId ?: saved?.imdbId,
+                tmdbId = request.tmdbId ?: saved?.tmdbId,
+                posterUrl = request.posterUrl ?: saved?.posterUrl,
+                genres = if (request.genres.isNotEmpty()) request.genres else saved?.genres.orEmpty(),
+                stream = request.stream,
+                externalSubtitles = knownSubs,
+                subtitleStyle = effectiveStyle
+            )
+            _resumeState.value = mergedState
+            if (!hasUserEditedSubtitleStyle) {
+                _subtitleStyle.value = effectiveStyle
+            }
+            _availableExternalSubtitles.value = knownSubs
+            resumeStore.save(mergedState)
+
+            // Mark ready immediately so subtitle network fetches never block playback start
             _hasLoadedResume.value = true
+
+            // If user previously picked an external/local subtitle URL, preload it for live Compose overlay
+            val savedExternalUrl = saved?.selectedExternalSubtitleUrl?.takeIf { it.isNotBlank() }
+            if (savedExternalUrl != null) {
+                _selectedExternalSubtitleUrl.value = savedExternalUrl
+                loadExternalSubtitleCues(savedExternalUrl, persistUrl = false, request = request)
+            }
+
+            if (globalSettings.externalSubtitlesEnabled) {
+                onlineSubFetchJob = viewModelScope.launch(Dispatchers.IO) {
+                    _isLoadingExternalSubtitles.value = true
+                    try {
+                        val lookupId = if (request.mediaType == MediaType.SERIES) {
+                            val baseImdb = request.imdbId?.takeIf { it.isNotBlank() }
+                            if (baseImdb != null && request.seasonNumber != null && request.episodeNumber != null) {
+                                "$baseImdb:${request.seasonNumber}:${request.episodeNumber}"
+                            } else {
+                                request.episodeId ?: request.mediaId
+                            }
+                        } else {
+                            request.imdbId?.takeIf { it.isNotBlank() } ?: request.mediaId
+                        }
+                        val fetched = runCatching {
+                            addonRepository.fetchSubtitles(request.mediaType, lookupId)
+                        }.getOrDefault(emptyList())
+                        val allSubs = (_availableExternalSubtitles.value + fetched).distinctBy { it.url }
+                        _availableExternalSubtitles.value = allSubs
+                        if (allSubs.size > knownSubs.size) {
+                            _resumeState.value = _resumeState.value?.copy(externalSubtitles = allSubs)
+                            resumeStore.update(request.mediaId, request.episodeId) {
+                                it.copy(externalSubtitles = allSubs)
+                            }
+                        }
+
+                        if (saved?.selectedExternalSubtitleUrl.isNullOrBlank() &&
+                            saved?.selectedSubtitleTrackId == null &&
+                            !userPickedTrackInSession &&
+                            !globalSettings.preferredSubtitleLanguage.equals("off", ignoreCase = true) &&
+                            _overlayCues.value.isEmpty()
+                        ) {
+                            val best = SubtitleCueParser.pickBestExternalSubtitle(
+                                tracks = allSubs,
+                                preferredLanguage = globalSettings.preferredSubtitleLanguage
+                            )
+                            if (best != null && !userPickedTrackInSession && _overlayCues.value.isEmpty()) {
+                                loadExternalSubtitleCues(best.url, persistUrl = false, request = request)
+                            }
+                        }
+                    } finally {
+                        _isLoadingExternalSubtitles.value = false
+                    }
+                }
+            }
         }
     }
 
@@ -148,14 +261,39 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setDecoderMode(mode) }
     }
 
+    fun updateSubtitleStyle(transform: (SubtitleStyle) -> SubtitleStyle): SubtitleStyle {
+        val updated = transform(_subtitleStyle.value)
+        onSubtitleStyleChanged(updated)
+        return updated
+    }
+
     fun onSubtitleStyleChanged(style: SubtitleStyle) {
-        viewModelScope.launch {
-            preferencesStore.setSubtitleStyle(style)
-            val req = activeRequest.value ?: return@launch
-            resumeStore.update(req.mediaId, req.episodeId) { it.copy(subtitleStyle = style) }
-            _resumeState.value = _resumeState.value?.copy(subtitleStyle = style)
+        hasUserEditedSubtitleStyle = true
+        // Synchronously emit to the shared StateFlow for instant next-frame Compose updates
+        _subtitleStyle.value = style
+        _resumeState.value = _resumeState.value?.copy(subtitleStyle = style)
+        val req = activeRequest.value
+        subtitleStylePersistJob?.cancel()
+        subtitleStylePersistJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(120L)
+            persistSubtitleStyleNow(style, req)
         }
     }
+
+    private suspend fun persistSubtitleStyleNow(style: SubtitleStyle, req: PlaybackRequest?) {
+        runCatching { preferencesStore.setSubtitleStyle(style) }
+        if (req != null) {
+            runCatching {
+                resumeStore.update(req.mediaId, req.episodeId) { it.copy(subtitleStyle = style) }
+            }
+        }
+    }
+
+    fun pickBestAvailableOnlineSubtitle(): SubtitleTrack? =
+        SubtitleCueParser.pickBestExternalSubtitle(
+            tracks = _availableExternalSubtitles.value,
+            preferredLanguage = settings.value.preferredSubtitleLanguage
+        )
 
     fun onNightModeChanged(mode: com.aritraflix.app.domain.model.NightMode) {
         viewModelScope.launch {
@@ -191,10 +329,18 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onSubtitleTrackSelected(id: Int, name: String?) {
+        userPickedTrackInSession = true
+        subtitleLoadGeneration.incrementAndGet()
         // Switching to an embedded track or Off clears the styled external cue overlay
         _overlayCues.value = emptyList()
+        _selectedExternalSubtitleUrl.value = null
+        _resumeState.value = _resumeState.value?.copy(
+            selectedSubtitleTrackId = id,
+            selectedSubtitleTrackName = name,
+            selectedExternalSubtitleUrl = null
+        )
         val req = activeRequest.value ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             resumeStore.update(req.mediaId, req.episodeId) {
                 it.copy(
                     selectedSubtitleTrackId = id,
@@ -202,11 +348,6 @@ class PlayerViewModel @Inject constructor(
                     selectedExternalSubtitleUrl = null
                 )
             }
-            _resumeState.value = _resumeState.value?.copy(
-                selectedSubtitleTrackId = id,
-                selectedSubtitleTrackName = name,
-                selectedExternalSubtitleUrl = null
-            )
         }
     }
 
@@ -218,51 +359,71 @@ class PlayerViewModel @Inject constructor(
     }
 
     /**
-     * Loads and parses an external HTTP or local content:// SRT/WebVTT subtitle for the live
-     * Compose [StyledSubtitleOverlay] (Glass Pill, Dark Pill, Solid Box, animations, etc.).
-     * Returns gracefully with an empty list if fetching fails so LibVLC can still handle it.
+     * Loads and parses an external HTTP or local content:// SRT/WebVTT/ASS subtitle for the live
+     * Compose [StyledSubtitleOverlay]. Guarded by a generation counter so stale fetches cannot
+     * overwrite a newer user track selection. Invokes [onFallbackToNative] on Main when parsing
+     * yields no cues so exotic/binary local tracks still play via LibVLC.
      */
     fun loadExternalSubtitleCues(
         url: String,
         persistUrl: Boolean = true,
-        request: PlaybackRequest? = activeRequest.value
+        request: PlaybackRequest? = activeRequest.value,
+        onFallbackToNative: (() -> Unit)? = null
     ) {
         if (url.isBlank()) return
-        if (persistUrl && request != null) {
-            viewModelScope.launch {
-                resumeStore.update(request.mediaId, request.episodeId) {
-                    it.copy(
-                        selectedExternalSubtitleUrl = url,
-                        selectedSubtitleTrackId = null,
-                        selectedSubtitleTrackName = null
-                    )
+        val gen = subtitleLoadGeneration.incrementAndGet()
+        if (persistUrl) {
+            userPickedTrackInSession = true
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = runCatching {
+                when {
+                    url.startsWith("http://", true) || url.startsWith("https://", true) -> {
+                        val httpReq = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "AritraFlix/1.6.2 (Android)")
+                            .header("Accept", "*/*")
+                            .build()
+                        okHttpClient.newCall(httpReq).execute().use { resp ->
+                            if (!resp.isSuccessful) ByteArray(0) else resp.body?.bytes() ?: ByteArray(0)
+                        }
+                    }
+                    url.startsWith("content://", true) || url.startsWith("file://", true) -> {
+                        context.contentResolver.openInputStream(Uri.parse(url))
+                            ?.use { it.readBytes() }
+                            ?: ByteArray(0)
+                    }
+                    else -> ByteArray(0)
                 }
+            }.getOrDefault(ByteArray(0))
+
+            val parsed = withContext(Dispatchers.Default) {
+                val raw = SubtitleCueParser.decodeSubtitleBytes(bytes)
+                SubtitleCueParser.parse(raw)
+            }
+            if (subtitleLoadGeneration.get() != gen) return@launch
+
+            if (parsed.isNotEmpty()) {
+                _overlayCues.value = parsed
+                _selectedExternalSubtitleUrl.value = url
+                val prevSavedUrl = _resumeState.value?.selectedExternalSubtitleUrl
                 _resumeState.value = _resumeState.value?.copy(
                     selectedExternalSubtitleUrl = url,
                     selectedSubtitleTrackId = null,
                     selectedSubtitleTrackName = null
                 )
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val raw = runCatching {
-                when {
-                    url.startsWith("http://", true) || url.startsWith("https://", true) -> {
-                        okHttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-                            if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
-                        }
+                if (request != null && (persistUrl || prevSavedUrl != url)) {
+                    resumeStore.update(request.mediaId, request.episodeId) {
+                        it.copy(
+                            selectedExternalSubtitleUrl = url,
+                            selectedSubtitleTrackId = null,
+                            selectedSubtitleTrackName = null
+                        )
                     }
-                    url.startsWith("content://", true) || url.startsWith("file://", true) -> {
-                        context.contentResolver.openInputStream(Uri.parse(url))
-                            ?.bufferedReader()
-                            ?.use { it.readText() }
-                            .orEmpty()
-                    }
-                    else -> ""
                 }
-            }.getOrDefault("")
-            val parsed = withContext(Dispatchers.Default) { SubtitleCueParser.parse(raw) }
-            _overlayCues.value = parsed
+            } else if (onFallbackToNative != null) {
+                withContext(Dispatchers.Main.immediate) { onFallbackToNative() }
+            }
         }
     }
 
@@ -300,6 +461,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onClosePlayer(request: PlaybackRequest?, positionMs: Long, durationMs: Long) {
+        subtitleStylePersistJob?.cancel()
+        onlineSubFetchJob?.cancel()
+        subtitleLoadGeneration.incrementAndGet()
+        val styleToPersist = _subtitleStyle.value
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            persistSubtitleStyleNow(styleToPersist, request)
+        }
         if (request != null && durationMs > 0L) {
             saveProgress(request, positionMs, durationMs)
             scrobble(request, "stop", positionMs, durationMs)
@@ -310,6 +478,9 @@ class PlayerViewModel @Inject constructor(
             torrentEngine.stopAsync(clearCache = clearOnClose)
         }
         _overlayCues.value = emptyList()
+        _selectedExternalSubtitleUrl.value = null
+        _availableExternalSubtitles.value = emptyList()
+        _isLoadingExternalSubtitles.value = false
         _expectedTorrentRequestId.value = 0L
         playbackSessionHolder.clear()
     }

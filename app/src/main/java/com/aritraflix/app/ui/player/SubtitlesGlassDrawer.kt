@@ -62,6 +62,7 @@ import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.engine.player.TrackOption
 import com.aritraflix.app.ui.theme.LocalExpressiveColors
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
+import kotlin.math.roundToInt
 
 /**
  * Clean, fast right-side **Subtitles** sheet for the landscape video player.
@@ -75,11 +76,13 @@ fun SubtitlesGlassDrawer(
     externalSubtitles: List<SubtitleTrack>,
     selectedExternalUrl: String?,
     isUsingOverlay: Boolean,
+    isLoadingExternalSubtitles: Boolean = false,
     style: SubtitleStyle,
     onSelectEmbeddedTrack: (TrackOption) -> Unit,
     onSelectExternalSubtitle: (SubtitleTrack) -> Unit,
+    onSwitchToBestOnlineSubtitle: (() -> Unit)? = null,
     onPickLocalSubtitle: () -> Unit,
-    onStyleChange: (SubtitleStyle) -> Unit,
+    onUpdateStyle: ((SubtitleStyle) -> SubtitleStyle) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -222,7 +225,7 @@ fun SubtitlesGlassDrawer(
                         if (externalSubtitles.isNotEmpty()) {
                             item {
                                 Spacer(Modifier.height(10.dp))
-                                Text("Online Subtitles", color = NetflixTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Online Subtitles (Live Style)", color = NetflixTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(4.dp))
                             }
                             itemsIndexed(externalSubtitles, key = { idx, s -> "ext:${s.url}:$idx" }) { _, sub ->
@@ -271,6 +274,55 @@ fun SubtitlesGlassDrawer(
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
                     ) {
+                        if (!isUsingOverlay) {
+                            when {
+                                isLoadingExternalSubtitles -> {
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.08f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Loading live-styled subtitles…",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                externalSubtitles.isNotEmpty() && onSwitchToBestOnlineSubtitle != null -> {
+                                    Surface(
+                                        color = expressive.primary.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, expressive.primary.copy(alpha = 0.4f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSwitchToBestOnlineSubtitle()
+                                            }
+                                    ) {
+                                        Text(
+                                            text = "Embedded track active · Tap for live-styled online subtitles",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                subtitleTracks.any { it.isSelected && it.id >= 0 } -> {
+                                    Text(
+                                        text = "Embedded video track active · Live styles apply to online & .srt/.vtt tracks",
+                                        color = NetflixTextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+
                         // 1. Font style
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Font style", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -290,7 +342,7 @@ fun SubtitlesGlassDrawer(
                                                 .background(if (selected) Color.White else Color.Transparent)
                                                 .clickable {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onStyleChange(style.copy(fontFamily = font))
+                                                    onUpdateStyle { it.copy(fontFamily = font) }
                                                 }
                                                 .padding(vertical = 7.dp)
                                         ) {
@@ -323,7 +375,7 @@ fun SubtitlesGlassDrawer(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onStyleChange(style.copy(fontSizeSp = (style.fontSizeSp - 2).coerceAtLeast(12)))
+                                            onUpdateStyle { it.copy(fontSizeSp = (it.fontSizeSp - 2).coerceAtLeast(12)) }
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
@@ -340,7 +392,7 @@ fun SubtitlesGlassDrawer(
                                     IconButton(
                                         onClick = {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onStyleChange(style.copy(fontSizeSp = (style.fontSizeSp + 2).coerceAtMost(34)))
+                                            onUpdateStyle { it.copy(fontSizeSp = (it.fontSizeSp + 2).coerceAtMost(34)) }
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
@@ -375,7 +427,7 @@ fun SubtitlesGlassDrawer(
                                             )
                                             .clickable {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onStyleChange(style.copy(fontColorHex = hex))
+                                                onUpdateStyle { it.copy(fontColorHex = hex) }
                                             }
                                     )
                                 }
@@ -388,11 +440,13 @@ fun SubtitlesGlassDrawer(
                         Column {
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                 Text("Vertical offset", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text("${style.verticalOffsetPx}dp", color = NetflixTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("${style.verticalOffsetDp}dp", color = NetflixTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             Slider(
-                                value = style.verticalOffsetPx.toFloat(),
-                                onValueChange = { onStyleChange(style.copy(verticalOffsetPx = it.toInt().coerceIn(8, 200))) },
+                                value = style.verticalOffsetDp.toFloat(),
+                                onValueChange = { raw ->
+                                    onUpdateStyle { it.copy(verticalOffsetPx = raw.roundToInt().coerceIn(8, 200)) }
+                                },
                                 valueRange = 8f..200f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = Color.White,
@@ -418,14 +472,16 @@ fun SubtitlesGlassDrawer(
                                     modifier = Modifier.clickable {
                                         if (style.horizontalOffsetDp != 0) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onStyleChange(style.copy(horizontalOffsetDp = 0))
+                                            onUpdateStyle { it.copy(horizontalOffsetDp = 0) }
                                         }
                                     }
                                 )
                             }
                             Slider(
                                 value = style.horizontalOffsetDp.toFloat(),
-                                onValueChange = { onStyleChange(style.copy(horizontalOffsetDp = it.toInt().coerceIn(-120, 120))) },
+                                onValueChange = { raw ->
+                                    onUpdateStyle { it.copy(horizontalOffsetDp = raw.roundToInt().coerceIn(-120, 120)) }
+                                },
                                 valueRange = -120f..120f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = Color.White,

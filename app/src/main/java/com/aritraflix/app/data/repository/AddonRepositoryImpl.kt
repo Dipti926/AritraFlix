@@ -470,15 +470,26 @@ class AddonRepositoryImpl @Inject constructor(
             .mapNotNull { it.toDomainOrNull() }
             .filter { it.manifest.supportsSubtitles }
 
-        coroutineScope {
+        val fromAddons = coroutineScope {
             enabled.map { addon ->
                 async {
                     val url = "${addon.baseUrl}/subtitles/${type.apiValue}/${encodeSeg(id)}.json"
                     val raw = runCatching { getText(url) }.getOrNull().orEmpty()
                     if (raw.isBlank()) emptyList() else AddonJsonParser.parseSubtitles(raw, addon.manifest.name)
                 }
-            }.awaitAll().flatten().distinctBy { it.url }
+            }.awaitAll().flatten()
         }
+
+        val hasOpenSubtitlesAddon = enabled.any { it.manifestUrl.contains("opensubtitles", ignoreCase = true) }
+        val fallbackOpenSubs = if (fromAddons.isEmpty() && !hasOpenSubtitlesAddon && id.startsWith("tt", ignoreCase = true)) {
+            val url = "${Constants.PUBLIC_OPENSUBTITLES_V3_BASE_URL}/subtitles/${type.apiValue}/${encodeSeg(id)}.json"
+            val raw = runCatching { getText(url) }.getOrNull().orEmpty()
+            if (raw.isBlank()) emptyList() else AddonJsonParser.parseSubtitles(raw, "OpenSubtitles")
+        } else {
+            emptyList()
+        }
+
+        (fromAddons + fallbackOpenSubs).distinctBy { it.url }
     }
 
     private suspend fun enrichWithTmdbIfEnabled(base: MediaDetails): MediaDetails {

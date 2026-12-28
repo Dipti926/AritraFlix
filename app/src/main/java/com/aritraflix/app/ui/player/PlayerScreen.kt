@@ -116,9 +116,10 @@ import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.PlaybackMediaInfo
 import com.aritraflix.app.domain.model.TorrentStats
 import com.aritraflix.app.domain.model.VideoScaleMode
+import com.aritraflix.app.engine.player.SubtitleCue
+import com.aritraflix.app.engine.player.SubtitleCueParser
 import com.aritraflix.app.engine.player.VlcOptionsBuilder
 import com.aritraflix.app.engine.player.VlcPlayerController
-import com.aritraflix.app.ui.components.SubtitleCustomizationDialog
 import com.aritraflix.app.ui.theme.NetflixDivider
 import com.aritraflix.app.ui.theme.NetflixGreen
 import com.aritraflix.app.ui.theme.NetflixRed
@@ -146,7 +147,11 @@ fun PlayerScreen(
     val torrentStats by viewModel.torrentStats.collectAsStateWithLifecycle()
     val expectedTorrentReqId by viewModel.expectedTorrentRequestId.collectAsStateWithLifecycle()
     val resumeState by viewModel.resumeState.collectAsStateWithLifecycle()
+    val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
     val overlayCues by viewModel.overlayCues.collectAsStateWithLifecycle()
+    val availableExternalSubtitles by viewModel.availableExternalSubtitles.collectAsStateWithLifecycle()
+    val selectedExternalSubtitleUrl by viewModel.selectedExternalSubtitleUrl.collectAsStateWithLifecycle()
+    val isLoadingExternalSubtitles by viewModel.isLoadingExternalSubtitles.collectAsStateWithLifecycle()
     val hasLoadedResume by viewModel.hasLoadedResume.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
@@ -162,12 +167,10 @@ fun PlayerScreen(
         viewModel.loadResumeStateFor(req)
     }
 
-    val effectiveSubtitleStyle = resumeState?.subtitleStyle ?: settings.subtitleStyle
-
     val controller = remember {
         VlcPlayerController(
             context = context,
-            subtitleStyle = settings.subtitleStyle,
+            subtitleStyle = subtitleStyle,
             initialNightMode = settings.nightMode,
             initialAmplificationDb = if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0,
             initialVideoScaleMode = settings.videoScaleMode,
@@ -182,20 +185,18 @@ fun PlayerScreen(
     val seekStepMs = (settings.seekIntervalSeconds.coerceIn(5, 30) * 1000L)
     var hasAutoSkippedIntro by remember(req.mediaId, req.episodeId) { mutableStateOf(false) }
 
-    // Apply restored per-title Night Mode, Dialogue Amplification & Subtitle Style once loaded
+    // Apply restored per-title Night Mode, Dialogue Amplification & subtitle delay once loaded (never reloads stream)
     LaunchedEffect(hasLoadedResume) {
         if (hasLoadedResume) {
             resumeState?.nightMode?.let { controller.setNightMode(it) }
             resumeState?.audioAmplificationDb?.let { controller.setAudioAmplificationDb(it) }
-            resumeState?.subtitleStyle?.let { controller.updateSubtitleStyle(it, reloadStream = false) }
+            controller.setSubtitleDelayMs(subtitleStyle.delayMs)
         }
     }
 
-    // Suppress LibVLC flat SPU draw whenever Compose StyledSubtitleOverlay renders active SRT/VTT cues
-    LaunchedEffect(overlayCues.isNotEmpty()) {
-        if (overlayCues.isNotEmpty()) {
-            controller.selectSubtitleTrack(-1)
-        }
+    // Suppress LibVLC flat SPU draw whenever Compose StyledSubtitleOverlay renders active SRT/VTT/ASS cues
+    LaunchedEffect(overlayCues) {
+        controller.setComposeOverlayActive(overlayCues.isNotEmpty())
     }
 
     // Event-driven Auto-Skip Intro (piggybacks on existing LibVLC position updates, zero timers)
@@ -245,10 +246,20 @@ fun PlayerScreen(
     var activePanelTab by remember { mutableStateOf(PanelTab.AUDIO) }
     var showTracksDialog by remember { mutableStateOf(false) }
     var showSubtitleStyleDialog by remember { mutableStateOf(false) }
+    var styleAdjustPreviewTick by remember { mutableIntStateOf(0) }
+    var showStylePreviewCue by remember { mutableStateOf(false) }
     var showDecoderDialog by remember { mutableStateOf(false) }
     var showStreamInfoDialog by remember { mutableStateOf(false) }
     var liveMediaInfo by remember { mutableStateOf<PlaybackMediaInfo?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(styleAdjustPreviewTick) {
+        if (styleAdjustPreviewTick > 0) {
+            showStylePreviewCue = true
+            delay(2_200L)
+            showStylePreviewCue = false
+        }
+    }
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -275,8 +286,16 @@ fun PlayerScreen(
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            controller.addExternalSubtitle(uri.toString(), selectNow = true)
-            viewModel.loadExternalSubtitleCues(uri.toString(), persistUrl = true, request = req)
+            val uriStr = uri.toString()
+            viewModel.loadExternalSubtitleCues(
+                url = uriStr,
+                persistUrl = true,
+                request = req,
+                onFallbackToNative = {
+                    controller.setComposeOverlayActive(false)
+                    controller.addExternalSubtitle(uriStr, selectNow = true)
+                }
+            )
         }
     }
 
@@ -338,7 +357,7 @@ fun PlayerScreen(
             headers = req.stream.requestHeaders,
             decoderMode = settings.decoderMode,
             startPositionMs = req.startPositionMs,
-            externalSubtitles = req.externalSubtitles,
+            externalSubtitles = availableExternalSubtitles,
             initialAudioTrackId = saved?.selectedAudioTrackId,
             initialAudioTrackName = saved?.selectedAudioTrackName,
             initialSubtitleTrackId = if (useOverlay) -1 else saved?.selectedSubtitleTrackId,
@@ -359,9 +378,9 @@ fun PlayerScreen(
         }
     }
 
-    // Auto-hide controls after 3 seconds of inactivity (never hide while Audio/Sync/Picture panel or Info is open)
-    LaunchedEffect(showControls, playerState.isPlaying, showAudioPanel, showStreamInfoDialog, controlsInteractionTick) {
-        if (showControls && playerState.isPlaying && !showAudioPanel && !showStreamInfoDialog) {
+    // Auto-hide controls after 3 seconds of inactivity (never hide while Audio/Sync/Picture panel, Subtitle drawer, or Info is open)
+    LaunchedEffect(showControls, playerState.isPlaying, showAudioPanel, showSubtitleStyleDialog, showStreamInfoDialog, controlsInteractionTick) {
+        if (showControls && playerState.isPlaying && !showAudioPanel && !showSubtitleStyleDialog && !showStreamInfoDialog) {
             delay(Constants.PLAYER_CONTROLS_AUTOHIDE_MS)
             showControls = false
         }
@@ -384,6 +403,7 @@ fun PlayerScreen(
     BackHandler {
         when {
             showStreamInfoDialog -> showStreamInfoDialog = false
+            showSubtitleStyleDialog -> showSubtitleStyleDialog = false
             showAudioPanel -> showAudioPanel = false
             else -> exitPlayer()
         }
@@ -425,20 +445,11 @@ fun PlayerScreen(
             label = "videoAspectScale"
         )
 
-        // LibVLC TextureView video surface with live GPU picture controls & instant aspect scaling
-        AndroidView(
-            factory = { ctx ->
-                VLCVideoLayout(ctx).also { videoLayoutRef = it }
-            },
-            update = { layout ->
-                layout.setRenderEffect(nativeColorMatrixEffect)
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = animatedScale
-                    scaleY = animatedScale
-                }
+        // LibVLC TextureView video surface isolated so subtitle style edits never recompose it
+        VlcVideoSurface(
+            onLayoutCreated = { videoLayoutRef = it },
+            animatedScale = animatedScale,
+            nativeColorMatrixEffect = nativeColorMatrixEffect
         )
 
         // Gesture overlay: tap = controls, double-tap = ±10s, horizontal drag = smooth seek, vertical left = brightness, vertical right = volume
@@ -545,19 +556,25 @@ fun PlayerScreen(
                 }
         )
 
-        // Live Compose Subtitle Studio overlay (Glass Pill, Dark Pill, Solid Box, placement, animations)
-        if (overlayCues.isNotEmpty()) {
-            val activeCue = remember(overlayCues, playerState.positionMs, effectiveSubtitleStyle.delayMs) {
-                com.aritraflix.app.engine.player.SubtitleCueParser.findActiveCue(
-                    cues = overlayCues,
-                    positionMs = playerState.positionMs,
-                    delayMs = effectiveSubtitleStyle.delayMs
-                )
-            }
+        // Live Compose subtitle overlay collecting unified PlayerViewModel.subtitleStyle StateFlow
+        val activeCue = remember(overlayCues, playerState.positionMs, subtitleStyle.delayMs) {
+            if (overlayCues.isEmpty()) null
+            else SubtitleCueParser.findActiveCue(
+                cues = overlayCues,
+                positionMs = playerState.positionMs,
+                delayMs = subtitleStyle.delayMs
+            )
+        }
+        val displayCue = activeCue ?: if (showSubtitleStyleDialog && showStylePreviewCue) {
+            remember { SubtitleCue(0L, 1L, "We'll always have Paris.") }
+        } else {
+            null
+        }
+        if (overlayCues.isNotEmpty() || displayCue != null) {
             StyledSubtitleOverlay(
-                cue = activeCue,
-                style = effectiveSubtitleStyle,
-                controlsVisible = showControls
+                cue = displayCue,
+                style = subtitleStyle,
+                controlsVisible = showControls && !showAudioPanel && !showSubtitleStyleDialog
             )
         }
 
@@ -664,7 +681,7 @@ fun PlayerScreen(
 
         // Player Controls HUD (auto-hides in 3 seconds!)
         AnimatedVisibility(
-            visible = showControls && !showAudioPanel && resolvedPlaybackUrl != null && err == null,
+            visible = showControls && !showAudioPanel && !showSubtitleStyleDialog && resolvedPlaybackUrl != null && err == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -962,7 +979,7 @@ fun PlayerScreen(
                     onSubtitleDelayChange = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         controller.setSubtitleDelayMs(it)
-                        viewModel.onSubtitleStyleChanged(settings.subtitleStyle.copy(delayMs = it))
+                        viewModel.updateSubtitleStyle { current -> current.copy(delayMs = it) }
                     },
                     onAmplificationChange = { newDb ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1138,6 +1155,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    controller.setComposeOverlayActive(false)
                                     controller.selectSubtitleTrack(track.id)
                                     viewModel.onSubtitleTrackSelected(track.id, track.name)
                                     showTracksDialog = false
@@ -1145,24 +1163,31 @@ fun PlayerScreen(
                                 .padding(vertical = 6.dp, horizontal = 8.dp)
                         )
                     }
-                    if (req.externalSubtitles.isNotEmpty()) {
+                    if (availableExternalSubtitles.isNotEmpty()) {
                         item {
                             Spacer(Modifier.height(8.dp))
-                            Text("Add-on Subtitles", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Online Subtitles (Live Style)", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                         itemsIndexed(
-                            req.externalSubtitles,
+                            availableExternalSubtitles,
                             key = { idx, sub -> "ext:${sub.url}:$idx" }
                         ) { _, sub ->
-                            val isSelectedExt = resumeState?.selectedExternalSubtitleUrl == sub.url
+                            val isSelectedExt = selectedExternalSubtitleUrl == sub.url
                             Text(
                                 text = (if (isSelectedExt) "● " else "○ ") + "${sub.label} (${sub.language})",
                                 color = if (isSelectedExt) NetflixRed else Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        controller.addExternalSubtitle(sub.url, selectNow = false)
-                                        viewModel.loadExternalSubtitleCues(sub.url, persistUrl = true, request = req)
+                                        viewModel.loadExternalSubtitleCues(
+                                            url = sub.url,
+                                            persistUrl = true,
+                                            request = req,
+                                            onFallbackToNative = {
+                                                controller.setComposeOverlayActive(false)
+                                                controller.addExternalSubtitle(sub.url, selectNow = true)
+                                            }
+                                        )
                                         showTracksDialog = false
                                     }
                                     .padding(vertical = 6.dp, horizontal = 8.dp)
@@ -1186,26 +1211,50 @@ fun PlayerScreen(
     if (showSubtitleStyleDialog) {
         SubtitlesGlassDrawer(
             subtitleTracks = playerState.subtitleTracks,
-            externalSubtitles = req.externalSubtitles,
-            selectedExternalUrl = resumeState?.selectedExternalSubtitleUrl,
+            externalSubtitles = availableExternalSubtitles,
+            selectedExternalUrl = selectedExternalSubtitleUrl,
             isUsingOverlay = overlayCues.isNotEmpty(),
-            style = effectiveSubtitleStyle,
+            isLoadingExternalSubtitles = isLoadingExternalSubtitles,
+            style = subtitleStyle,
             onSelectEmbeddedTrack = { track ->
+                controller.setComposeOverlayActive(false)
                 controller.selectSubtitleTrack(track.id)
                 viewModel.onSubtitleTrackSelected(track.id, track.name)
             },
             onSelectExternalSubtitle = { sub ->
-                runCatching { controller.addExternalSubtitle(sub.url, selectNow = false) }
-                viewModel.loadExternalSubtitleCues(sub.url, persistUrl = true, request = req)
+                viewModel.loadExternalSubtitleCues(
+                    url = sub.url,
+                    persistUrl = true,
+                    request = req,
+                    onFallbackToNative = {
+                        controller.setComposeOverlayActive(false)
+                        controller.addExternalSubtitle(sub.url, selectNow = true)
+                    }
+                )
+            },
+            onSwitchToBestOnlineSubtitle = {
+                viewModel.pickBestAvailableOnlineSubtitle()?.let { best ->
+                    viewModel.loadExternalSubtitleCues(
+                        url = best.url,
+                        persistUrl = true,
+                        request = req,
+                        onFallbackToNative = {
+                            controller.setComposeOverlayActive(false)
+                            controller.addExternalSubtitle(best.url, selectNow = true)
+                        }
+                    )
+                }
             },
             onPickLocalSubtitle = {
                 localSubtitlePicker.launch(arrayOf("*/*"))
             },
-            onStyleChange = { updated ->
+            onUpdateStyle = { transform ->
                 // STRICTLY decoupled from LibVLC: updates ONLY immutable Compose StateFlow + DataStore!
                 // Never releases, recreates, or mutates MediaPlayer/LibVLC when changing subtitle style.
-                viewModel.onSubtitleStyleChanged(updated)
-                if (updated.delayMs != effectiveSubtitleStyle.delayMs) {
+                val prevDelay = viewModel.subtitleStyle.value.delayMs
+                val updated = viewModel.updateSubtitleStyle(transform)
+                styleAdjustPreviewTick += 1
+                if (updated.delayMs != prevDelay) {
                     runCatching { controller.setSubtitleDelayMs(updated.delayMs) }
                 }
             },
@@ -1707,4 +1756,26 @@ private fun NetflixSeekBar(
             )
         }
     }
+}
+
+@Composable
+private fun VlcVideoSurface(
+    onLayoutCreated: (VLCVideoLayout) -> Unit,
+    animatedScale: Float,
+    nativeColorMatrixEffect: RenderEffect?
+) {
+    AndroidView(
+        factory = { ctx ->
+            VLCVideoLayout(ctx).also(onLayoutCreated)
+        },
+        update = { layout ->
+            layout.setRenderEffect(nativeColorMatrixEffect)
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = animatedScale
+                scaleY = animatedScale
+            }
+    )
 }

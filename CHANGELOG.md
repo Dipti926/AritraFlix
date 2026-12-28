@@ -2,6 +2,23 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.2] - 2026-12-28
+
+Real-time subtitle style update fix ensuring every change made inside the player **Subtitles** drawer takes effect immediately on the live playing video without restarting, pausing, or reloading playback.
+
+### Fixed
+- **Fixed:** Subtitle style changes (font style, size, color, vertical offset, horizontal offset, presets, opacity, border) from the in-player `Subtitles` drawer now apply instantaneously in real time during active playback.
+- **Fixed:** Unified `SubtitleStyle` `StateFlow` between the player ViewModel, drawer UI, and live Compose subtitle overlay to prevent stale/non-updating styles and avoid unnecessary LibVLC track reloads.
+- **Fixed:** Auto-fetch and load online subtitles (including public OpenSubtitles v3 fallback when no subtitle add-on is configured) directly into the Compose overlay while keeping LibVLC native SPU suppressed, with generation guards and `BackHandler` drawer dismissal.
+
+### Improved
+- **Improved:** Smooth, crash-free live recomposition when adjusting subtitle appearance mid-playback (isolated video `AndroidView` surface, synchronous `StateFlow` emission with conflated DataStore/Room persistence, and distinct `Default`/`Sans`/`Serif`/`Mono` font mapping).
+- **Improved:** Upgraded `SubtitleCueParser` to handle short fractional timestamps, whitespace blank separators, ASS/SSA `Dialogue:` fallback, GZIP-compressed `.srt.gz`, UTF-8/UTF-16 BOMs, and Windows-1252 fallback.
+- **Improved:** Controls HUD now hides cleanly while the Subtitles drawer is open, vertical offset updates live without being clamped to `104dp`, and a brief live on-canvas preview cue renders when adjusting styles between dialogue lines.
+
+### Changed
+- Bumped `versionCode` to `19`, `versionName` to `1.6.2`.
+
 ## [v1.6.1] - 2026-12-28
 
 Simplified subtitles back to **clean, crisp Netflix-style rendering** (zero boxes, zero pills, zero ghosted shadow clones), removed **Subtitle Studio** bloat from Settings and Player UI, added **horizontal offset**, and polished navigation speed, animations, and haptic feedback.

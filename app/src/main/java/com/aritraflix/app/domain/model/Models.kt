@@ -190,6 +190,20 @@ data class SubtitleStyle(
 ) {
     val presetSummary: String
         get() = "${fontFamily.label} · ${fontSizeSp}sp · V${verticalOffsetPx} · H${horizontalOffsetDp}"
+
+    val verticalOffsetDp: Int
+        get() = verticalOffsetPx
+
+    val fontColorArgb: Long
+        get() {
+            val clean = fontColorHex.trim().removePrefix("#")
+            val parsed = clean.toLongOrNull(16) ?: return 0xFFFFFFFFL
+            return when (clean.length) {
+                6 -> 0xFF000000L or (parsed and 0xFFFFFFL)
+                8 -> parsed and 0xFFFFFFFFL
+                else -> 0xFFFFFFFFL
+            }
+        }
 }
 
 enum class AudioDecoderMode(val label: String, val shortLabel: String) {

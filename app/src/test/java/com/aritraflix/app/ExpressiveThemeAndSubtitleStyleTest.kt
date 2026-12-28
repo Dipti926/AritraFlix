@@ -33,5 +33,14 @@ class ExpressiveThemeAndSubtitleStyleTest {
         assertEquals(CaptionBackgroundStyle.NONE, base.backgroundStyle)
         assertEquals(false, base.showBackgroundBorder)
         assertEquals(0, base.horizontalOffsetDp)
+        assertEquals(base.verticalOffsetPx, base.verticalOffsetDp)
+    }
+
+    @Test
+    fun fontColorArgbParsesHexAndFallsBackToWhite() {
+        assertEquals(0xFFFFD54FL, SubtitleStyle(fontColorHex = "#FFD54F").fontColorArgb)
+        assertEquals(0x80FFFFFFL, SubtitleStyle(fontColorHex = "#80FFFFFF").fontColorArgb)
+        assertEquals(0xFFFFFFFFL, SubtitleStyle(fontColorHex = "not-a-color").fontColorArgb)
+        assertEquals(0xFFFFFFFFL, SubtitleStyle(fontColorHex = "#FFF").fontColorArgb)
     }
 }
