@@ -2,6 +2,26 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.4.0] - 2026-12-28
+
+Major **Playback & Subtitle Studio** update inspired by [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar), engineered with battery-safe defaults and zero breaking changes to existing features.
+
+### Added
+- **Dedicated Playback Settings Screen** (accessible via **Settings → Playback**)
+  - **Video & streaming:** Default stream quality (`Auto`, `1080p`, `720p`, `480p`), Video buffer size (`25M`, `50M`, `75M`, `100M`), Smart stream failover toggle, Allow P2P torrent streams toggle, and Hardware acceleration toggle (synced cleanly with LibVLC `DecoderMode`)
+  - **Audio:** Default audio language picker (`PlaybackLanguageOptions` with 25+ languages including Hindi, Tamil, Telugu, Malayalam, Bengali, English, etc.), Audio passthrough (`--spdif`), and Audio decoder selector (`Auto`, `System`, `FFmpeg (SW)`)
+  - **Controls & automation:** Configurable seek interval (`5s`, `10s`, `15s`, `30s`) applied to both double-tap gestures and rewind/forward buttons, Auto-play next episode toggle, Countdown duration stepper (`3s`–`30s`), and Auto-skip intro toggle with expandable Intro/Outro duration steppers
+  - **Subtitles & captions:** Single-shot **Live preview** cinema stage with `Dark`/`Bright` scene toggle, `Replay` button, preset summary readout, full **Subtitle Studio** sheet (1-tap presets: `Cinema`, `Netflix`, `Glass`, `Anime`, `Contrast`; font size, style, bold, 6 color swatches, edge/outline style, background style + opacity slider, caption animation, vertical position, horizontal alignment, and sync delay), Default subtitle language picker, and External online subtitles toggle
+  - **Reset playback defaults** pill button with confirmation dialog
+- **Battery-Safe Engineering**
+  - Zero background services, polling loops, or continuous idle animations — the Live Preview animation runs only once on open, preset/animation change, or tapping `Replay`
+  - Auto-skip intro piggybacks purely on existing LibVLC `TimeChanged` events; disabling External online subtitles skips subtitle network fetches entirely
+  - Bounded buffer durations keep RAM & radio wakeups conservative
+- **Unit Tests:** Added `PlaybackSettingsAndLanguageTest` covering ISO language matching, subtitle presets, LibVLC options, and stream quality/P2P ranking
+
+### Changed
+- Bumped `versionCode` to `13`, `versionName` to `1.4.0`
+
 ## [v1.3.1] - 2026-12-27
 
 Hotfix resolving the `NeedRemoteConsent` error when authorizing **Google Drive AppData** cloud sync after signing in with Google.

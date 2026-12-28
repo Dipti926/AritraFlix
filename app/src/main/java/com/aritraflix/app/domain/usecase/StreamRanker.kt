@@ -30,15 +30,29 @@ object StreamRanker {
         }
     }
 
-    fun rankForAutoBestSeed(streams: List<StreamSource>): List<StreamSource> {
+    fun rankForAutoBestSeed(
+        streams: List<StreamSource>,
+        preferredQuality: String = "Auto",
+        allowP2p: Boolean = true
+    ): List<StreamSource> {
         if (streams.isEmpty()) return emptyList()
+        val targetScore = when (preferredQuality.trim().lowercase()) {
+            "480p" -> FormatUtils.resolutionScore("480p")
+            "720p" -> FormatUtils.resolutionScore("720p")
+            "1080p" -> FormatUtils.resolutionScore("1080p")
+            else -> -1
+        }
         return streams
             .filter { stream ->
-                isPlayable(stream) && (!stream.isP2p || stream.seeders > 0)
+                isPlayable(stream) && (allowP2p || !stream.isP2p) && (!stream.isP2p || stream.seeders > 0)
             }
             .sortedWith(
-                // 1. Healthy seeded P2P first, direct HTTP fallback second
-                compareByDescending<StreamSource> { if (it.isP2p && it.seeders > 0) 1 else 0 }
+                // 0. Preferred resolution match (when user selects 1080p / 720p / 480p)
+                compareByDescending<StreamSource> {
+                    if (targetScore > 0 && FormatUtils.resolutionScore(it.resolution) == targetScore) 1 else 0
+                }
+                    // 1. Healthy seeded P2P first, direct HTTP fallback second
+                    .thenByDescending { if (it.isP2p && it.seeders > 0) 1 else 0 }
                     // 2. Strictly highest active seed count first
                     .thenByDescending { if (it.isP2p) it.seeders else 0 }
                     // 3. Resolution tie-breaker
@@ -50,12 +64,19 @@ object StreamRanker {
             )
     }
 
-    fun pickBest(streams: List<StreamSource>): StreamSource? =
-        rankForAutoBestSeed(streams).firstOrNull()
+    fun pickBest(
+        streams: List<StreamSource>,
+        preferredQuality: String = "Auto",
+        allowP2p: Boolean = true
+    ): StreamSource? =
+        rankForAutoBestSeed(streams, preferredQuality, allowP2p).firstOrNull()
 
-    fun sortForManualPicker(streams: List<StreamSource>): List<StreamSource> =
+    fun sortForManualPicker(
+        streams: List<StreamSource>,
+        allowP2p: Boolean = true
+    ): List<StreamSource> =
         streams
-            .filter(::isPlayable)
+            .filter { isPlayable(it) && (allowP2p || !it.isP2p) }
             .sortedWith(
                 compareByDescending<StreamSource> { FormatUtils.resolutionScore(it.resolution) }
                     .thenByDescending { it.seeders }

@@ -55,6 +55,20 @@ class PreferencesStore @Inject constructor(
     private val profileNameKey = stringPreferencesKey("profile_display_name")
     private val profileAvatarIdKey = stringPreferencesKey("profile_avatar_id")
     private val profileUpdatedAtKey = androidx.datastore.preferences.core.longPreferencesKey("profile_updated_at_ms")
+    private val defaultStreamQualityKey = stringPreferencesKey("default_stream_quality")
+    private val videoBufferSizeMbKey = intPreferencesKey("video_buffer_size_mb")
+    private val smartStreamFailoverKey = booleanPreferencesKey("smart_stream_failover")
+    private val audioPassthroughKey = booleanPreferencesKey("audio_passthrough")
+    private val audioDecoderModeKey = stringPreferencesKey("audio_decoder_mode")
+    private val preferredAudioLanguageKey = stringPreferencesKey("preferred_audio_language")
+    private val preferredSubtitleLanguageKey = stringPreferencesKey("preferred_subtitle_language")
+    private val seekIntervalSecondsKey = intPreferencesKey("seek_interval_seconds")
+    private val autoPlayNextEpisodeKey = booleanPreferencesKey("auto_play_next_episode")
+    private val countdownDurationSecondsKey = intPreferencesKey("countdown_duration_seconds")
+    private val autoSkipIntroKey = booleanPreferencesKey("auto_skip_intro")
+    private val skipIntroDurationSecondsKey = intPreferencesKey("skip_intro_duration_seconds")
+    private val skipOutroDurationSecondsKey = intPreferencesKey("skip_outro_duration_seconds")
+    private val externalSubtitlesEnabledKey = booleanPreferencesKey("external_subtitles_enabled")
 
     val profileFlow: Flow<Triple<String, String, Long>> = context.aritraSettingsStore.data.map { prefs ->
         Triple(
@@ -89,6 +103,10 @@ class PreferencesStore @Inject constructor(
             VideoScaleMode.valueOf(prefs[videoScaleModeKey] ?: VideoScaleMode.AUTO.name)
         }.getOrDefault(VideoScaleMode.AUTO)
 
+        val audioDecoder = runCatching {
+            AudioDecoderMode.valueOf(prefs[audioDecoderModeKey] ?: AudioDecoderMode.AUTO.name)
+        }.getOrDefault(AudioDecoderMode.AUTO)
+
         val subStyle = prefs[subtitleStyleKey]?.let { raw ->
             runCatching { json.decodeFromString<SubtitleStyle>(raw) }.getOrNull()
         } ?: SubtitleStyle()
@@ -113,7 +131,21 @@ class PreferencesStore @Inject constructor(
             videoScaleMode = scaleMode,
             videoBrightness = (prefs[videoBrightnessKey] ?: 1.0f).coerceIn(0.5f, 1.5f),
             videoContrast = (prefs[videoContrastKey] ?: 1.0f).coerceIn(0.5f, 1.8f),
-            videoSaturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f)
+            videoSaturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f),
+            defaultStreamQuality = prefs[defaultStreamQualityKey] ?: "Auto",
+            videoBufferSizeMb = (prefs[videoBufferSizeMbKey] ?: 50).coerceIn(25, 100),
+            smartStreamFailover = prefs[smartStreamFailoverKey] ?: true,
+            audioPassthrough = prefs[audioPassthroughKey] ?: false,
+            audioDecoderMode = audioDecoder,
+            preferredAudioLanguage = prefs[preferredAudioLanguageKey] ?: "auto",
+            preferredSubtitleLanguage = prefs[preferredSubtitleLanguageKey] ?: "en",
+            seekIntervalSeconds = (prefs[seekIntervalSecondsKey] ?: 10).coerceIn(5, 30),
+            autoPlayNextEpisode = prefs[autoPlayNextEpisodeKey] ?: true,
+            countdownDurationSeconds = (prefs[countdownDurationSecondsKey] ?: 10).coerceIn(3, 30),
+            autoSkipIntro = prefs[autoSkipIntroKey] ?: false,
+            skipIntroDurationSeconds = (prefs[skipIntroDurationSecondsKey] ?: 85).coerceIn(10, 180),
+            skipOutroDurationSeconds = (prefs[skipOutroDurationSecondsKey] ?: 90).coerceIn(10, 180),
+            externalSubtitlesEnabled = prefs[externalSubtitlesEnabledKey] ?: true
         )
     }
 
@@ -198,6 +230,88 @@ class PreferencesStore @Inject constructor(
             it[profileNameKey] = displayName.trim().ifBlank { "Guest" }
             it[profileAvatarIdKey] = avatarId.trim().ifBlank { "preset:1" }
             it[profileUpdatedAtKey] = updatedAtMs
+        }
+    }
+
+    suspend fun setDefaultStreamQuality(quality: String) {
+        context.aritraSettingsStore.edit { it[defaultStreamQualityKey] = quality }
+    }
+
+    suspend fun setVideoBufferSizeMb(sizeMb: Int) {
+        context.aritraSettingsStore.edit { it[videoBufferSizeMbKey] = sizeMb.coerceIn(25, 100) }
+    }
+
+    suspend fun setSmartStreamFailover(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[smartStreamFailoverKey] = enabled }
+    }
+
+    suspend fun setAudioPassthrough(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[audioPassthroughKey] = enabled }
+    }
+
+    suspend fun setAudioDecoderMode(mode: AudioDecoderMode) {
+        context.aritraSettingsStore.edit { it[audioDecoderModeKey] = mode.name }
+    }
+
+    suspend fun setPreferredAudioLanguage(code: String) {
+        context.aritraSettingsStore.edit { it[preferredAudioLanguageKey] = code.trim().lowercase().ifBlank { "auto" } }
+    }
+
+    suspend fun setPreferredSubtitleLanguage(code: String) {
+        context.aritraSettingsStore.edit { it[preferredSubtitleLanguageKey] = code.trim().lowercase().ifBlank { "en" } }
+    }
+
+    suspend fun setSeekIntervalSeconds(seconds: Int) {
+        context.aritraSettingsStore.edit { it[seekIntervalSecondsKey] = seconds.coerceIn(5, 30) }
+    }
+
+    suspend fun setAutoPlayNextEpisode(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[autoPlayNextEpisodeKey] = enabled }
+    }
+
+    suspend fun setCountdownDurationSeconds(seconds: Int) {
+        context.aritraSettingsStore.edit { it[countdownDurationSecondsKey] = seconds.coerceIn(3, 30) }
+    }
+
+    suspend fun setAutoSkipIntro(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[autoSkipIntroKey] = enabled }
+    }
+
+    suspend fun setSkipIntroDurationSeconds(seconds: Int) {
+        context.aritraSettingsStore.edit { it[skipIntroDurationSecondsKey] = seconds.coerceIn(10, 180) }
+    }
+
+    suspend fun setSkipOutroDurationSeconds(seconds: Int) {
+        context.aritraSettingsStore.edit { it[skipOutroDurationSecondsKey] = seconds.coerceIn(10, 180) }
+    }
+
+    suspend fun setExternalSubtitlesEnabled(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[externalSubtitlesEnabledKey] = enabled }
+    }
+
+    suspend fun resetPlaybackDefaults() {
+        val defaults = AppSettings()
+        context.aritraSettingsStore.edit {
+            it[decoderModeKey] = defaults.decoderMode.name
+            it[defaultStreamQualityKey] = defaults.defaultStreamQuality
+            it[videoBufferSizeMbKey] = defaults.videoBufferSizeMb
+            it[smartStreamFailoverKey] = defaults.smartStreamFailover
+            it[p2pEnabledKey] = defaults.p2pEnabled
+            it[audioPassthroughKey] = defaults.audioPassthrough
+            it[audioDecoderModeKey] = defaults.audioDecoderMode.name
+            it[preferredAudioLanguageKey] = defaults.preferredAudioLanguage
+            it[preferredSubtitleLanguageKey] = defaults.preferredSubtitleLanguage
+            it[seekIntervalSecondsKey] = defaults.seekIntervalSeconds
+            it[autoPlayNextEpisodeKey] = defaults.autoPlayNextEpisode
+            it[countdownDurationSecondsKey] = defaults.countdownDurationSeconds
+            it[autoSkipIntroKey] = defaults.autoSkipIntro
+            it[skipIntroDurationSecondsKey] = defaults.skipIntroDurationSeconds
+            it[skipOutroDurationSecondsKey] = defaults.skipOutroDurationSeconds
+            it[externalSubtitlesEnabledKey] = defaults.externalSubtitlesEnabled
+            it[subtitleStyleKey] = json.encodeToString(defaults.subtitleStyle)
+            it[nightModeKey] = defaults.nightMode.name
+            it[audioAmpDbKey] = defaults.audioAmplificationDb
+            it[videoScaleModeKey] = defaults.videoScaleMode.name
         }
     }
 }

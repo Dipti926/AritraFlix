@@ -31,6 +31,145 @@ enum class SubtitleFont(val label: String, val vlcFont: String) {
 }
 
 @Serializable
+enum class CaptionEdgeStyle(val label: String, val shortLabel: String) {
+    NONE("None", "None"),
+    DROP_SHADOW("Soft Shadow", "Shadow"),
+    CRISP_OUTLINE("Crisp Outline", "Outline"),
+    SOFT_GLOW("Soft Glow", "Glow")
+}
+
+@Serializable
+enum class CaptionBackgroundStyle(val label: String, val shortLabel: String) {
+    NONE("Transparent", "None"),
+    SOFT_PILL("Dark Pill", "Pill"),
+    GLASS_PILL("Glass Pill", "Glass"),
+    SOLID_BOX("Solid Box", "Box")
+}
+
+@Serializable
+enum class CaptionAnimationStyle(val label: String, val shortLabel: String) {
+    NONE("Off", "Off"),
+    FADE("Soft Fade", "Fade"),
+    SLIDE_UP("Slide Up", "Slide Up"),
+    SCALE_POP("Soft Pop", "Pop"),
+    OPTICAL_FOCUS("Cinema Focus", "Focus")
+}
+
+@Serializable
+enum class CaptionVerticalPosition(val label: String) {
+    BOTTOM("Bottom"),
+    LOWER_THIRD("Lower"),
+    TOP("Top")
+}
+
+@Serializable
+enum class CaptionHorizontalAlign(val label: String) {
+    START("Left"),
+    CENTER("Center"),
+    END("Right")
+}
+
+enum class SubtitlePreset(
+    val label: String,
+    val fontSizeSp: Int,
+    val fontColorHex: String,
+    val fontFamily: SubtitleFont,
+    val isBold: Boolean,
+    val edgeStyle: CaptionEdgeStyle,
+    val backgroundStyle: CaptionBackgroundStyle,
+    val backgroundOpacityPercent: Int,
+    val animationStyle: CaptionAnimationStyle,
+    val outlineThickness: Int
+) {
+    CINEMA(
+        label = "Cinema",
+        fontSizeSp = 18,
+        fontColorHex = "#FFFFFF",
+        fontFamily = SubtitleFont.SANS,
+        isBold = true,
+        edgeStyle = CaptionEdgeStyle.DROP_SHADOW,
+        backgroundStyle = CaptionBackgroundStyle.NONE,
+        backgroundOpacityPercent = 60,
+        animationStyle = CaptionAnimationStyle.FADE,
+        outlineThickness = 2
+    ),
+    NETFLIX(
+        label = "Netflix",
+        fontSizeSp = 20,
+        fontColorHex = "#FFD54F",
+        fontFamily = SubtitleFont.DEFAULT,
+        isBold = true,
+        edgeStyle = CaptionEdgeStyle.CRISP_OUTLINE,
+        backgroundStyle = CaptionBackgroundStyle.NONE,
+        backgroundOpacityPercent = 60,
+        animationStyle = CaptionAnimationStyle.FADE,
+        outlineThickness = 3
+    ),
+    APPLE_GLASS(
+        label = "Glass",
+        fontSizeSp = 18,
+        fontColorHex = "#FFFFFF",
+        fontFamily = SubtitleFont.SANS,
+        isBold = false,
+        edgeStyle = CaptionEdgeStyle.DROP_SHADOW,
+        backgroundStyle = CaptionBackgroundStyle.GLASS_PILL,
+        backgroundOpacityPercent = 58,
+        animationStyle = CaptionAnimationStyle.SLIDE_UP,
+        outlineThickness = 1
+    ),
+    ANIME_CRISP(
+        label = "Anime",
+        fontSizeSp = 20,
+        fontColorHex = "#FFFFFF",
+        fontFamily = SubtitleFont.SANS,
+        isBold = true,
+        edgeStyle = CaptionEdgeStyle.CRISP_OUTLINE,
+        backgroundStyle = CaptionBackgroundStyle.NONE,
+        backgroundOpacityPercent = 60,
+        animationStyle = CaptionAnimationStyle.FADE,
+        outlineThickness = 3
+    ),
+    HIGH_CONTRAST(
+        label = "Contrast",
+        fontSizeSp = 22,
+        fontColorHex = "#FFD54F",
+        fontFamily = SubtitleFont.SANS,
+        isBold = true,
+        edgeStyle = CaptionEdgeStyle.CRISP_OUTLINE,
+        backgroundStyle = CaptionBackgroundStyle.SOLID_BOX,
+        backgroundOpacityPercent = 88,
+        animationStyle = CaptionAnimationStyle.NONE,
+        outlineThickness = 3
+    );
+
+    fun applyPreservingPlacement(current: SubtitleStyle): SubtitleStyle = current.copy(
+        fontSizeSp = fontSizeSp,
+        fontColorHex = fontColorHex,
+        fontFamily = fontFamily,
+        isBold = isBold,
+        edgeStyle = edgeStyle,
+        backgroundStyle = backgroundStyle,
+        backgroundOpacityPercent = backgroundOpacityPercent,
+        animationStyle = animationStyle,
+        outlineThickness = outlineThickness
+    )
+
+    companion object {
+        fun matching(style: SubtitleStyle): SubtitlePreset? = entries.firstOrNull {
+            it.fontSizeSp == style.fontSizeSp &&
+                it.fontColorHex.equals(style.fontColorHex, ignoreCase = true) &&
+                it.fontFamily == style.fontFamily &&
+                it.isBold == style.isBold &&
+                it.edgeStyle == style.edgeStyle &&
+                it.backgroundStyle == style.backgroundStyle &&
+                (it.backgroundStyle == CaptionBackgroundStyle.NONE ||
+                    it.backgroundOpacityPercent == style.backgroundOpacityPercent) &&
+                it.animationStyle == style.animationStyle
+        }
+    }
+}
+
+@Serializable
 data class SubtitleStyle(
     val fontSizeSp: Int = 22,
     val fontColorHex: String = "#FFFFFF",
@@ -38,8 +177,23 @@ data class SubtitleStyle(
     val isBold: Boolean = false,
     val verticalOffsetPx: Int = 48,
     val outlineThickness: Int = 2,
-    val delayMs: Long = 0L
-)
+    val delayMs: Long = 0L,
+    val edgeStyle: CaptionEdgeStyle = CaptionEdgeStyle.DROP_SHADOW,
+    val backgroundStyle: CaptionBackgroundStyle = CaptionBackgroundStyle.NONE,
+    val backgroundOpacityPercent: Int = 60,
+    val animationStyle: CaptionAnimationStyle = CaptionAnimationStyle.FADE,
+    val verticalPosition: CaptionVerticalPosition = CaptionVerticalPosition.BOTTOM,
+    val horizontalAlign: CaptionHorizontalAlign = CaptionHorizontalAlign.CENTER
+) {
+    val presetSummary: String
+        get() = "${fontSizeSp}sp · ${backgroundStyle.shortLabel} · ${animationStyle.shortLabel}"
+}
+
+enum class AudioDecoderMode(val label: String, val shortLabel: String) {
+    AUTO("Auto", "Auto"),
+    SYSTEM("System", "System"),
+    FFMPEG("FFmpeg (SW)", "FFmpeg")
+}
 
 data class PlaybackMediaInfo(
     val title: String = "",
@@ -108,7 +262,22 @@ data class AppSettings(
     val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO,
     val videoBrightness: Float = 1.0f,
     val videoContrast: Float = 1.0f,
-    val videoSaturation: Float = 1.0f
+    val videoSaturation: Float = 1.0f,
+    // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
+    val defaultStreamQuality: String = "Auto",
+    val videoBufferSizeMb: Int = 50,
+    val smartStreamFailover: Boolean = true,
+    val audioPassthrough: Boolean = false,
+    val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
+    val preferredAudioLanguage: String = "auto",
+    val preferredSubtitleLanguage: String = "en",
+    val seekIntervalSeconds: Int = 10,
+    val autoPlayNextEpisode: Boolean = true,
+    val countdownDurationSeconds: Int = 10,
+    val autoSkipIntro: Boolean = false,
+    val skipIntroDurationSeconds: Int = 85,
+    val skipOutroDurationSeconds: Int = 90,
+    val externalSubtitlesEnabled: Boolean = true
 )
 
 @Serializable

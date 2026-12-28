@@ -101,6 +101,7 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     onOpenProfile: (() -> Unit)? = null,
+    onOpenPlayback: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -236,6 +237,56 @@ fun SettingsScreen(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 0b. Playback & Subtitle Studio (Euthopiar-inspired dedicated page)
+            if (onOpenPlayback != null) {
+                item(key = "playback_entry_card") {
+                    Surface(
+                        color = NetflixSurface,
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenPlayback()
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Playback",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${settings.defaultStreamQuality} · ${settings.videoBufferSizeMb} MB buffer · ${settings.audioDecoderMode.shortLabel} audio · Subtitles",
+                                    color = NetflixTextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "Open",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
                         }

@@ -108,6 +108,77 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setP2pEnabled(enabled) }
     }
 
+    fun setDefaultStreamQuality(quality: String) {
+        viewModelScope.launch { preferencesStore.setDefaultStreamQuality(quality) }
+    }
+
+    fun setVideoBufferSizeMb(sizeMb: Int) {
+        viewModelScope.launch { preferencesStore.setVideoBufferSizeMb(sizeMb) }
+    }
+
+    fun setSmartStreamFailover(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setSmartStreamFailover(enabled) }
+    }
+
+    fun setHardwareAcceleration(enabled: Boolean) {
+        val next = if (enabled) DecoderMode.AUTO else DecoderMode.SOFTWARE
+        viewModelScope.launch { preferencesStore.setDecoderMode(next) }
+    }
+
+    fun setAudioPassthrough(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAudioPassthrough(enabled) }
+    }
+
+    fun setAudioDecoderMode(mode: AudioDecoderMode) {
+        viewModelScope.launch { preferencesStore.setAudioDecoderMode(mode) }
+    }
+
+    fun setPreferredAudioLanguage(code: String) {
+        viewModelScope.launch { preferencesStore.setPreferredAudioLanguage(code) }
+    }
+
+    fun setPreferredSubtitleLanguage(code: String) {
+        viewModelScope.launch { preferencesStore.setPreferredSubtitleLanguage(code) }
+    }
+
+    fun setSeekIntervalSeconds(seconds: Int) {
+        viewModelScope.launch { preferencesStore.setSeekIntervalSeconds(seconds) }
+    }
+
+    fun setAutoPlayNextEpisode(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAutoPlayNextEpisode(enabled) }
+    }
+
+    fun setCountdownDurationSeconds(seconds: Int) {
+        viewModelScope.launch { preferencesStore.setCountdownDurationSeconds(seconds) }
+    }
+
+    fun setAutoSkipIntro(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAutoSkipIntro(enabled) }
+    }
+
+    fun setSkipIntroDurationSeconds(seconds: Int) {
+        viewModelScope.launch { preferencesStore.setSkipIntroDurationSeconds(seconds) }
+    }
+
+    fun setSkipOutroDurationSeconds(seconds: Int) {
+        viewModelScope.launch { preferencesStore.setSkipOutroDurationSeconds(seconds) }
+    }
+
+    fun setExternalSubtitlesEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setExternalSubtitlesEnabled(enabled) }
+    }
+
+    fun resetPlaybackDefaults() {
+        viewModelScope.launch {
+            preferencesStore.resetPlaybackDefaults()
+            _uiState.value = _uiState.value.copy(
+                statusMessage = "Playback settings reset to defaults.",
+                isErrorStatus = false
+            )
+        }
+    }
+
     fun setHideTorrentStats(hide: Boolean) {
         viewModelScope.launch { preferencesStore.setHideTorrentStats(hide) }
     }

@@ -6,8 +6,10 @@ import android.os.Handler
 import android.os.Looper
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
+import com.aritraflix.app.domain.model.AudioDecoderMode
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
+import com.aritraflix.app.domain.model.PlaybackLanguageOptions
 import com.aritraflix.app.domain.model.PlaybackMediaInfo
 import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.domain.model.SubtitleStyle
@@ -64,7 +66,12 @@ class VlcPlayerController(
     private var subtitleStyle: SubtitleStyle,
     initialNightMode: NightMode = NightMode.OFF,
     initialAmplificationDb: Int = 0,
-    initialVideoScaleMode: VideoScaleMode = VideoScaleMode.AUTO
+    initialVideoScaleMode: VideoScaleMode = VideoScaleMode.AUTO,
+    private val videoBufferSizeMb: Int = 50,
+    private val audioPassthrough: Boolean = false,
+    private val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
+    private val preferredAudioLanguage: String = "auto",
+    private val preferredSubtitleLanguage: String = "en"
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var libVlc: LibVLC? = null
@@ -86,6 +93,8 @@ class VlcPlayerController(
     private var selectedSubtitleTrackName: String? = null
     private var pendingRestoreAudio: Boolean = false
     private var pendingRestoreSubtitle: Boolean = false
+    private var appliedInitialAudioPref: Boolean = false
+    private var appliedInitialSubtitlePref: Boolean = false
     private val addedExternalSubtitleUris = LinkedHashSet<String>()
     private var hasAttemptedAutoSwFallback: Boolean = false
     private var usingHardwareNow: Boolean = true
@@ -140,6 +149,8 @@ class VlcPlayerController(
         selectedSubtitleTrackName = null
         pendingRestoreAudio = false
         pendingRestoreSubtitle = false
+        appliedInitialAudioPref = false
+        appliedInitialSubtitlePref = false
         addedExternalSubtitleUris.clear()
         hasAttemptedAutoSwFallback = false
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
@@ -318,6 +329,21 @@ class VlcPlayerController(
                     pendingRestoreAudio = false
                 }
             }
+        } else if (!appliedInitialAudioPref && preferredAudioLanguage != "auto") {
+            val tracks = runCatching { mp.audioTracks }.getOrNull()
+            if (!tracks.isNullOrEmpty()) {
+                val match = tracks.firstOrNull {
+                    it.id >= 0 && PlaybackLanguageOptions.matchesLanguage(it.name, preferredAudioLanguage)
+                }
+                if (match != null) {
+                    if (runCatching { mp.audioTrack }.getOrNull() != match.id) {
+                        runCatching { mp.setAudioTrack(match.id) }
+                    }
+                    selectedAudioTrackId = match.id
+                    selectedAudioTrackName = match.name
+                    appliedInitialAudioPref = true
+                }
+            }
         }
         if (pendingRestoreSubtitle) {
             val wantedId = selectedSubtitleTrackId
@@ -340,6 +366,27 @@ class VlcPlayerController(
                     }
                 }
             }
+        } else if (!appliedInitialSubtitlePref && preferredSubtitleLanguage != "auto") {
+            if (preferredSubtitleLanguage == "off") {
+                runCatching { mp.setSpuTrack(-1) }
+                selectedSubtitleTrackId = -1
+                appliedInitialSubtitlePref = true
+            } else {
+                val tracks = runCatching { mp.spuTracks }.getOrNull()
+                if (!tracks.isNullOrEmpty()) {
+                    val match = tracks.firstOrNull {
+                        it.id >= 0 && PlaybackLanguageOptions.matchesLanguage(it.name, preferredSubtitleLanguage)
+                    }
+                    if (match != null) {
+                        if (runCatching { mp.spuTrack }.getOrNull() != match.id) {
+                            runCatching { mp.setSpuTrack(match.id) }
+                        }
+                        selectedSubtitleTrackId = match.id
+                        selectedSubtitleTrackName = match.name
+                        appliedInitialSubtitlePref = true
+                    }
+                }
+            }
         }
     }
 
@@ -348,7 +395,11 @@ class VlcPlayerController(
         isLoopbackInstance = loopback
         val options = VlcOptionsBuilder.buildLibVlcOptions(
             subtitleStyle = subtitleStyle,
-            isLoopbackStream = loopback
+            isLoopbackStream = loopback,
+            networkCachingMs = VlcOptionsBuilder.resolveNetworkCachingMs(videoBufferSizeMb, loopback),
+            fileCachingMs = VlcOptionsBuilder.resolveFileCachingMs(videoBufferSizeMb, loopback),
+            audioPassthrough = audioPassthrough,
+            audioDecoderMode = audioDecoderMode
         )
         val vlc = LibVLC(context.applicationContext, options)
         val mp = MediaPlayer(vlc)

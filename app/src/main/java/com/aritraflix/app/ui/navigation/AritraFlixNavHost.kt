@@ -112,6 +112,10 @@ fun AritraFlixNavHost(
         navController.navigate("profile")
     }
 
+    val openPlayback: () -> Unit = {
+        navController.navigate("playback_settings")
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -153,10 +157,18 @@ fun AritraFlixNavHost(
                 AddonsScreen()
             }
             composable(BottomTab.SETTINGS.route) {
-                SettingsScreen(onOpenProfile = openProfile)
+                SettingsScreen(
+                    onOpenProfile = openProfile,
+                    onOpenPlayback = openPlayback
+                )
             }
             composable("profile") {
                 com.aritraflix.app.ui.profile.ProfileScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("playback_settings") {
+                com.aritraflix.app.ui.settings.PlaybackSettingsScreen(
                     onBack = { navController.popBackStack() }
                 )
             }

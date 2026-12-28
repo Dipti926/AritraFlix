@@ -1,6 +1,9 @@
 package com.aritraflix.app.engine.player
 
 import com.aritraflix.app.core.Constants
+import com.aritraflix.app.domain.model.AudioDecoderMode
+import com.aritraflix.app.domain.model.CaptionBackgroundStyle
+import com.aritraflix.app.domain.model.CaptionEdgeStyle
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.SubtitleStyle
@@ -29,11 +32,38 @@ object VlcOptionsBuilder {
             raw.startsWith("http://[::1]")
     }
 
+    /**
+     * Maps the user's MB buffer preset (`25`, `50`, `75`, `100`) to bounded, battery-efficient
+     * LibVLC caching durations in milliseconds so playback stays smooth without excessive memory
+     * pressure or radio wakeups.
+     */
+    fun resolveNetworkCachingMs(bufferSizeMb: Int, isLoopbackStream: Boolean): Int {
+        if (isLoopbackStream) {
+            return when {
+                bufferSizeMb <= 25 -> 400
+                bufferSizeMb <= 50 -> Constants.LOOPBACK_NETWORK_CACHING_MS
+                bufferSizeMb <= 75 -> 800
+                else -> 1100
+            }
+        }
+        return when {
+            bufferSizeMb <= 25 -> 900
+            bufferSizeMb <= 50 -> 1500
+            bufferSizeMb <= 75 -> 2200
+            else -> 3000
+        }
+    }
+
+    fun resolveFileCachingMs(bufferSizeMb: Int, isLoopbackStream: Boolean): Int =
+        (resolveNetworkCachingMs(bufferSizeMb, isLoopbackStream) / 2).coerceIn(200, 1500)
+
     fun buildLibVlcOptions(
         subtitleStyle: SubtitleStyle,
         isLoopbackStream: Boolean = false,
         networkCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else Constants.DEFAULT_NETWORK_CACHING_MS,
-        fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS
+        fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS,
+        audioPassthrough: Boolean = false,
+        audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO
     ): ArrayList<String> {
         val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
         val relFontSize = when {
@@ -43,7 +73,34 @@ object VlcOptionsBuilder {
             subtitleStyle.fontSizeSp <= 26 -> 14
             else -> 12
         }
-        val outlineThickness = subtitleStyle.outlineThickness.coerceIn(0, 4)
+        val outlineThickness = when (subtitleStyle.edgeStyle) {
+            CaptionEdgeStyle.NONE -> 0
+            CaptionEdgeStyle.DROP_SHADOW -> subtitleStyle.outlineThickness.coerceIn(0, 2)
+            CaptionEdgeStyle.CRISP_OUTLINE -> subtitleStyle.outlineThickness.coerceIn(2, 4)
+            CaptionEdgeStyle.SOFT_GLOW -> subtitleStyle.outlineThickness.coerceIn(1, 3)
+        }
+        val shadowOpacity = when (subtitleStyle.edgeStyle) {
+            CaptionEdgeStyle.DROP_SHADOW -> 180
+            CaptionEdgeStyle.SOFT_GLOW -> 220
+            else -> 0
+        }
+        val shadowDistance = when (subtitleStyle.edgeStyle) {
+            CaptionEdgeStyle.DROP_SHADOW -> 2
+            CaptionEdgeStyle.SOFT_GLOW -> 1
+            else -> 0
+        }
+        val bgOpacity = when (subtitleStyle.backgroundStyle) {
+            CaptionBackgroundStyle.NONE -> 0
+            CaptionBackgroundStyle.SOFT_PILL,
+            CaptionBackgroundStyle.GLASS_PILL,
+            CaptionBackgroundStyle.SOLID_BOX ->
+                ((subtitleStyle.backgroundOpacityPercent.coerceIn(15, 95) / 100f) * 255f).roundToInt().coerceIn(38, 242)
+        }
+        val aoutArg = when (audioDecoderMode) {
+            AudioDecoderMode.SYSTEM -> "--aout=audiotrack"
+            AudioDecoderMode.FFMPEG -> "--aout=opensles,audiotrack"
+            AudioDecoderMode.AUTO -> "--aout=audiotrack,opensles"
+        }
 
         val options = arrayListOf(
             "--clock-jitter=0",
@@ -52,22 +109,25 @@ object VlcOptionsBuilder {
             "--network-caching=$networkCachingMs",
             "--file-caching=$fileCachingMs",
             "--live-caching=$networkCachingMs",
-            "--aout=audiotrack,opensles",
+            aoutArg,
             "--freetype-font=${subtitleStyle.fontFamily.vlcFont}",
             "--freetype-rel-fontsize=$relFontSize",
             "--freetype-color=$colorInt",
-            "--freetype-background-opacity=0",
+            "--freetype-background-opacity=$bgOpacity",
             "--freetype-background-color=0",
             "--freetype-outline-thickness=$outlineThickness",
             "--freetype-outline-color=0",
             "--freetype-outline-opacity=${if (outlineThickness > 0) 255 else 0}",
-            "--freetype-shadow-opacity=0",
-            "--freetype-shadow-distance=0",
+            "--freetype-shadow-opacity=$shadowOpacity",
+            "--freetype-shadow-distance=$shadowDistance",
             "--freetype-shadow-color=0",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
         if (subtitleStyle.isBold) {
             options.add("--freetype-bold")
+        }
+        if (audioPassthrough) {
+            options.add("--spdif")
         }
         return options
     }

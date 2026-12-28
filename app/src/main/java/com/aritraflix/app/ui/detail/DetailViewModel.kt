@@ -216,6 +216,8 @@ class DetailViewModel @Inject constructor(
 
         // Fetch external subtitles independently so they NEVER block stream listing or playback start
         subtitleSearchJob = viewModelScope.launch(Dispatchers.IO) {
+            val s = preferencesStore.settingsFlow.first()
+            if (!s.externalSubtitlesEnabled) return@launch
             val subs = runCatching {
                 addonRepository.fetchSubtitles(details.type, targetStreamId)
             }.getOrDefault(emptyList())
@@ -225,9 +227,12 @@ class DetailViewModel @Inject constructor(
         }
 
         streamSearchJob = viewModelScope.launch(Dispatchers.IO) {
-            val mode = preferencesStore.settingsFlow.first().streamSelectionMode
+            val currentSettings = preferencesStore.settingsFlow.first()
+            val mode = currentSettings.streamSelectionMode
+            val allowP2p = currentSettings.p2pEnabled
+            val preferredQuality = currentSettings.defaultStreamQuality
             val cached = addonRepository.getCachedStreams(details.type, targetStreamId)
-            val cachedManual = cached?.let(StreamRanker::sortForManualPicker).orEmpty()
+            val cachedManual = cached?.let { StreamRanker.sortForManualPicker(it, allowP2p) }.orEmpty()
 
             _uiState.value = _uiState.value.copy(
                 isLoadingStreams = cached == null,
@@ -241,7 +246,7 @@ class DetailViewModel @Inject constructor(
 
             // Fast path: if Auto mode already has a warm cache, launch immediately
             if (mode == StreamSelectionMode.AUTO_BEST_SEED && !cached.isNullOrEmpty()) {
-                val bestCached = StreamRanker.pickBest(cached)
+                val bestCached = StreamRanker.pickBest(cached, preferredQuality, allowP2p)
                 if (bestCached != null) {
                     val req = buildRequest(details, episode, bestCached, _uiState.value.externalSubtitles)
                     _uiState.value = _uiState.value.copy(isLoadingStreams = false, toastMessage = null)
@@ -256,7 +261,7 @@ class DetailViewModel @Inject constructor(
             runCatching {
                 addonRepository.observeStreamsProgressive(details.type, targetStreamId).collect { progress ->
                     latestRaw = progress.streams
-                    val sortedManual = StreamRanker.sortForManualPicker(progress.streams)
+                    val sortedManual = StreamRanker.sortForManualPicker(progress.streams, allowP2p)
 
                     _uiState.value = _uiState.value.copy(
                         isLoadingStreams = progress.isAnyLoading,
@@ -265,7 +270,7 @@ class DetailViewModel @Inject constructor(
                     )
 
                     if (mode == StreamSelectionMode.AUTO_BEST_SEED && !launchedAuto && !progress.isAnyLoading) {
-                        val best = StreamRanker.pickBest(latestRaw)
+                        val best = StreamRanker.pickBest(latestRaw, preferredQuality, allowP2p)
                         if (best != null) {
                             launchedAuto = true
                             val req = buildRequest(details, episode, best, _uiState.value.externalSubtitles)
@@ -276,14 +281,14 @@ class DetailViewModel @Inject constructor(
                 }
             }
 
-            val finalManual = StreamRanker.sortForManualPicker(latestRaw)
+            val finalManual = StreamRanker.sortForManualPicker(latestRaw, allowP2p)
             _uiState.value = _uiState.value.copy(
                 isLoadingStreams = false,
                 streams = finalManual
             )
 
             if (mode == StreamSelectionMode.AUTO_BEST_SEED && !launchedAuto) {
-                val best = StreamRanker.pickBest(latestRaw)
+                val best = StreamRanker.pickBest(latestRaw, preferredQuality, allowP2p)
                 if (best != null) {
                     val req = buildRequest(details, episode, best, _uiState.value.externalSubtitles)
                     _uiState.value = _uiState.value.copy(toastMessage = null)

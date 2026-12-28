@@ -161,10 +161,29 @@ fun PlayerScreen(
             subtitleStyle = settings.subtitleStyle,
             initialNightMode = settings.nightMode,
             initialAmplificationDb = if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0,
-            initialVideoScaleMode = settings.videoScaleMode
+            initialVideoScaleMode = settings.videoScaleMode,
+            videoBufferSizeMb = settings.videoBufferSizeMb,
+            audioPassthrough = settings.audioPassthrough,
+            audioDecoderMode = settings.audioDecoderMode,
+            preferredAudioLanguage = settings.preferredAudioLanguage,
+            preferredSubtitleLanguage = settings.preferredSubtitleLanguage
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
+    val seekStepMs = (settings.seekIntervalSeconds.coerceIn(5, 30) * 1000L)
+    var hasAutoSkippedIntro by remember(req.mediaId, req.episodeId) { mutableStateOf(false) }
+
+    // Event-driven Auto-Skip Intro (piggybacks on existing LibVLC position updates, zero timers)
+    LaunchedEffect(playerState.positionMs, settings.autoSkipIntro, settings.skipIntroDurationSeconds) {
+        if (settings.autoSkipIntro && !hasAutoSkippedIntro && req.episodeId != null) {
+            val pos = playerState.positionMs
+            val introMs = settings.skipIntroDurationSeconds.coerceIn(10, 180) * 1000L
+            if (pos in 2_000L..12_000L && playerState.durationMs > introMs + 60_000L) {
+                hasAutoSkippedIntro = true
+                controller.seekTo(introMs)
+            }
+        }
+    }
 
     // Live GPU picture settings (brightness, contrast, saturation — applied instantly on TextureView!)
     var pictureBrightness by remember { mutableFloatStateOf(settings.videoBrightness) }
@@ -790,11 +809,11 @@ fun PlayerScreen(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             controlsInteractionTick += 1
-                            controller.seekRelative(-10_000L)
+                            controller.seekRelative(-seekStepMs)
                         },
                         modifier = Modifier.size(56.dp)
                     ) {
-                        Icon(Icons.Rounded.FastRewind, "Rewind 10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.FastRewind, "Rewind ${settings.seekIntervalSeconds}s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                     IconButton(
                         onClick = {
@@ -818,11 +837,11 @@ fun PlayerScreen(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             controlsInteractionTick += 1
-                            controller.seekRelative(10_000L)
+                            controller.seekRelative(seekStepMs)
                         },
                         modifier = Modifier.size(56.dp)
                     ) {
-                        Icon(Icons.Rounded.FastForward, "Forward 10s", tint = Color.White, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.FastForward, "Forward ${settings.seekIntervalSeconds}s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                 }
 
