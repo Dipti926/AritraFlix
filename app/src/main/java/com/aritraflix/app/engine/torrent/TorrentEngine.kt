@@ -80,7 +80,10 @@ class TorrentEngine @Inject constructor(
     private var engineConfigKey: EngineConfigKey? = null
     private var activeStream: NuvioStream? = null
     private var activeTorrentId: String? = null
+    private var activeStreamTitle: String = "P2P Stream"
+    private var activeRequestId: Long = 0L
     private var statsJob: Job? = null
+    private var backgroundIdleShutdownJob: Job? = null
     private val knownTorrentIds = mutableSetOf<String>()
 
     fun beginRequest(): Long {
@@ -97,6 +100,55 @@ class TorrentEngine @Inject constructor(
     fun stopAsync(clearCache: Boolean = false) {
         scope.launch {
             runCatching { stop(clearCache) }
+        }
+    }
+
+    /**
+     * Releases idle peer/DHT connections immediately when the app leaves the foreground.
+     * If a stream is active, cancels UI stats polling immediately and shuts down the engine
+     * after a 60-second background grace period so paused/forgotten streams never drain battery.
+     */
+    fun onAppBackgrounded() {
+        statsJob?.cancel()
+        statsJob = null
+        backgroundIdleShutdownJob?.cancel()
+        backgroundIdleShutdownJob = scope.launch {
+            val hasStream = mutex.withLock { activeStream != null }
+            if (!hasStream) {
+                mutex.withLock {
+                    if (activeStream == null) {
+                        engine?.let { runCatching { it.shutdown() } }
+                        engine = null
+                        engineConfigKey = null
+                        knownTorrentIds.clear()
+                    }
+                }
+                return@launch
+            }
+            delay(BACKGROUND_IDLE_SHUTDOWN_MS)
+            mutex.withLock {
+                stopActiveStreamLocked(removeTorrent = false)
+                engine?.let { runCatching { it.shutdown() } }
+                engine = null
+                engineConfigKey = null
+                knownTorrentIds.clear()
+                _stats.value = TorrentStats(isActive = false)
+            }
+            TorrentEngineService.stop(context, clearCache = false)
+        }
+    }
+
+    fun onAppForegrounded() {
+        backgroundIdleShutdownJob?.cancel()
+        backgroundIdleShutdownJob = null
+        scope.launch {
+            mutex.withLock {
+                val e = engine
+                val s = activeStream
+                if (e != null && s != null && statsJob?.isActive != true) {
+                    startStatsPolling(e, s, activeRequestId, activeStreamTitle)
+                }
+            }
         }
     }
 
@@ -192,6 +244,8 @@ class TorrentEngine @Inject constructor(
 
                 activeStream = stream
                 activeTorrentId = torrentId
+                activeStreamTitle = source.title.ifBlank { "P2P Stream" }
+                activeRequestId = myGen
 
                 val agg = activeEngine.stats.value
                 publishIfCurrent(myGen) {
@@ -200,7 +254,7 @@ class TorrentEngine @Inject constructor(
                         isActive = true,
                         isReady = true,
                         statusText = "Streaming (${agg.connectedSeeds} seeds · ${agg.connectedPeers} peers)",
-                        fileName = source.title.ifBlank { "P2P Stream" },
+                        fileName = activeStreamTitle,
                         totalBytes = stream.fileSize,
                         downloadSpeedBps = agg.downloadRateBytesPerSecond,
                         uploadSpeedBps = agg.uploadRateBytesPerSecond,
@@ -210,7 +264,7 @@ class TorrentEngine @Inject constructor(
                     )
                 }
 
-                startStatsPolling(activeEngine, stream, myGen, source.title.ifBlank { "P2P Stream" })
+                startStatsPolling(activeEngine, stream, myGen, activeStreamTitle)
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -226,6 +280,8 @@ class TorrentEngine @Inject constructor(
     }
 
     suspend fun stop(clearCache: Boolean = false) = withContext(NonCancellable + Dispatchers.IO) {
+        backgroundIdleShutdownJob?.cancel()
+        backgroundIdleShutdownJob = null
         mutex.withLock {
             generationCounter.incrementAndGet()
             stopActiveStreamLocked(removeTorrent = clearCache)
@@ -335,6 +391,7 @@ class TorrentEngine @Inject constructor(
         statsJob?.cancel()
         statsJob = scope.launch {
             while (isActive && generationCounter.get() == myGen) {
+                var isBuffered = false
                 runCatching {
                     val sStats = activeEngine.currentStreamStats(stream.id)
                     val agg = activeEngine.stats.value
@@ -345,6 +402,7 @@ class TorrentEngine @Inject constructor(
                     } else agg.downloadRateBytesPerSecond
                     val bufferPct = (sStats.bufferProgress * 100f).coerceIn(0f, 100f)
                     val totalPct = (sStats.fileProgress * 100f).coerceIn(0f, 100f)
+                    isBuffered = bufferPct >= 99.9f
 
                     publishIfCurrent(myGen) {
                         TorrentStats(
@@ -365,7 +423,7 @@ class TorrentEngine @Inject constructor(
                         )
                     }
                 }
-                delay(STATS_POLL_INTERVAL_MS)
+                delay(if (isBuffered) STATS_POLL_ACTIVE_MS else STATS_POLL_BUFFERING_MS)
             }
         }
     }
@@ -400,7 +458,9 @@ class TorrentEngine @Inject constructor(
 
     companion object {
         private const val METADATA_TIMEOUT_MS = 45_000L
-        private const val STATS_POLL_INTERVAL_MS = 500L
+        private const val STATS_POLL_BUFFERING_MS = 500L
+        private const val STATS_POLL_ACTIVE_MS = 1_000L
+        private const val BACKGROUND_IDLE_SHUTDOWN_MS = 60_000L
         private val btihRegex = Regex("""btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})""", RegexOption.IGNORE_CASE)
 
         fun extractCanonicalHexHash(source: StreamSource): String? {

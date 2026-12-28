@@ -177,6 +177,12 @@ class SecureCredentialStore @Inject constructor(
             notifyChange()
         }
 
+    var lastForegroundSyncAtMs: Long
+        get() = prefs.getLong(KEY_LAST_FOREGROUND_SYNC_MS, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LAST_FOREGROUND_SYNC_MS, value).apply()
+        }
+
     var cloudSyncAddons: Boolean
         get() = prefs.getBoolean(KEY_CLOUD_SYNC_ADDONS, true)
         set(value) {
@@ -256,6 +262,7 @@ class SecureCredentialStore @Inject constructor(
         private const val KEY_GOOGLE_DISPLAY_NAME = "google_display_name"
         private const val KEY_GOOGLE_PHOTO_URL = "google_photo_url"
         private const val KEY_GOOGLE_LAST_SYNC_MS = "google_last_cloud_sync_ms"
+        private const val KEY_LAST_FOREGROUND_SYNC_MS = "last_foreground_sync_ms"
         private const val KEY_CLOUD_SYNC_ADDONS = "cloud_sync_addons"
         private const val KEY_CLOUD_SYNC_PLAYLISTS = "cloud_sync_playlists"
         private const val KEY_CLOUD_SYNC_HISTORY = "cloud_sync_history"

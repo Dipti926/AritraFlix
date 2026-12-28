@@ -213,6 +213,9 @@ class CloudSyncRepository @Inject constructor(
             )
         }
 
+        val appSettings = preferencesStore.settingsFlow.first()
+        val settingsUpdatedAt = preferencesStore.settingsUpdatedAtFlow.first()
+
         return CloudSyncBundle(
             schemaVersion = 1,
             updatedAtMs = System.currentTimeMillis(),
@@ -226,7 +229,24 @@ class CloudSyncRepository @Inject constructor(
             playlists = playlists,
             watchProgress = progress,
             watchedStatuses = watched,
-            watchStats = stats
+            watchStats = stats,
+            appSettings = com.aritraflix.app.domain.usecase.CloudAppSettingsPayload(
+                subtitleStyle = appSettings.subtitleStyle,
+                preferredAudioLanguage = appSettings.preferredAudioLanguage,
+                preferredSubtitleLanguage = appSettings.preferredSubtitleLanguage,
+                defaultStreamQuality = appSettings.defaultStreamQuality,
+                videoBufferSizeMb = appSettings.videoBufferSizeMb,
+                seekIntervalSeconds = appSettings.seekIntervalSeconds,
+                autoPlayNextEpisode = appSettings.autoPlayNextEpisode,
+                countdownDurationSeconds = appSettings.countdownDurationSeconds,
+                autoSkipIntro = appSettings.autoSkipIntro,
+                skipIntroDurationSeconds = appSettings.skipIntroDurationSeconds,
+                skipOutroDurationSeconds = appSettings.skipOutroDurationSeconds,
+                externalSubtitlesEnabled = appSettings.externalSubtitlesEnabled,
+                nightModeName = appSettings.nightMode.name,
+                videoScaleModeName = appSettings.videoScaleMode.name,
+                updatedAtMs = settingsUpdatedAt
+            )
         )
     }
 
@@ -243,6 +263,13 @@ class CloudSyncRepository @Inject constructor(
                 avatarId = targetAvatar,
                 updatedAtMs = bundle.profile.updatedAtMs.coerceAtLeast(System.currentTimeMillis())
             )
+        }
+
+        // App settings (subtitle style, language preferences, playback automation)
+        val remoteSettings = bundle.appSettings
+        val localSettingsUpdatedAt = preferencesStore.settingsUpdatedAtFlow.first()
+        if (remoteSettings != null && remoteSettings.updatedAtMs > localSettingsUpdatedAt) {
+            preferencesStore.applyCloudAppSettings(remoteSettings)
         }
 
         if (credentials.cloudSyncAddons) {

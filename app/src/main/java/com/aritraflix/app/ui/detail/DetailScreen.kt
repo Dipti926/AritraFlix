@@ -116,7 +116,7 @@ fun DetailScreen(
 
     val artworkUrl = state.details?.backdropUrl ?: state.details?.posterUrl
 
-    ExpressiveDynamicTheme(artworkUrl = artworkUrl) {
+    ExpressiveDynamicTheme(artworkUrl = artworkUrl, cacheKey = mediaId) {
         val expressive = LocalExpressiveColors.current
 
         Box(

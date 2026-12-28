@@ -1,27 +1,33 @@
 package com.aritraflix.app.ui.player
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -37,9 +43,10 @@ import com.aritraflix.app.engine.player.SubtitleCue
 
 /**
  * Real-time subtitle overlay rendered directly in Jetpack Compose above the LibVLC surface.
- * - Clean Netflix-style default (transparent background, crisp centered black outline, zero box/border/clone).
- * - Applies font family, size, color, vertical/horizontal offset, presets, opacity, border, and edge styles
- *   instantaneously on the next Compose frame with zero LibVLC reload or stutter.
+ * - When `style.showBackground` is false, renders ONLY crisp floating text (zero pill/bar/border/blur).
+ * - When `style.showBackground` is true, renders a separate background layer behind the text so
+ *   blur (`RenderEffect.createBlurEffect` on API 31+, frosted gradient fallback on older APIs)
+ *   never blurs the foreground subtitle text.
  */
 @Composable
 fun StyledSubtitleOverlay(
@@ -63,23 +70,18 @@ fun StyledSubtitleOverlay(
     val baseBottom = if (controlsVisible) maxOf(desiredBottom, 104).dp else desiredBottom.dp
     val xOffset = style.horizontalOffsetDp.coerceIn(-140, 140).dp
 
-    val hasBackground = style.backgroundStyle != CaptionBackgroundStyle.NONE || style.backgroundOpacityPercent > 0
-    val isGlass = style.backgroundStyle == CaptionBackgroundStyle.GLASS_PILL
-    val rawOpacity = style.backgroundOpacityPercent.coerceIn(0, 100) / 100f
-    val bgAlpha = when {
-        !hasBackground -> 0f
-        isGlass -> (rawOpacity * 0.65f).coerceIn(0.18f, 0.72f)
-        style.backgroundStyle == CaptionBackgroundStyle.SOLID_BOX -> rawOpacity.coerceIn(0.25f, 0.96f)
-        else -> (rawOpacity * 0.85f).coerceIn(0.2f, 0.9f)
-    }
+    val showBg = style.showBackground
+    val bgAlpha = style.backgroundAlpha.coerceIn(0f, 0.85f)
+    val blurDp = style.backgroundBlurDp.coerceIn(0f, 25f)
+    val blurFactor = blurDp / 25f
     val containerShape = when (style.backgroundStyle) {
         CaptionBackgroundStyle.SOLID_BOX -> RoundedCornerShape(6.dp)
         else -> RoundedCornerShape(16.dp)
     }
-    val containerBorder = if (hasBackground && (style.showBackgroundBorder || isGlass)) {
-        BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+    val effectiveEdge = if (!showBg && style.edgeStyle == CaptionEdgeStyle.NONE) {
+        CaptionEdgeStyle.DROP_SHADOW
     } else {
-        null
+        style.edgeStyle
     }
 
     Box(
@@ -96,16 +98,70 @@ fun StyledSubtitleOverlay(
             label = "netflixSubFade"
         ) { text ->
             if (text.isNotBlank()) {
-                if (hasBackground) {
-                    Surface(
-                        color = Color.Black.copy(alpha = bgAlpha),
-                        shape = containerShape,
-                        border = containerBorder,
+                if (showBg) {
+                    val useNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDp > 0.5f
+                    val bgBrush = if (useNativeBlur) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF1E2026).copy(alpha = (bgAlpha * 0.90f).coerceIn(0f, 0.85f)),
+                                Color.Black.copy(alpha = bgAlpha)
+                            )
+                        )
+                    } else {
+                        // Graceful frosted opacity gradient fallback for older Android versions or 0dp blur
+                        val frostLift = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) blurFactor * 0.14f else 0f
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF22242C).copy(alpha = (bgAlpha + frostLift * 0.8f).coerceIn(0f, 0.85f)),
+                                Color.Black.copy(alpha = (bgAlpha + frostLift).coerceIn(0f, 0.85f))
+                            )
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier.widthIn(max = 740.dp)
                     ) {
+                        // Separate background layer — blur NEVER touches foreground text!
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .then(
+                                    if (useNativeBlur) {
+                                        Modifier.graphicsLayer {
+                                            val r = blurDp.dp.toPx().coerceAtLeast(1f)
+                                            renderEffect = RenderEffect.createBlurEffect(
+                                                r,
+                                                r,
+                                                Shader.TileMode.DECAL
+                                            ).asComposeRenderEffect()
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .background(brush = bgBrush, shape = containerShape)
+                        )
+
+                        // Crisp unblurred hairline rim when background bar has visible tint or blur
+                        if (bgAlpha > 0.04f || blurDp > 0.5f) {
+                            val rimAlpha = ((0.10f + blurFactor * 0.20f) * if (bgAlpha > 0.04f) 1f else 0.7f)
+                                .coerceIn(0.08f, 0.30f)
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .border(
+                                        width = 1.dp,
+                                        color = Color.White.copy(alpha = rimAlpha),
+                                        shape = containerShape
+                                    )
+                            )
+                        }
+
+                        // Foreground crisp subtitle text
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                         ) {
                             SubtitleCueText(
                                 text = text,
@@ -114,7 +170,7 @@ fun StyledSubtitleOverlay(
                                 sizeSp = sizeSp,
                                 lineH = lineH,
                                 weight = weight,
-                                edgeStyle = style.edgeStyle,
+                                edgeStyle = effectiveEdge,
                                 outlineThickness = style.outlineThickness
                             )
                         }
@@ -131,7 +187,7 @@ fun StyledSubtitleOverlay(
                             sizeSp = sizeSp,
                             lineH = lineH,
                             weight = weight,
-                            edgeStyle = style.edgeStyle,
+                            edgeStyle = effectiveEdge,
                             outlineThickness = style.outlineThickness
                         )
                     }

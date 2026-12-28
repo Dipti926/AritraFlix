@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Scale
@@ -46,7 +46,7 @@ data class ExpressiveColorPalette(
 
 val LocalExpressiveColors = staticCompositionLocalOf { ExpressiveColorPalette() }
 
-private val paletteCache = LruCache<String, ExpressiveColorPalette>(32)
+private val paletteCache = LruCache<String, ExpressiveColorPalette>(64)
 
 /**
  * Pure helper computing an OLED-safe, high-contrast [ExpressiveColorPalette] from a raw
@@ -114,26 +114,32 @@ private fun hsvToComposeColor(h: Float, s: Float, v: Float): Color {
 @Composable
 fun ExpressiveDynamicTheme(
     artworkUrl: String?,
+    cacheKey: String? = null,
     fallback: ExpressiveColorPalette = ExpressiveColorPalette(),
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    var targetPalette by remember(artworkUrl) {
-        mutableStateOf(artworkUrl?.let { paletteCache.get(it) } ?: fallback)
+    val resolvedKey = cacheKey?.takeIf { it.isNotBlank() } ?: artworkUrl?.takeIf { it.isNotBlank() }
+    var targetPalette by remember(resolvedKey) {
+        mutableStateOf(resolvedKey?.let { paletteCache.get(it) } ?: fallback)
     }
 
-    LaunchedEffect(artworkUrl) {
+    LaunchedEffect(resolvedKey, artworkUrl) {
+        val key = resolvedKey ?: run {
+            targetPalette = fallback
+            return@LaunchedEffect
+        }
+        paletteCache.get(key)?.let { cached ->
+            targetPalette = cached
+            return@LaunchedEffect
+        }
         val url = artworkUrl?.takeIf { it.isNotBlank() } ?: run {
             targetPalette = fallback
             return@LaunchedEffect
         }
-        paletteCache.get(url)?.let { cached ->
-            targetPalette = cached
-            return@LaunchedEffect
-        }
         val extracted = withContext(Dispatchers.IO) {
             runCatching {
-                val loader = ImageLoader(context)
+                val loader = context.imageLoader
                 val req = ImageRequest.Builder(context)
                     .data(url)
                     .allowHardware(false) // Required for Palette pixel sampling
@@ -153,7 +159,7 @@ fun ExpressiveDynamicTheme(
             }.getOrNull()
         }
         if (extracted != null) {
-            paletteCache.put(url, extracted)
+            paletteCache.put(key, extracted)
             targetPalette = extracted
         } else {
             targetPalette = fallback

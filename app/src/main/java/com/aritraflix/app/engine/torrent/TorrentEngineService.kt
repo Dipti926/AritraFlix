@@ -71,6 +71,9 @@ class TorrentEngineService : Service() {
 
         statsJob?.cancel()
         statsJob = serviceScope.launch {
+            var lastNotifyElapsedMs = 0L
+            var lastTitle = ""
+            var lastText = ""
             torrentEngine.stats.collectLatest { st ->
                 val title = st.fileName.ifBlank { "AritraFlix P2P Stream" }
                 val text = if (st.isActive) {
@@ -78,6 +81,14 @@ class TorrentEngineService : Service() {
                 } else {
                     st.errorMessage ?: "Idle"
                 }
+                val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                if (title == lastTitle && text == lastText) return@collectLatest
+                if (st.isActive && lastNotifyElapsedMs > 0L && nowElapsed - lastNotifyElapsedMs < 2_000L) {
+                    return@collectLatest
+                }
+                lastNotifyElapsedMs = nowElapsed
+                lastTitle = title
+                lastText = text
                 runCatching {
                     val mgr = getSystemService(NotificationManager::class.java)
                     mgr?.notify(Constants.TORRENT_NOTIFICATION_ID, buildNotification(title, text))

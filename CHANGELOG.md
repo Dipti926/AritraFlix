@@ -2,6 +2,37 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.3] - 2026-12-28
+
+Subtitle background blur & complete removal toggle, smooth brightness gesture with automatic system brightness restore, battery drain optimizations, and foreground-only 15-minute sync for Cloud, Trakt, and Simkl.
+
+### Added
+- **Subtitle Background Pill Toggle, Blur & Opacity Sliders (In-Player UI):**
+  - Added Material 3 Expressive **`Background pill / bar`** switch in the player **Subtitles → Style** tab — turning it **OFF** completely removes the dark container, border stroke, and blur for clean floating subtitle text with crisp outline/drop shadow.
+  - Added **`Blur amount`** slider (`0dp`–`25dp`) applying `RenderEffect.createBlurEffect` strictly on the separate background layer behind the subtitle text on Android 12+ (API 31+) with a graceful frosted opacity gradient fallback on older APIs — foreground text stays razor sharp.
+  - Added companion **`Background opacity`** slider (`0%`–`85%`) and persisted `showBackground`, `backgroundBlurDp`, and `backgroundAlpha` in `DataStore` with zero LibVLC reload.
+- **Foreground-Only 15-Minute Sync (`ForegroundSyncManager`):**
+  - Lifecycle-aware scheduler attached to `ProcessLifecycleOwner` syncing play progress, playlists/watchlists, and app settings with Google Drive Cloud Sync, **Trakt**, and **Simkl** every 15 minutes **strictly while the app is open in the foreground**.
+  - Zero `WorkManager` periodic jobs or background wakeups; cancels immediately on `ON_STOP`, deduplicates concurrent cycles with a `Mutex`, and isolates per-service failures inside `supervisorScope`.
+  - Extended `CloudSyncBundle` with optional `appSettings` merged cleanly by newest `updatedAtMs`.
+
+### Fixed
+- **Smooth Gradual Brightness Gesture:** Fixed abrupt jumps by initializing drag brightness from the actual system brightness (`Settings.System.SCREEN_BRIGHTNESS` normalized cleanly across AOSP & OEM ranges) when `window.attributes.screenBrightness` is `-1f`, applying gentle proportional sensitivity (`75%` of screen height) clamped to `[0.01f, 1.0f]`.
+- **Automatic System Brightness Restore:** Always resets `window.attributes.screenBrightness` back to `BRIGHTNESS_OVERRIDE_NONE` (`-1f`) on player exit, `DisposableEffect.onDispose`, `ON_STOP`, `ON_DESTROY`, and `MainActivity.onStop()`.
+
+### Improved
+- **Battery Drain Optimizations:**
+  - Tied `FLAG_KEEP_SCREEN_ON` strictly to active foreground playback (cleared on pause, `ON_STOP`, and exit).
+  - Throttled LibVLC `TimeChanged` UI emissions (`250ms` with controls/overlay active, `500ms` when hidden) and gated Stream Info polling to foreground only.
+  - Switched `ExpressiveDynamicTheme` to Coil's shared singleton `imageLoader` and expanded per-movie-ID in-memory `Palette` LRU cache to `64` entries.
+  - Released idle P2P/DHT connections immediately on `ON_STOP`, scheduled 60s background shutdown for forgotten active P2P streams, slowed buffered stats polling to `1s`, and throttled `TorrentEngineService` notification updates to `2s`.
+  - Added `derivedStateOf` optimizations for active subtitle cues and picture matrix neutrality.
+- **Unit Tests:** Added `ForegroundSyncAndBrightnessTest` and `CloudSyncMergerTest` coverage for `appSettings` merge, brightness math, `SubtitleStyle` JSON backward compatibility, and `ForegroundSyncScheduler`.
+
+### Changed
+- Added `androidx.lifecycle:lifecycle-process:2.8.7`.
+- Bumped `versionCode` to `20`, `versionName` to `1.6.3`.
+
 ## [v1.6.2] - 2026-12-28
 
 Real-time subtitle style update fix ensuring every change made inside the player **Subtitles** drawer takes effect immediately on the live playing video without restarting, pausing, or reloading playback.

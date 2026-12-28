@@ -87,6 +87,25 @@ data class CloudWatchStatsPayload(
 )
 
 @Serializable
+data class CloudAppSettingsPayload(
+    val subtitleStyle: com.aritraflix.app.domain.model.SubtitleStyle = com.aritraflix.app.domain.model.SubtitleStyle(),
+    val preferredAudioLanguage: String = "auto",
+    val preferredSubtitleLanguage: String = "en",
+    val defaultStreamQuality: String = "Auto",
+    val videoBufferSizeMb: Int = 50,
+    val seekIntervalSeconds: Int = 10,
+    val autoPlayNextEpisode: Boolean = true,
+    val countdownDurationSeconds: Int = 10,
+    val autoSkipIntro: Boolean = false,
+    val skipIntroDurationSeconds: Int = 85,
+    val skipOutroDurationSeconds: Int = 90,
+    val externalSubtitlesEnabled: Boolean = true,
+    val nightModeName: String = "OFF",
+    val videoScaleModeName: String = "AUTO",
+    val updatedAtMs: Long = 0L
+)
+
+@Serializable
 data class CloudSyncBundle(
     val schemaVersion: Int = 1,
     val updatedAtMs: Long = System.currentTimeMillis(),
@@ -96,13 +115,14 @@ data class CloudSyncBundle(
     val playlists: List<CloudPlaylistPayload> = emptyList(),
     val watchProgress: List<CloudWatchProgressPayload> = emptyList(),
     val watchedStatuses: List<CloudWatchedStatusPayload> = emptyList(),
-    val watchStats: List<CloudWatchStatsPayload> = emptyList()
+    val watchStats: List<CloudWatchStatsPayload> = emptyList(),
+    val appSettings: CloudAppSettingsPayload? = null
 )
 
 /**
  * Pure Kotlin conflict-free two-way merger for AritraFlix Google Drive AppData cloud sync.
- * Ensures signing in on a second device merges add-ons, playlists, watchlists, and history
- * cleanly instead of wiping either device's data.
+ * Ensures signing in on a second device merges add-ons, playlists, watchlists, history,
+ * and app settings cleanly instead of wiping either device's data.
  */
 object CloudSyncMerger {
 
@@ -156,6 +176,12 @@ object CloudSyncMerger {
             local.watchStats
         }
 
+        val mergedSettings = when {
+            remote.appSettings != null && remote.appSettings.updatedAtMs > (local.appSettings?.updatedAtMs ?: 0L) ->
+                remote.appSettings
+            else -> local.appSettings ?: remote.appSettings
+        }
+
         return CloudSyncBundle(
             schemaVersion = 1,
             updatedAtMs = nowMs,
@@ -165,7 +191,8 @@ object CloudSyncMerger {
             playlists = mergedPlaylists,
             watchProgress = mergedProgress,
             watchedStatuses = mergedWatched,
-            watchStats = mergedStats
+            watchStats = mergedStats,
+            appSettings = mergedSettings
         )
     }
 

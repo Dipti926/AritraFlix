@@ -7,6 +7,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.media.AudioManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -79,6 +80,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +110,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
@@ -128,6 +133,7 @@ import com.aritraflix.app.ui.theme.NetflixTextSecondary
 import kotlinx.coroutines.delay
 import org.videolan.libvlc.util.VLCVideoLayout
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class PanelTab(val label: String) {
     AUDIO("Audio"),
@@ -299,25 +305,70 @@ fun PlayerScreen(
         }
     }
 
-    // Immersive fullscreen + landscape lock
+    // Observe lifecycle so player pauses, clears WakeLock, and restores system brightness on ON_STOP/ON_DESTROY
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isPlayerInForeground by remember { mutableStateOf(true) }
+    var isAdjustingVerticalGesture by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    isPlayerInForeground = true
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isPlayerInForeground = false
+                    controller.pause()
+                    activity?.window?.let { w ->
+                        w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        restoreSystemBrightness(activity)
+                    }
+                }
+                Lifecycle.Event.ON_DESTROY -> {
+                    restoreSystemBrightness(activity)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Immersive fullscreen + landscape lock + guaranteed system brightness restore on exit
     DisposableEffect(Unit) {
         val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val window = activity?.window
         if (window != null) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             val insetsController = WindowCompat.getInsetsController(window, view)
             insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
             controller.release()
+            restoreSystemBrightness(activity)
             activity?.requestedOrientation = prevOrientation
             if (window != null) {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
             }
         }
+    }
+
+    // Keep screen on ONLY while actively playing in the foreground (battery-safe!)
+    LaunchedEffect(playerState.isPlaying, isPlayerInForeground) {
+        val window = activity?.window ?: return@LaunchedEffect
+        if (playerState.isPlaying && isPlayerInForeground) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    LaunchedEffect(showControls) {
+        controller.setControlsVisible(showControls)
     }
 
     LaunchedEffect(req.stream.id) {
@@ -370,9 +421,9 @@ fun PlayerScreen(
         viewModel.onPlaybackProgress(req, playerState.positionMs, playerState.durationMs, playerState.isPlaying)
     }
 
-    // Live polling of codec/bitrate/resolution/P2P stats while Stream Info dialog is open
-    LaunchedEffect(showStreamInfoDialog, activeTorrentStats, playerState.activeDecoderIsHardware) {
-        while (showStreamInfoDialog) {
+    // Live polling of codec/bitrate/resolution/P2P stats ONLY while Stream Info dialog is open in foreground
+    LaunchedEffect(showStreamInfoDialog, isPlayerInForeground, activeTorrentStats, playerState.activeDecoderIsHardware) {
+        while (showStreamInfoDialog && isPlayerInForeground) {
             liveMediaInfo = controller.readMediaInfo(req, activeTorrentStats)
             delay(1_000L)
         }
@@ -385,8 +436,8 @@ fun PlayerScreen(
             showControls = false
         }
     }
-    LaunchedEffect(gestureHudText) {
-        if (gestureHudText != null && !isDragSeeking) {
+    LaunchedEffect(gestureHudText, isDragSeeking, isAdjustingVerticalGesture) {
+        if (gestureHudText != null && !isDragSeeking && !isAdjustingVerticalGesture) {
             delay(1_100L)
             gestureHudText = null
         }
@@ -396,6 +447,7 @@ fun PlayerScreen(
     val exitPlayer: () -> Unit = {
         if (!hasExited) {
             hasExited = true
+            restoreSystemBrightness(activity)
             viewModel.onClosePlayer(req, playerState.positionMs, playerState.durationMs)
             onExit()
         }
@@ -410,9 +462,13 @@ fun PlayerScreen(
     }
 
     // Build real-time GPU RenderEffect for Brightness / Contrast / Saturation (applied directly on VLCVideoLayout TextureView!)
-    val isNeutralPicture = abs(pictureBrightness - 1f) < 0.01f &&
-        abs(pictureContrast - 1f) < 0.01f &&
-        abs(pictureSaturation - 1f) < 0.01f
+    val isNeutralPicture by remember(pictureBrightness, pictureContrast, pictureSaturation) {
+        derivedStateOf {
+            abs(pictureBrightness - 1f) < 0.01f &&
+                abs(pictureContrast - 1f) < 0.01f &&
+                abs(pictureSaturation - 1f) < 0.01f
+        }
+    }
     val nativeColorMatrixEffect: RenderEffect? = remember(pictureBrightness, pictureContrast, pictureSaturation, isNeutralPicture) {
         if (isNeutralPicture) null
         else {
@@ -491,7 +547,7 @@ fun PlayerScreen(
                             dragSeekTargetPosMs = playerState.positionMs
                             dragSeekDeltaMs = 0L
                             if (startOffset.x < size.width / 2f) {
-                                brightnessFraction = activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0f } ?: brightnessFraction
+                                brightnessFraction = readInitialBrightness(activity, context)
                             }
                         },
                         onDrag = { change, dragAmount ->
@@ -505,8 +561,14 @@ fun PlayerScreen(
                                         isDragSeeking = true
                                         DragAxis.HORIZONTAL_SEEK
                                     }
-                                    change.position.x < size.width / 2f -> DragAxis.LEFT_BRIGHTNESS
-                                    else -> DragAxis.RIGHT_VOLUME
+                                    change.position.x < size.width / 2f -> {
+                                        isAdjustingVerticalGesture = true
+                                        DragAxis.LEFT_BRIGHTNESS
+                                    }
+                                    else -> {
+                                        isAdjustingVerticalGesture = true
+                                        DragAxis.RIGHT_VOLUME
+                                    }
                                 }
                             }
                             when (axis) {
@@ -521,14 +583,17 @@ fun PlayerScreen(
                                     gestureHudText = "${VlcOptionsBuilder.formatSeekDeltaMs(dragSeekDeltaMs)}  →  ${FormatUtils.formatDurationMs(target)}"
                                 }
                                 DragAxis.LEFT_BRIGHTNESS -> {
-                                    val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.72f)
-                                    brightnessFraction = (brightnessFraction + delta).coerceIn(0.05f, 1f)
+                                    brightnessFraction = VlcOptionsBuilder.computeNextBrightness(
+                                        currentBrightness = brightnessFraction,
+                                        dragDeltaY = dragAmount.y,
+                                        screenHeightPx = size.height
+                                    )
                                     activity?.window?.let { w ->
                                         val lp = w.attributes
                                         lp.screenBrightness = brightnessFraction
                                         w.attributes = lp
                                     }
-                                    gestureHudText = "Brightness ${(brightnessFraction * 100).toInt()}%"
+                                    gestureHudText = "Brightness ${(brightnessFraction * 100f).roundToInt().coerceIn(0, 100)}%"
                                 }
                                 DragAxis.RIGHT_VOLUME -> {
                                     val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.72f)
@@ -546,10 +611,12 @@ fun PlayerScreen(
                                 controller.seekTo(dragSeekTargetPosMs)
                             }
                             isDragSeeking = false
+                            isAdjustingVerticalGesture = false
                             axis = DragAxis.NONE
                         },
                         onDragCancel = {
                             isDragSeeking = false
+                            isAdjustingVerticalGesture = false
                             axis = DragAxis.NONE
                         }
                     )
@@ -557,13 +624,15 @@ fun PlayerScreen(
         )
 
         // Live Compose subtitle overlay collecting unified PlayerViewModel.subtitleStyle StateFlow
-        val activeCue = remember(overlayCues, playerState.positionMs, subtitleStyle.delayMs) {
-            if (overlayCues.isEmpty()) null
-            else SubtitleCueParser.findActiveCue(
-                cues = overlayCues,
-                positionMs = playerState.positionMs,
-                delayMs = subtitleStyle.delayMs
-            )
+        val activeCue by remember(overlayCues, playerState.positionMs, subtitleStyle.delayMs) {
+            derivedStateOf {
+                if (overlayCues.isEmpty()) null
+                else SubtitleCueParser.findActiveCue(
+                    cues = overlayCues,
+                    positionMs = playerState.positionMs,
+                    delayMs = subtitleStyle.delayMs
+                )
+            }
         }
         val displayCue = activeCue ?: if (showSubtitleStyleDialog && showStylePreviewCue) {
             remember { SubtitleCue(0L, 1L, "We'll always have Paris.") }
@@ -1778,4 +1847,24 @@ private fun VlcVideoSurface(
                 scaleY = animatedScale
             }
     )
+}
+
+private fun readInitialBrightness(activity: Activity?, context: Context): Float {
+    val overrideVal = activity?.window?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    if (overrideVal >= 0f) {
+        return overrideVal.coerceIn(0.01f, 1.0f)
+    }
+    return runCatching {
+        val raw = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        VlcOptionsBuilder.normalizeSystemBrightness(raw)
+    }.getOrDefault(0.5f)
+}
+
+private fun restoreSystemBrightness(activity: Activity?) {
+    val window = activity?.window ?: return
+    val lp = window.attributes
+    if (lp.screenBrightness >= 0f) {
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.attributes = lp
+    }
 }

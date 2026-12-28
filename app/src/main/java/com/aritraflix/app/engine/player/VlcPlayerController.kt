@@ -110,6 +110,12 @@ class VlcPlayerController(
     @Volatile
     private var composeOverlayActive: Boolean = false
 
+    @Volatile
+    private var controlsVisibleHint: Boolean = true
+
+    @Volatile
+    private var lastPositionEmitElapsedMs: Long = 0L
+
     private val _state = MutableStateFlow(
         PlayerRuntimeState(
             subtitleDelayMs = subtitleStyle.delayMs,
@@ -491,6 +497,7 @@ class VlcPlayerController(
                 MediaPlayer.Event.TimeChanged -> {
                     val timeMs = event.timeChanged.coerceAtLeast(0L)
                     val len = runCatching { mp.length }.getOrDefault(0L)
+                    val resolvedLen = len.coerceAtLeast(_state.value.durationMs)
                     if (pendingSeekMs > 1_000L) {
                         mainHandler.post {
                             if (!isReleased) mediaPlayer?.let { tryApplyPendingSeek(it, timeMs) }
@@ -498,10 +505,18 @@ class VlcPlayerController(
                     } else if (timeMs > 0L) {
                         lastKnownPositionMs = timeMs
                     }
-                    _state.value = _state.value.copy(
-                        positionMs = if (pendingSeekMs > 1_000L) pendingSeekMs else timeMs,
-                        durationMs = len.coerceAtLeast(_state.value.durationMs)
-                    )
+                    val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                    val minIntervalMs = if (controlsVisibleHint || composeOverlayActive) 250L else 500L
+                    if (nowElapsed - lastPositionEmitElapsedMs >= minIntervalMs ||
+                        resolvedLen != _state.value.durationMs ||
+                        pendingSeekMs > 1_000L
+                    ) {
+                        lastPositionEmitElapsedMs = nowElapsed
+                        _state.value = _state.value.copy(
+                            positionMs = if (pendingSeekMs > 1_000L) pendingSeekMs else timeMs,
+                            durationMs = resolvedLen
+                        )
+                    }
                 }
                 MediaPlayer.Event.LengthChanged -> {
                     _state.value = _state.value.copy(durationMs = event.lengthChanged.coerceAtLeast(0L))
@@ -648,6 +663,10 @@ class VlcPlayerController(
             }
         }
         refreshTracks()
+    }
+
+    fun setControlsVisible(visible: Boolean) {
+        controlsVisibleHint = visible
     }
 
     fun selectAudioTrack(id: Int) {

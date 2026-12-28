@@ -37,6 +37,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aritraflix.app.domain.model.CaptionBackgroundStyle
 import com.aritraflix.app.domain.model.SubtitleFont
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.SubtitleTrack
@@ -436,7 +440,97 @@ fun SubtitlesGlassDrawer(
 
                         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
-                        // 4. Vertical offset
+                        // 4. Background pill / bar toggle + Blur amount + Opacity
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Background pill / bar",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = if (style.showBackground) "Glass bar behind text" else "Off · clean floating text",
+                                        color = NetflixTextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Switch(
+                                    checked = style.showBackground,
+                                    onCheckedChange = { checked ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onUpdateStyle {
+                                            it.copy(
+                                                showBackground = checked,
+                                                backgroundStyle = if (checked) CaptionBackgroundStyle.GLASS_PILL else CaptionBackgroundStyle.NONE,
+                                                showBackgroundBorder = checked
+                                            )
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = expressive.primary,
+                                        uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
+                                        uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
+                                    )
+                                )
+                            }
+
+                            Column(modifier = Modifier.alpha(if (style.showBackground) 1f else 0.42f)) {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Blur amount", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${style.backgroundBlurDp.roundToInt()}dp", color = NetflixTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Slider(
+                                    value = style.backgroundBlurDp.coerceIn(0f, 25f),
+                                    onValueChange = { raw ->
+                                        onUpdateStyle { it.copy(backgroundBlurDp = raw.coerceIn(0f, 25f)) }
+                                    },
+                                    enabled = style.showBackground,
+                                    valueRange = 0f..25f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = expressive.primary,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                                    )
+                                )
+                            }
+
+                            Column(modifier = Modifier.alpha(if (style.showBackground) 1f else 0.42f)) {
+                                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Background opacity", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${(style.backgroundAlpha.coerceIn(0f, 0.85f) * 100f).roundToInt()}%", color = NetflixTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Slider(
+                                    value = style.backgroundAlpha.coerceIn(0f, 0.85f),
+                                    onValueChange = { raw ->
+                                        val clamped = raw.coerceIn(0f, 0.85f)
+                                        onUpdateStyle {
+                                            it.copy(
+                                                backgroundAlpha = clamped,
+                                                backgroundOpacityPercent = (clamped * 100f).roundToInt()
+                                            )
+                                        }
+                                    },
+                                    enabled = style.showBackground,
+                                    valueRange = 0f..0.85f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = expressive.primary,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                                    )
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                        // 5. Vertical offset
                         Column {
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                 Text("Vertical offset", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

@@ -75,7 +75,10 @@ fun HomeScreen(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     val heroArtwork = state.heroItem?.backdropUrl ?: state.heroItem?.posterUrl
-    com.aritraflix.app.ui.theme.ExpressiveDynamicTheme(artworkUrl = heroArtwork) {
+    com.aritraflix.app.ui.theme.ExpressiveDynamicTheme(
+        artworkUrl = heroArtwork,
+        cacheKey = state.heroItem?.id
+    ) {
         val expressive = com.aritraflix.app.ui.theme.LocalExpressiveColors.current
         Box(
             modifier = Modifier

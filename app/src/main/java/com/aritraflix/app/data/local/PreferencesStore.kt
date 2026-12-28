@@ -70,6 +70,11 @@ class PreferencesStore @Inject constructor(
     private val skipIntroDurationSecondsKey = intPreferencesKey("skip_intro_duration_seconds")
     private val skipOutroDurationSecondsKey = intPreferencesKey("skip_outro_duration_seconds")
     private val externalSubtitlesEnabledKey = booleanPreferencesKey("external_subtitles_enabled")
+    private val settingsUpdatedAtKey = androidx.datastore.preferences.core.longPreferencesKey("settings_updated_at_ms")
+
+    val settingsUpdatedAtFlow: Flow<Long> = context.aritraSettingsStore.data.map { prefs ->
+        prefs[settingsUpdatedAtKey] ?: 0L
+    }
 
     val profileFlow: Flow<Triple<String, String, Long>> = context.aritraSettingsStore.data.map { prefs ->
         Triple(
@@ -159,7 +164,10 @@ class PreferencesStore @Inject constructor(
     }
 
     suspend fun setSubtitleStyle(style: SubtitleStyle) {
-        context.aritraSettingsStore.edit { it[subtitleStyleKey] = json.encodeToString(style) }
+        context.aritraSettingsStore.edit {
+            it[subtitleStyleKey] = json.encodeToString(style)
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
     }
 
     suspend fun setP2pEnabled(enabled: Boolean) {
@@ -288,6 +296,30 @@ class PreferencesStore @Inject constructor(
 
     suspend fun setExternalSubtitlesEnabled(enabled: Boolean) {
         context.aritraSettingsStore.edit { it[externalSubtitlesEnabledKey] = enabled }
+    }
+
+    suspend fun applyCloudAppSettings(payload: com.aritraflix.app.domain.usecase.CloudAppSettingsPayload) {
+        context.aritraSettingsStore.edit {
+            it[subtitleStyleKey] = json.encodeToString(payload.subtitleStyle)
+            it[preferredAudioLanguageKey] = payload.preferredAudioLanguage.trim().lowercase().ifBlank { "auto" }
+            it[preferredSubtitleLanguageKey] = payload.preferredSubtitleLanguage.trim().lowercase().ifBlank { "en" }
+            it[defaultStreamQualityKey] = payload.defaultStreamQuality.ifBlank { "Auto" }
+            it[videoBufferSizeMbKey] = payload.videoBufferSizeMb.coerceIn(25, 100)
+            it[seekIntervalSecondsKey] = payload.seekIntervalSeconds.coerceIn(5, 30)
+            it[autoPlayNextEpisodeKey] = payload.autoPlayNextEpisode
+            it[countdownDurationSecondsKey] = payload.countdownDurationSeconds.coerceIn(3, 30)
+            it[autoSkipIntroKey] = payload.autoSkipIntro
+            it[skipIntroDurationSecondsKey] = payload.skipIntroDurationSeconds.coerceIn(10, 180)
+            it[skipOutroDurationSecondsKey] = payload.skipOutroDurationSeconds.coerceIn(10, 180)
+            it[externalSubtitlesEnabledKey] = payload.externalSubtitlesEnabled
+            runCatching { NightMode.valueOf(payload.nightModeName) }.getOrNull()?.let { nm ->
+                it[nightModeKey] = nm.name
+            }
+            runCatching { VideoScaleMode.valueOf(payload.videoScaleModeName) }.getOrNull()?.let { vm ->
+                it[videoScaleModeKey] = vm.name
+            }
+            it[settingsUpdatedAtKey] = payload.updatedAtMs
+        }
     }
 
     suspend fun resetPlaybackDefaults() {

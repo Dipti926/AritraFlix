@@ -274,4 +274,30 @@ object VlcOptionsBuilder {
         val clean = hex.trim().removePrefix("#")
         return clean.toIntOrNull(16)?.and(0xFFFFFF) ?: 0xFFFFFF
     }
+
+    /**
+     * Normalizes Android `Settings.System.SCREEN_BRIGHTNESS` (0..255 on standard AOSP or higher OEM
+     * ranges like 0..1023 / 0..2047 / 0..4095) cleanly into `[0.01f, 1.0f]`.
+     */
+    fun normalizeSystemBrightness(rawSystemBrightness: Int): Float = when {
+        rawSystemBrightness <= 0 -> 0.05f
+        rawSystemBrightness <= 255 -> rawSystemBrightness / 255f
+        rawSystemBrightness <= 1023 -> rawSystemBrightness / 1023f
+        rawSystemBrightness <= 2047 -> rawSystemBrightness / 2047f
+        else -> rawSystemBrightness / 4095f
+    }.coerceIn(0.01f, 1.0f)
+
+    /**
+     * Computes incremental, gentle vertical drag brightness changes proportional to screen height
+     * (`75%` of screen height covers full range), safely ignoring `-1f` (`BRIGHTNESS_OVERRIDE_NONE`).
+     */
+    fun computeNextBrightness(
+        currentBrightness: Float,
+        dragDeltaY: Float,
+        screenHeightPx: Int
+    ): Float {
+        val safeCurrent = if (currentBrightness < 0f) 0.5f else currentBrightness.coerceIn(0.01f, 1.0f)
+        val delta = -dragDeltaY / (screenHeightPx.coerceAtLeast(1) * 0.75f)
+        return (safeCurrent + delta).coerceIn(0.01f, 1.0f)
+    }
 }

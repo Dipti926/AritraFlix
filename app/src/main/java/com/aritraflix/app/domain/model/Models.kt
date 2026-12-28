@@ -151,7 +151,11 @@ enum class SubtitlePreset(
         backgroundStyle = backgroundStyle,
         backgroundOpacityPercent = backgroundOpacityPercent,
         animationStyle = animationStyle,
-        outlineThickness = outlineThickness
+        outlineThickness = outlineThickness,
+        showBackground = backgroundStyle != CaptionBackgroundStyle.NONE,
+        backgroundAlpha = (backgroundOpacityPercent / 100f).coerceIn(0f, 0.85f),
+        backgroundBlurDp = if (backgroundStyle == CaptionBackgroundStyle.GLASS_PILL) 12f else 0f,
+        showBackgroundBorder = backgroundStyle == CaptionBackgroundStyle.GLASS_PILL
     )
 
     companion object {
@@ -186,7 +190,10 @@ data class SubtitleStyle(
     val animationStyle: CaptionAnimationStyle = CaptionAnimationStyle.NONE,
     val verticalPosition: CaptionVerticalPosition = CaptionVerticalPosition.BOTTOM,
     val horizontalAlign: CaptionHorizontalAlign = CaptionHorizontalAlign.CENTER,
-    val showBackgroundBorder: Boolean = false
+    val showBackgroundBorder: Boolean = false,
+    val showBackground: Boolean = false,
+    val backgroundBlurDp: Float = 0f,
+    val backgroundAlpha: Float = 0.45f
 ) {
     val presetSummary: String
         get() = "${fontFamily.label} · ${fontSizeSp}sp · V${verticalOffsetPx} · H${horizontalOffsetDp}"

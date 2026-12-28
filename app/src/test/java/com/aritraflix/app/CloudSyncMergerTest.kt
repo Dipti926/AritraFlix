@@ -346,4 +346,40 @@ class CloudSyncMergerTest {
         assertTrue(merged.watchedStatuses.isEmpty())
         assertTrue(merged.watchStats.isEmpty())
     }
+
+    @Test
+    fun `appSettings merge picks newer updatedAtMs cleanly`() {
+        val older = com.aritraflix.app.domain.usecase.CloudAppSettingsPayload(
+            preferredAudioLanguage = "en",
+            seekIntervalSeconds = 10,
+            updatedAtMs = 100L
+        )
+        val newer = com.aritraflix.app.domain.usecase.CloudAppSettingsPayload(
+            preferredAudioLanguage = "hi",
+            seekIntervalSeconds = 15,
+            subtitleStyle = com.aritraflix.app.domain.model.SubtitleStyle(
+                showBackground = true,
+                backgroundBlurDp = 14f,
+                backgroundAlpha = 0.55f
+            ),
+            updatedAtMs = 250L
+        )
+
+        val remoteWins = CloudSyncMerger.merge(
+            local = CloudSyncBundle(appSettings = older),
+            remote = CloudSyncBundle(appSettings = newer),
+            nowMs = 500L
+        )
+        assertEquals("hi", remoteWins.appSettings?.preferredAudioLanguage)
+        assertEquals(15, remoteWins.appSettings?.seekIntervalSeconds)
+        assertTrue(remoteWins.appSettings?.subtitleStyle?.showBackground == true)
+
+        val localWins = CloudSyncMerger.merge(
+            local = CloudSyncBundle(appSettings = newer),
+            remote = CloudSyncBundle(appSettings = older),
+            nowMs = 500L
+        )
+        assertEquals("hi", localWins.appSettings?.preferredAudioLanguage)
+        assertEquals(15, localWins.appSettings?.seekIntervalSeconds)
+    }
 }
