@@ -124,16 +124,16 @@ fun AritraFlixNavHost(
         NavHost(
             navController = navController,
             startDestination = BottomTab.HOME.route,
-            // Ultra-snappy expressive transitions (fast open feel)
+            // Ultra-snappy Material 3 Expressive transitions
             enterTransition = {
-                fadeIn(animationSpec = tween(140)) + scaleIn(
-                    initialScale = 0.98f,
-                    animationSpec = tween(160)
+                fadeIn(animationSpec = tween(120)) + scaleIn(
+                    initialScale = 0.97f,
+                    animationSpec = tween(140)
                 )
             },
-            exitTransition = { fadeOut(animationSpec = tween(110)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(120)) },
-            popExitTransition = { fadeOut(animationSpec = tween(100)) },
+            exitTransition = { fadeOut(animationSpec = tween(90)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(100)) },
+            popExitTransition = { fadeOut(animationSpec = tween(80)) },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(BottomTab.HOME.route) {

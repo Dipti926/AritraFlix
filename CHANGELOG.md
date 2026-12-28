@@ -2,6 +2,30 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.1] - 2026-12-28
+
+Simplified subtitles back to **clean, crisp Netflix-style rendering** (zero boxes, zero pills, zero ghosted shadow clones), removed **Subtitle Studio** bloat from Settings and Player UI, added **horizontal offset**, and polished navigation speed, animations, and haptic feedback.
+
+### Changed & Removed
+- **Removed Subtitle Studio & Live Preview** from **Settings → Playback** and stripped presets/glass-border/opacity bloat from the Player **Subtitles** sheet
+- **Minimal 5-Control Subtitle UI** in both **Settings → Playback → Subtitles** and the Player **Subtitles → Style** tab:
+  1. **Font style** (`Default`, `Sans`, `Serif`, `Mono`)
+  2. **Font size** (`12sp`–`34sp` stepper)
+  3. **Font color** (6 clean swatches with spring bounce animation & haptic feedback)
+  4. **Vertical offset** (`8dp`–`200dp` slider)
+  5. **Horizontal offset** (`-120dp`–`+120dp` slider with tap-to-`Center` reset)
+- **Kept** `Default subtitle language` and `External online subtitles` toggle cleanly in Settings
+- **Kept** Material 3 Expressive dynamic theming (`ExpressiveDynamicTheme`), redesigned Media Details, Home **Now Watching**, and per-title Instant Resume completely intact
+- Bumped `versionCode` to `18`, `versionName` to `1.6.1`
+
+### Fixed
+- **Killed Ghosted/Double-Shadow Subtitle Artifact:** Forced `--freetype-shadow-opacity=0`, `--freetype-shadow-distance=0`, and `--freetype-background-opacity=0` in `VlcOptionsBuilder` and switched `StyledSubtitleOverlay` to a clean centered round-join outline stroke (zero offset clone, zero box, zero border)
+- Strictly decoupled subtitle style changes from native LibVLC (zero reloads, zero crashes)
+
+### Improved
+- Tightened `NavHost` enter/exit transitions (`120ms`/`90ms`) for noticeably snappier navigation
+- Added crisp spring scale animations on color swatches and `HapticFeedbackType.TextHandleMove` across subtitle tabs, font selectors, steppers, and controls
+
 ## [v1.6.0] - 2026-12-28
 
 Major **Material 3 Expressive**, **Artwork-Driven Dynamic Color**, **Media Details Redesign**, and **Crash-Free Apple Glass Subtitles** update.

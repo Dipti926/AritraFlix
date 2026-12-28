@@ -491,130 +491,142 @@ fun PlaybackSettingsScreen(
                 }
             }
 
-            // Section 4: Subtitles & captions
+            // Section 4: Subtitles (clean Netflix-style — only font style, size, color, vertical & horizontal offset)
             item(key = "section_subtitles_header") {
-                PlaybackSectionHeader("Subtitles & captions")
+                PlaybackSectionHeader("Subtitles")
             }
 
             item(key = "section_subtitles_card") {
-                val matchedPreset = remember(settings.subtitleStyle) {
-                    SubtitlePreset.matching(settings.subtitleStyle)
+                val style = settings.subtitleStyle
+                val swatches = remember {
+                    listOf("#FFFFFF", "#FFD54F", "#80DEEA", "#A5D6A7", "#FFAB91", "#CFD8DC")
                 }
                 PlaybackGroupCard {
-                    // Live preview header + cinema stage
+                    // Font style
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Live preview",
-                                color = NetflixTextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                // Dark / Bright toggle pill
-                                Surface(
-                                    color = PlaybackTrackBg,
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, PlaybackTrackBorder)
-                                ) {
-                                    Row(modifier = Modifier.padding(2.dp)) {
-                                        PreviewSceneChip(
-                                            label = "Dark",
-                                            selected = !previewBright,
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                previewBright = false
-                                            }
-                                        )
-                                        PreviewSceneChip(
-                                            label = "Bright",
-                                            selected = previewBright,
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                previewBright = true
-                                            }
-                                        )
-                                    }
-                                }
-                                // Replay button
-                                Surface(
-                                    color = Color(0xFF191B20),
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, PlaybackTrackBorder),
+                        Text("Font style", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        MonochromeSegmentedControl(
+                            options = SubtitleFont.entries,
+                            selected = style.fontFamily,
+                            labelFor = { it.label },
+                            onSelect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.setSubtitleStyle(style.copy(fontFamily = it))
+                            }
+                        )
+                    }
+
+                    RowDivider()
+
+                    // Font size
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 13.dp)
+                    ) {
+                        Text("Font size", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        MonochromeStepper(
+                            value = style.fontSizeSp,
+                            unit = "sp",
+                            min = 12,
+                            max = 34,
+                            step = 2,
+                            enabled = true,
+                            onValueChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.setSubtitleStyle(style.copy(fontSizeSp = it))
+                            }
+                        )
+                    }
+
+                    RowDivider()
+
+                    // Font color
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text("Font color", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            swatches.forEach { hex ->
+                                val c = Color(0xFF000000 or hex.removePrefix("#").toLong(16))
+                                val selected = style.fontColorHex.equals(hex, ignoreCase = true)
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
+                                        .size(if (selected) 34.dp else 28.dp)
+                                        .clip(CircleShape)
+                                        .background(c)
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                            shape = CircleShape
+                                        )
                                         .clickable {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            replayKey++
+                                            viewModel.setSubtitleStyle(style.copy(fontColorHex = hex))
                                         }
-                                ) {
-                                    Text(
-                                        text = "Replay",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        SubtitleLivePreviewStage(
-                            style = settings.subtitleStyle,
-                            isBrightScene = previewBright,
-                            replayKey = replayKey
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Preset",
-                                    color = NetflixTextSecondary,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = matchedPreset?.label ?: "Custom",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
                                 )
                             }
-                            Text(
-                                text = settings.subtitleStyle.presetSummary,
-                                color = NetflixTextSecondary,
-                                fontSize = 12.sp
-                            )
                         }
                     }
 
                     RowDivider()
 
-                    PlaybackNavigationRow(
-                        title = "Subtitle studio",
-                        value = "",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showSubtitleStudio = true
+                    // Vertical offset
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Vertical offset", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${style.verticalOffsetPx}dp", color = NetflixTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
-                    )
+                        Slider(
+                            value = style.verticalOffsetPx.toFloat(),
+                            onValueChange = { viewModel.setSubtitleStyle(style.copy(verticalOffsetPx = it.toInt().coerceIn(8, 200))) },
+                            valueRange = 8f..200f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                            )
+                        )
+                    }
+
+                    RowDivider()
+
+                    // Horizontal offset
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Horizontal offset", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (style.horizontalOffsetDp == 0) "Center" else "${style.horizontalOffsetDp}dp",
+                                color = if (style.horizontalOffsetDp != 0) Color.White else NetflixTextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clickable {
+                                    if (style.horizontalOffsetDp != 0) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.setSubtitleStyle(style.copy(horizontalOffsetDp = 0))
+                                    }
+                                }
+                            )
+                        }
+                        Slider(
+                            value = style.horizontalOffsetDp.toFloat(),
+                            onValueChange = { viewModel.setSubtitleStyle(style.copy(horizontalOffsetDp = it.toInt().coerceIn(-120, 120))) },
+                            valueRange = -120f..120f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                            )
+                        )
+                    }
 
                     RowDivider()
 
@@ -693,14 +705,6 @@ fun PlaybackSettingsScreen(
                 showSubtitleLangSheet = false
             },
             onDismiss = { showSubtitleLangSheet = false }
-        )
-    }
-
-    if (showSubtitleStudio) {
-        SubtitleStudioSheet(
-            style = settings.subtitleStyle,
-            onUpdate = viewModel::setSubtitleStyle,
-            onDismiss = { showSubtitleStudio = false }
         )
     }
 

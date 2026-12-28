@@ -177,18 +177,19 @@ data class SubtitleStyle(
     val fontFamily: SubtitleFont = SubtitleFont.DEFAULT,
     val isBold: Boolean = false,
     val verticalOffsetPx: Int = 48,
+    val horizontalOffsetDp: Int = 0,
     val outlineThickness: Int = 2,
     val delayMs: Long = 0L,
     val edgeStyle: CaptionEdgeStyle = CaptionEdgeStyle.CRISP_OUTLINE,
     val backgroundStyle: CaptionBackgroundStyle = CaptionBackgroundStyle.NONE,
-    val backgroundOpacityPercent: Int = 28,
-    val animationStyle: CaptionAnimationStyle = CaptionAnimationStyle.FADE,
+    val backgroundOpacityPercent: Int = 0,
+    val animationStyle: CaptionAnimationStyle = CaptionAnimationStyle.NONE,
     val verticalPosition: CaptionVerticalPosition = CaptionVerticalPosition.BOTTOM,
     val horizontalAlign: CaptionHorizontalAlign = CaptionHorizontalAlign.CENTER,
-    val showBackgroundBorder: Boolean = true
+    val showBackgroundBorder: Boolean = false
 ) {
     val presetSummary: String
-        get() = "${fontSizeSp}sp · ${backgroundStyle.shortLabel} · ${animationStyle.shortLabel}"
+        get() = "${fontFamily.label} · ${fontSizeSp}sp · V${verticalOffsetPx} · H${horizontalOffsetDp}"
 }
 
 enum class AudioDecoderMode(val label: String, val shortLabel: String) {

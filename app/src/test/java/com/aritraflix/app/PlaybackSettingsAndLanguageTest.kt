@@ -69,8 +69,10 @@ class PlaybackSettingsAndLanguageTest {
         )
         assertTrue(opts.contains("--spdif"))
         assertTrue(opts.contains("--aout=audiotrack"))
-        assertTrue(opts.any { it.startsWith("--freetype-background-opacity=") && it != "--freetype-background-opacity=0" })
-        assertTrue(opts.contains("--freetype-shadow-opacity=180"))
+        assertTrue(opts.contains("--freetype-background-opacity=0"))
+        assertTrue(opts.contains("--freetype-shadow-opacity=0"))
+        assertTrue(opts.contains("--freetype-shadow-distance=0"))
+        assertEquals(0, SubtitleStyle().horizontalOffsetDp)
     }
 
     @Test

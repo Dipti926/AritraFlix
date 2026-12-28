@@ -73,29 +73,7 @@ object VlcOptionsBuilder {
             subtitleStyle.fontSizeSp <= 26 -> 14
             else -> 12
         }
-        val outlineThickness = when (subtitleStyle.edgeStyle) {
-            CaptionEdgeStyle.NONE -> 0
-            CaptionEdgeStyle.DROP_SHADOW -> subtitleStyle.outlineThickness.coerceIn(0, 2)
-            CaptionEdgeStyle.CRISP_OUTLINE -> subtitleStyle.outlineThickness.coerceIn(0, 4)
-            CaptionEdgeStyle.SOFT_GLOW -> subtitleStyle.outlineThickness.coerceIn(1, 3)
-        }
-        val shadowOpacity = when (subtitleStyle.edgeStyle) {
-            CaptionEdgeStyle.DROP_SHADOW -> 180
-            CaptionEdgeStyle.SOFT_GLOW -> 220
-            else -> 0
-        }
-        val shadowDistance = when (subtitleStyle.edgeStyle) {
-            CaptionEdgeStyle.DROP_SHADOW -> 2
-            CaptionEdgeStyle.SOFT_GLOW -> 1
-            else -> 0
-        }
-        val bgOpacity = when (subtitleStyle.backgroundStyle) {
-            CaptionBackgroundStyle.NONE -> 0
-            CaptionBackgroundStyle.SOFT_PILL,
-            CaptionBackgroundStyle.GLASS_PILL,
-            CaptionBackgroundStyle.SOLID_BOX ->
-                ((subtitleStyle.backgroundOpacityPercent.coerceIn(15, 95) / 100f) * 255f).roundToInt().coerceIn(38, 242)
-        }
+        val outlineThickness = subtitleStyle.outlineThickness.coerceIn(1, 3)
         val aoutArg = when (audioDecoderMode) {
             AudioDecoderMode.SYSTEM -> "--aout=audiotrack"
             AudioDecoderMode.FFMPEG -> "--aout=opensles,audiotrack"
@@ -113,13 +91,13 @@ object VlcOptionsBuilder {
             "--freetype-font=${subtitleStyle.fontFamily.vlcFont}",
             "--freetype-rel-fontsize=$relFontSize",
             "--freetype-color=$colorInt",
-            "--freetype-background-opacity=$bgOpacity",
+            "--freetype-background-opacity=0",
             "--freetype-background-color=0",
             "--freetype-outline-thickness=$outlineThickness",
             "--freetype-outline-color=0",
-            "--freetype-outline-opacity=${if (outlineThickness > 0) 255 else 0}",
-            "--freetype-shadow-opacity=$shadowOpacity",
-            "--freetype-shadow-distance=$shadowDistance",
+            "--freetype-outline-opacity=255",
+            "--freetype-shadow-opacity=0",
+            "--freetype-shadow-distance=0",
             "--freetype-shadow-color=0",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
