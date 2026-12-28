@@ -2,6 +2,33 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.6] - 2026-12-28
+
+Global dark-on-dark text contrast fix (including the **Select Stream** bottom sheet, modals, dialogs, search, and add-ons) and unified app-wide **7-Theme Appearance Engine** with live preview cards and instant restart-free switching.
+
+### Fixed
+- **Illegible dark-on-dark text bug** in the **Select Stream** bottom sheet (`StreamSelectionBottomSheet`), dialogs, bottom sheets, **Search**, and **Add-ons** screens caused by missing `contentColor` propagation across Material 3 modal windows and dynamic surfaces.
+- Added global `LocalContentColor` binding at root `AritraFlixTheme` and a pure-Kotlin WCAG luminance contrast helper (`ensureReadableTextColor`, `relativeLuminance`, `contrastRatio`) so dynamic cards, chips, badges, and sheets always pick high-contrast legible text automatically (minimum 4.5:1 readability).
+- Populated all Material 3 container and semantic color roles (`surfaceContainerLowest..Highest`, `secondaryContainer`, `onSecondaryContainer`, `outlineVariant`, `onError`) across `Theme.kt` and `AritraThemeEngine.kt`, and applied themed `aritraOutlinedTextFieldColors()` to inputs inside modals and dialogs.
+
+### Added
+- **Unified App-Wide Theme & Appearance Engine (`AppThemeMode`):** Persisted in `DataStore` (and synced optionally via Google Drive Cloud Sync with backward compatibility) with 7 selectable themes in **Settings → Appearance & Theme**:
+  - **Material 3 Expressive** (default) — bold crimson accents, organic pills & deep cinematic dark.
+  - **Dynamic (Screen)** — extracts artwork palette colors via `Palette` and smoothly animates accents, containers, and glows.
+  - **Wallpaper (Material You)** — adapts to Android's wallpaper `dynamicDarkColorScheme` while keeping deep OLED-safe surfaces.
+  - **iOS Glass** — translucent liquid-glass cards & sheets with crisp `1.dp` hairline borders and subtle inner top highlights.
+  - **Frosted Glass** — deeper frosted translucent panels with background-only blur (Android 12+) keeping foreground text crisp.
+  - **Soft Blur** — gentle diffused ambient glows and dark surfaces tuned for comfortable night viewing.
+  - **Pitch Black AMOLED** — true `#000000` OLED black with minimal borders for maximum battery savings.
+- **Interactive Theme Preview Cards:** Miniature live color/surface swatch previews with active checkmark, glowing accent border, and haptic confirmation tick for instant restart-free switching without interrupting playback or downloads.
+
+### Improved
+- Introduced shared `AritraScreenContainer`, `AritraSurfaceCard`, `AritraModalSheet`, and `AritraAlertDialog` wrappers applied consistently across Home, Details, Search, Library, Add-ons, Settings, Playback Settings, Profile, `SubtitlesGlassDrawer`, `FloatingPillBottomBar`, and player dialogs — with zero regressions to LibVLC playback, torrent streaming, Trakt/Simkl sync, TMDB enrichment, or search.
+- Added `ThemeEngineAndContrastTest` verifying WCAG contrast ratios across all 7 theme modes and backward-compatible cloud settings JSON decoding.
+
+### Changed
+- Bumped `versionCode` to `23`, `versionName` to `1.6.6`.
+
 ## [v1.6.5] - 2026-12-28
 
 TMDB API key/token verification with app-wide reactive metadata enrichment, resilient poster loading across Home & Library, instant accurate search with request cancellation, and complete Movie/Series Details metadata.

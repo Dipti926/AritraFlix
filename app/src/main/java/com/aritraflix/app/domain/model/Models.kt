@@ -267,7 +267,75 @@ enum class WatchProgressSource(val label: String, val description: String) {
     SIMKL("Simkl", "Resume with playback progress from Simkl.")
 }
 
+@Serializable
+enum class AppThemeMode(
+    val displayName: String,
+    val shortDescription: String,
+    val previewBgHex: Long,
+    val previewCardHex: Long,
+    val previewAccentHex: Long,
+    val previewBorderHex: Long
+) {
+    MATERIAL_EXPRESSIVE(
+        displayName = "Material 3 Expressive",
+        shortDescription = "Bold crimson accents, organic pills & deep cinematic dark",
+        previewBgHex = 0xFF0C0C0FL,
+        previewCardHex = 0xFF16161FL,
+        previewAccentHex = 0xFFE50914L,
+        previewBorderHex = 0x1FFFFFFFL
+    ),
+    DYNAMIC_SCREEN(
+        displayName = "Dynamic (Screen)",
+        shortDescription = "Adapts smoothly to the active poster & backdrop colors",
+        previewBgHex = 0xFF0B0E17L,
+        previewCardHex = 0xFF151C2EL,
+        previewAccentHex = 0xFF4C8DFFL,
+        previewBorderHex = 0x266EA8FFL
+    ),
+    DYNAMIC_WALLPAPER(
+        displayName = "Wallpaper (Material You)",
+        shortDescription = "Matches your Android wallpaper dynamic dark palette",
+        previewBgHex = 0xFF0E0D12L,
+        previewCardHex = 0xFF1B1826L,
+        previewAccentHex = 0xFFB892FFL,
+        previewBorderHex = 0x26CFB8FFL
+    ),
+    IOS_GLASS(
+        displayName = "iOS Glass",
+        shortDescription = "Translucent liquid glass panels with crisp hairline borders",
+        previewBgHex = 0xFF07090FL,
+        previewCardHex = 0x66161C28L,
+        previewAccentHex = 0xFFFF375FL,
+        previewBorderHex = 0x38FFFFFFL
+    ),
+    FROSTED_GLASS(
+        displayName = "Frosted Glass",
+        shortDescription = "Deeper frosted translucent surfaces with soft background blur",
+        previewBgHex = 0xFF090C12L,
+        previewCardHex = 0x941B2230L,
+        previewAccentHex = 0xFFE5394AL,
+        previewBorderHex = 0x29FFFFFFL
+    ),
+    SOFT_BLUR(
+        displayName = "Soft Blur",
+        shortDescription = "Diffused ambient glows & gentle dark surfaces for night viewing",
+        previewBgHex = 0xFF0A0B10L,
+        previewCardHex = 0xDB151722L,
+        previewAccentHex = 0xFFF05A6AL,
+        previewBorderHex = 0x18FFFFFFL
+    ),
+    AMOLED_BLACK(
+        displayName = "Pitch Black AMOLED",
+        shortDescription = "True #000000 OLED black with crisp minimal borders",
+        previewBgHex = 0xFF000000L,
+        previewCardHex = 0xFF08080BL,
+        previewAccentHex = 0xFFE50914L,
+        previewBorderHex = 0x24FFFFFFL
+    )
+}
+
 data class AppSettings(
+    val appThemeMode: AppThemeMode = AppThemeMode.MATERIAL_EXPRESSIVE,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val streamSelectionMode: StreamSelectionMode = StreamSelectionMode.MANUAL,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),

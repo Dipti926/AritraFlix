@@ -92,6 +92,9 @@ fun SubtitlesGlassDrawer(
 ) {
     val haptic = LocalHapticFeedback.current
     val expressive = LocalExpressiveColors.current
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+    val drawerBg = if (tokens.isGlass) tokens.modalBackground else Color(0xEC101116)
+    val drawerContentColor = com.aritraflix.app.ui.theme.ensureReadableTextColor(drawerBg, preferredLight = tokens.onSurface, backdropForTranslucent = Color.Black)
     var activeTab by remember { mutableIntStateOf(0) } // Default cleanly to Tracks
 
     val swatches = remember {
@@ -113,9 +116,10 @@ fun SubtitlesGlassDrawer(
         )
 
         Surface(
-            color = Color(0xEC101116),
+            color = drawerBg,
+            contentColor = drawerContentColor,
             shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            border = BorderStroke(tokens.cardBorderWidthDp.dp, tokens.cardBorder),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()

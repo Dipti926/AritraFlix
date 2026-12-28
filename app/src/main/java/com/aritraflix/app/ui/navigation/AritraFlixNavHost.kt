@@ -116,10 +116,11 @@ fun AritraFlixNavHost(
         navController.navigate("playback_settings")
     }
 
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NetflixBg)
+            .background(tokens.background)
     ) {
         NavHost(
             navController = navController,
@@ -208,6 +209,7 @@ fun AritraFlixNavHost(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
             ) {
+                val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
                 // Soft ambient gradient scrim for clean separation over scrolled content
                 Box(
                     modifier = Modifier
@@ -217,8 +219,8 @@ fun AritraFlixNavHost(
                         .background(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.55f to NetflixBg.copy(alpha = 0.65f),
-                                1f to NetflixBg.copy(alpha = 0.94f)
+                                0.55f to tokens.background.copy(alpha = 0.65f),
+                                1f to tokens.background.copy(alpha = 0.94f)
                             )
                         )
                 )
@@ -250,102 +252,124 @@ private fun FloatingPillBottomBar(
     modifier: Modifier = Modifier
 ) {
     val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
-            color = FloatingNavBg,
+            color = Color.Transparent,
+            contentColor = tokens.onSurface,
             shape = RoundedCornerShape(32.dp),
-            border = BorderStroke(1.dp, GlassBorder),
-            shadowElevation = 18.dp,
+            border = BorderStroke(tokens.cardBorderWidthDp.dp, tokens.navBarBorder),
+            shadowElevation = if (tokens.isAmoled) 0.dp else 18.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                BottomTab.entries.forEach { tab ->
-                    val selected = currentRoute == tab.route
-                    val bg by animateColorAsState(
-                        targetValue = if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent,
-                        animationSpec = tween(180),
-                        label = "tabBg"
-                    )
-                    val fg by animateColorAsState(
-                        targetValue = if (selected) Color.White else NetflixTextSecondary,
-                        animationSpec = tween(180),
-                        label = "tabFg"
-                    )
-                    val glowAlpha by animateFloatAsState(
-                        targetValue = if (selected) 0.20f else 0f,
-                        animationSpec = tween(220),
-                        label = "tabGlow"
-                    )
-                    val scale by animateFloatAsState(
-                        targetValue = if (selected) 1.05f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "tabScale"
-                    )
-
+            Box {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(tokens.navBarBackground, RoundedCornerShape(32.dp))
+                )
+                if (tokens.topHighlightAlpha > 0f) {
                     Box(
-                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .weight(1f)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .clip(RoundedCornerShape(26.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    haptics.navSelect()
-                                    onSelect(tab)
-                                }
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = tokens.topHighlightAlpha),
+                                    0.45f to Color.Transparent
+                                ),
+                                RoundedCornerShape(32.dp)
                             )
-                    ) {
-                        // Subtle GPU-friendly soft radial glow underneath active tab indicator
-                        if (glowAlpha > 0.01f) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(
-                                                NetflixRed.copy(alpha = glowAlpha),
-                                                Color.Transparent
-                                            )
-                                        ),
-                                        shape = RoundedCornerShape(26.dp)
-                                    )
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    BottomTab.entries.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        val bg by animateColorAsState(
+                            targetValue = if (selected) tokens.onSurface.copy(alpha = 0.14f) else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "tabBg"
+                        )
+                        val fg by animateColorAsState(
+                            targetValue = if (selected) tokens.onSurface else tokens.onSurfaceVariant,
+                            animationSpec = tween(180),
+                            label = "tabFg"
+                        )
+                        val glowAlpha by animateFloatAsState(
+                            targetValue = if (selected) tokens.ambientGlowAlpha.coerceAtLeast(0.08f) else 0f,
+                            animationSpec = tween(220),
+                            label = "tabGlow"
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (selected) 1.05f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "tabScale"
+                        )
+
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .background(bg, shape = RoundedCornerShape(26.dp))
-                                .padding(vertical = 9.dp)
+                                .weight(1f)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .clip(RoundedCornerShape(26.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        haptics.navSelect()
+                                        onSelect(tab)
+                                    }
+                                )
                         ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = fg,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = fg,
-                                maxLines = 1
-                            )
+                            // Subtle GPU-friendly soft radial glow underneath active tab indicator
+                            if (glowAlpha > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(
+                                            Brush.radialGradient(
+                                                listOf(
+                                                    tokens.primary.copy(alpha = glowAlpha),
+                                                    Color.Transparent
+                                                )
+                                            ),
+                                            shape = RoundedCornerShape(26.dp)
+                                        )
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(bg, shape = RoundedCornerShape(26.dp))
+                                    .padding(vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = fg,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = fg,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

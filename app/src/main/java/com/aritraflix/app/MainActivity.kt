@@ -5,6 +5,10 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aritraflix.app.data.local.PreferencesStore
+import com.aritraflix.app.domain.model.AppThemeMode
 import com.aritraflix.app.ui.detail.DetailPreviewHolder
 import com.aritraflix.app.ui.navigation.AritraFlixNavHost
 import com.aritraflix.app.ui.player.PlaybackSessionHolder
@@ -21,11 +25,17 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var detailPreviewHolder: DetailPreviewHolder
 
+    @Inject
+    lateinit var preferencesStore: PreferencesStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AritraFlixTheme {
+            val themeMode by preferencesStore.appThemeModeFlow.collectAsStateWithLifecycle(
+                initialValue = AppThemeMode.MATERIAL_EXPRESSIVE
+            )
+            AritraFlixTheme(themeMode = themeMode) {
                 AritraFlixNavHost(
                     playbackSessionHolder = playbackSessionHolder,
                     detailPreviewHolder = detailPreviewHolder

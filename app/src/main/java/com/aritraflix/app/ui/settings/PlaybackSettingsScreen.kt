@@ -125,12 +125,13 @@ fun PlaybackSettingsScreen(
     val seekOptions = remember { listOf(5, 10, 15, 30) }
     val hwEnabled = settings.decoderMode != DecoderMode.SOFTWARE
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(PlaybackBg)
-            .statusBarsPadding()
-    ) {
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+    com.aritraflix.app.ui.components.AritraScreenContainer(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
         // Editorial top bar matching reference screenshot
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +673,7 @@ fun PlaybackSettingsScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = "Reset playback defaults",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -680,6 +681,7 @@ fun PlaybackSettingsScreen(
                 }
             }
         }
+    }
     }
 
     if (showAudioLangSheet) {
@@ -709,14 +711,14 @@ fun PlaybackSettingsScreen(
     }
 
     if (showResetDialog) {
-        AlertDialog(
+        val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+        com.aritraflix.app.ui.components.AritraAlertDialog(
             onDismissRequest = { showResetDialog = false },
-            containerColor = Color(0xFF14151A),
-            title = { Text("Reset playback defaults?", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text("Reset playback defaults?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "All streaming, audio, automation, and subtitle style settings will return to their battery-optimized defaults.",
-                    color = NetflixTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
@@ -727,12 +729,12 @@ fun PlaybackSettingsScreen(
                         showResetDialog = false
                     }
                 ) {
-                    Text("Reset", color = NetflixRed, fontWeight = FontWeight.Bold)
+                    Text("Reset", color = tokens.primary, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showResetDialog = false }) {
-                    Text("Cancel", color = Color.White)
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         )
@@ -743,7 +745,7 @@ fun PlaybackSettingsScreen(
 private fun PlaybackSectionHeader(title: String) {
     Text(
         text = title,
-        color = NetflixTextSecondary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 0.dp)
@@ -752,10 +754,8 @@ private fun PlaybackSectionHeader(title: String) {
 
 @Composable
 private fun PlaybackGroupCard(content: @Composable () -> Unit) {
-    Surface(
-        color = PlaybackCard,
+    com.aritraflix.app.ui.components.AritraSurfaceCard(
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, PlaybackCardBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -767,7 +767,7 @@ private fun PlaybackGroupCard(content: @Composable () -> Unit) {
 @Composable
 private fun RowDivider() {
     HorizontalDivider(
-        color = PlaybackDivider,
+        color = com.aritraflix.app.ui.theme.LocalAritraTheme.current.outlineVariant,
         thickness = 1.dp,
         modifier = Modifier.padding(horizontal = 16.dp)
     )
@@ -1222,16 +1222,15 @@ private fun LanguagePickerSheet(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+    com.aritraflix.app.ui.components.AritraModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF121317),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -1247,13 +1246,13 @@ private fun LanguagePickerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent)
+                            .background(if (selected) tokens.onSurface.copy(alpha = 0.1f) else Color.Transparent)
                             .clickable { onSelect(code) }
                             .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Text(
                             text = label,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 15.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             modifier = Modifier.weight(1f)
@@ -1262,7 +1261,7 @@ private fun LanguagePickerSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = tokens.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1281,6 +1280,8 @@ fun SubtitleStudioSheet(
     onDismiss: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+    val onPrimary = com.aritraflix.app.ui.theme.ensureReadableTextColor(tokens.primary)
     var replayKey by remember { mutableIntStateOf(0) }
     var brightPreview by remember { mutableStateOf(false) }
 
@@ -1295,11 +1296,9 @@ fun SubtitleStudioSheet(
         )
     }
 
-    ModalBottomSheet(
+    com.aritraflix.app.ui.components.AritraModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0E0F13),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             modifier = Modifier
@@ -1314,9 +1313,9 @@ fun SubtitleStudioSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Subtitle studio", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Subtitle studio", color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, "Close", tint = Color.White)
+                    Icon(Icons.Rounded.Close, "Close", tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
 
@@ -1333,10 +1332,13 @@ fun SubtitleStudioSheet(
                 val activePreset = SubtitlePreset.matching(style)
                 SubtitlePreset.entries.forEach { preset ->
                     val selected = activePreset == preset
+                    val chipBg = if (selected) tokens.primary else tokens.cardBackground
+                    val chipFg = if (selected) onPrimary else MaterialTheme.colorScheme.onSurface
                     Surface(
-                        color = if (selected) Color.White else PlaybackCard,
+                        color = chipBg,
+                        contentColor = chipFg,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, if (selected) Color.White else PlaybackCardBorder),
+                        border = BorderStroke(1.dp, if (selected) tokens.primary else tokens.cardBorder),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable {
@@ -1347,7 +1349,7 @@ fun SubtitleStudioSheet(
                     ) {
                         Text(
                             text = preset.label,
-                            color = if (selected) Color.Black else Color.White,
+                            color = chipFg,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

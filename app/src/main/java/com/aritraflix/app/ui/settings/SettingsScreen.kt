@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aritraflix.app.BuildConfig
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
+import com.aritraflix.app.domain.model.AppThemeMode
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.DeviceAuthSession
 import com.aritraflix.app.domain.model.NightMode
@@ -84,7 +85,12 @@ import com.aritraflix.app.domain.model.TrackingProvider
 import com.aritraflix.app.domain.model.VideoScaleMode
 import com.aritraflix.app.domain.model.WatchProgressSource
 import com.aritraflix.app.engine.player.VlcOptionsBuilder
+import com.aritraflix.app.ui.components.AritraModalSheet
+import com.aritraflix.app.ui.components.AritraScreenContainer
+import com.aritraflix.app.ui.components.AritraSurfaceCard
 import com.aritraflix.app.ui.components.SubtitleCustomizationDialog
+import com.aritraflix.app.ui.components.aritraOutlinedTextFieldColors
+import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.NetflixBg
 import com.aritraflix.app.ui.theme.NetflixDivider
 import com.aritraflix.app.ui.theme.NetflixGreen
@@ -93,6 +99,8 @@ import com.aritraflix.app.ui.theme.NetflixSurface
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
 import com.aritraflix.app.ui.theme.TraktGradientEnd
 import com.aritraflix.app.ui.theme.TraktGradientStart
+import com.aritraflix.app.ui.theme.ensureReadableTextColor
+import com.aritraflix.app.ui.theme.rememberAritraHaptics
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,6 +118,8 @@ fun SettingsScreen(
     val profileSummary by viewModel.profileSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val aritraHaptics = rememberAritraHaptics()
+    val tokens = LocalAritraTheme.current
 
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showProgressSourceSheet by remember { mutableStateOf(false) }
@@ -136,67 +146,62 @@ fun SettingsScreen(
     val traktConnected = accounts.firstOrNull { it.provider == TrackingProvider.TRAKT }?.isConnected == true
     val simklConnected = accounts.firstOrNull { it.provider == TrackingProvider.SIMKL }?.isConnected == true
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NetflixBg)
-            .statusBarsPadding()
-    ) {
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.headlineMedium,
-            color = Color.White,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
-        )
-
-        ui.statusMessage?.let { msg ->
-            Surface(
-                color = if (ui.isErrorStatus) Color(0xFF3A1219) else Color(0xFF122B1B),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (ui.isErrorStatus) Color(0xFFFF6B7A).copy(alpha = 0.45f) else NetflixGreen.copy(alpha = 0.4f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = msg,
-                    fontSize = 13.sp,
-                    color = if (ui.isErrorStatus) Color(0xFFFF9AA6) else NetflixGreen,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-
-        LazyColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 128.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
+    AritraScreenContainer(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+            )
+
+            ui.statusMessage?.let { msg ->
+                Surface(
+                    color = if (ui.isErrorStatus) Color(0xFF3A1219) else Color(0xFF122B1B),
+                    contentColor = if (ui.isErrorStatus) Color(0xFFFF9AA6) else NetflixGreen,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (ui.isErrorStatus) Color(0xFFFF6B7A).copy(alpha = 0.45f) else NetflixGreen.copy(alpha = 0.4f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = msg,
+                        fontSize = 13.sp,
+                        color = if (ui.isErrorStatus) Color(0xFFFF9AA6) else NetflixGreen,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+
+            LazyColumn(
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 128.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
             // 0. Profile & Google Cloud Sync Card
             if (onOpenProfile != null) {
                 item(key = "profile_card") {
                     val (pName, pAvatar, googlePair) = profileSummary
                     val gEmail = googlePair.first
                     val gPhoto = googlePair.second
-                    Surface(
-                        color = NetflixSurface,
+                    AritraSurfaceCard(
                         shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (!gEmail.isNullOrBlank()) NetflixGreen.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOpenProfile()
-                            }
+                        borderColor = if (!gEmail.isNullOrBlank()) NetflixGreen.copy(alpha = 0.35f) else tokens.cardBorder,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenProfile()
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -207,13 +212,13 @@ fun SettingsScreen(
                                 googlePhotoUrl = gPhoto,
                                 size = 54.dp,
                                 selected = !gEmail.isNullOrBlank(),
-                                borderColor = if (!gEmail.isNullOrBlank()) NetflixGreen else NetflixRed
+                                borderColor = if (!gEmail.isNullOrBlank()) NetflixGreen else tokens.primary
                             )
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = pName,
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 17.sp
                                 )
@@ -223,17 +228,18 @@ fun SettingsScreen(
                                     } else {
                                         "Edit avatar, name & sign in with Google"
                                     },
-                                    color = if (!gEmail.isNullOrBlank()) NetflixGreen else NetflixTextSecondary,
+                                    color = if (!gEmail.isNullOrBlank()) NetflixGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             }
                             Surface(
-                                color = if (!gEmail.isNullOrBlank()) NetflixGreen.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.1f),
+                                color = if (!gEmail.isNullOrBlank()) NetflixGreen.copy(alpha = 0.16f) else tokens.onSurface.copy(alpha = 0.1f),
+                                contentColor = if (!gEmail.isNullOrBlank()) NetflixGreen else MaterialTheme.colorScheme.onSurface,
                                 shape = RoundedCornerShape(50)
                             ) {
                                 Text(
                                     text = if (!gEmail.isNullOrBlank()) "Synced" else "Profile",
-                                    color = if (!gEmail.isNullOrBlank()) NetflixGreen else Color.White,
+                                    color = if (!gEmail.isNullOrBlank()) NetflixGreen else MaterialTheme.colorScheme.onSurface,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -247,17 +253,13 @@ fun SettingsScreen(
             // 0b. Playback & Subtitle Studio (Euthopiar-inspired dedicated page)
             if (onOpenPlayback != null) {
                 item(key = "playback_entry_card") {
-                    Surface(
-                        color = NetflixSurface,
+                    AritraSurfaceCard(
                         shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOpenPlayback()
-                            }
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenPlayback()
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -266,24 +268,25 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Playback",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 16.sp
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = "${settings.defaultStreamQuality} · ${settings.videoBufferSizeMb} MB buffer · ${settings.audioDecoderMode.shortLabel} audio · Subtitles",
-                                    color = NetflixTextSecondary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             }
                             Surface(
-                                color = Color.White.copy(alpha = 0.1f),
+                                color = tokens.onSurface.copy(alpha = 0.1f),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 shape = RoundedCornerShape(50)
                             ) {
                                 Text(
                                     text = "Open",
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -292,6 +295,17 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            // 0c. Appearance & Theme Engine (7 live themes)
+            item(key = "appearance_theme_card") {
+                AppearanceThemeCard(
+                    selectedMode = settings.appThemeMode,
+                    onSelectMode = { mode ->
+                        aritraHaptics.confirm()
+                        viewModel.setAppThemeMode(mode)
+                    }
+                )
             }
 
             // 1. Tracking Accounts (Trakt & Simkl — high-contrast readable buttons!)
@@ -925,6 +939,7 @@ fun SettingsScreen(
             }
         }
     }
+    }
 
     if (showSubtitleDialog) {
         SubtitleCustomizationDialog(
@@ -936,21 +951,9 @@ fun SettingsScreen(
 
     // Watch Progress Source Bottom Sheet (matches reference screenshot!)
     if (showProgressSourceSheet) {
-        ModalBottomSheet(
+        AritraModalSheet(
             onDismissRequest = { showProgressSourceSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = NetflixSurface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 10.dp)
-                        .width(42.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.28f))
-                )
-            }
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -959,11 +962,11 @@ fun SettingsScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
-                Text("Watch Progress", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text("Watch Progress", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text = "Choose the service AritraFlix reads for resume and Continue Watching. Scrobbling remains active for every connected service.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = NetflixTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
                 WatchProgressSource.entries.forEach { source ->
@@ -974,7 +977,8 @@ fun SettingsScreen(
                     }
                     val selected = settings.watchProgressSource == source
                     Surface(
-                        color = if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent,
+                        color = if (selected) tokens.onSurface.copy(alpha = 0.08f) else Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -994,25 +998,25 @@ fun SettingsScreen(
                                     text = source.label,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (available) Color.White else NetflixTextSecondary
+                                    color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = source.description,
                                     fontSize = 12.sp,
-                                    color = NetflixTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (!available) {
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = "Connect ${source.label} first",
                                         fontSize = 11.sp,
-                                        color = NetflixTextSecondary.copy(alpha = 0.72f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                     )
                                 }
                             }
                             if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White)
+                                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = tokens.primary)
                             }
                         }
                     }
@@ -1445,15 +1449,269 @@ private fun formatSyncTime(epochMs: Long): String = runCatching {
 }.getOrDefault("just now")
 
 @Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+private fun AppearanceThemeCard(
+    selectedMode: AppThemeMode,
+    onSelectMode: (AppThemeMode) -> Unit
+) {
+    val tokens = LocalAritraTheme.current
+    val onPrimary = ensureReadableTextColor(tokens.primary)
+    val modes = AppThemeMode.entries
+
+    AritraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Appearance & Theme",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Applies instantly across all screens, sheets & dialogs",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    color = tokens.primary.copy(alpha = 0.16f),
+                    contentColor = tokens.primary,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(0.5.dp, tokens.primary.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = selectedMode.displayName.substringBefore(" ("),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.primary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 3 rows of 2 equal cards + 1 full-width card for Pitch Black AMOLED (no nested scroll!)
+            val pairs = modes.take(6).chunked(2)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                pairs.forEach { rowModes ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        rowModes.forEach { mode ->
+                            ThemePreviewTile(
+                                mode = mode,
+                                selected = mode == selectedMode,
+                                accentColor = tokens.primary,
+                                onAccentColor = onPrimary,
+                                onClick = { onSelectMode(mode) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                modes.drop(6).forEach { mode ->
+                    ThemePreviewTile(
+                        mode = mode,
+                        selected = mode == selectedMode,
+                        accentColor = tokens.primary,
+                        onAccentColor = onPrimary,
+                        onClick = { onSelectMode(mode) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePreviewTile(
+    mode: AppThemeMode,
+    selected: Boolean,
+    accentColor: Color,
+    onAccentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAritraTheme.current
+    val previewBg = Color(mode.previewBgHex)
+    val previewCard = Color(mode.previewCardHex)
+    val previewAccent = Color(mode.previewAccentHex)
+    val previewBorder = Color(mode.previewBorderHex)
+    val shape = RoundedCornerShape(18.dp)
+
+    val tileBg = if (selected) tokens.surfaceContainerHigh else tokens.surfaceContainerLow
+    val tileBorder = if (selected) accentColor else tokens.outlineVariant
+
     Surface(
-        color = NetflixSurface,
+        color = tileBg,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = shape,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, tileBorder),
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+    ) {
+        Box {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp)
+            ) {
+                // Miniature live theme swatch preview
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(previewBg)
+                ) {
+                    if (mode == AppThemeMode.SOFT_BLUR || mode == AppThemeMode.DYNAMIC_SCREEN) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            previewAccent.copy(alpha = 0.28f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
+                    } else if (mode == AppThemeMode.IOS_GLASS || mode == AppThemeMode.FROSTED_GLASS) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            previewAccent.copy(alpha = 0.20f),
+                                            Color(0xFF10203A),
+                                            previewBg
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                    // Mini surface card inside preview
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth(0.84f)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(previewCard)
+                            .padding(horizontal = 8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.align(Alignment.CenterStart)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 16.dp, height = 8.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(previewAccent)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 42.dp, height = 4.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.85f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 28.dp, height = 3.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.White.copy(alpha = 0.42f))
+                                )
+                            }
+                        }
+                    }
+                    // Preview border ring
+                    Surface(
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, previewBorder),
+                        modifier = Modifier.matchParentSize()
+                    ) {}
+
+                    if (selected) {
+                        Surface(
+                            color = accentColor,
+                            contentColor = onAccentColor,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(5.dp)
+                                .size(18.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = onAccentColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = mode.displayName,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = mode.shortDescription,
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    AritraSurfaceCard(
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, NetflixDivider),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(10.dp))
             content()
         }
@@ -1461,16 +1719,7 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = NetflixBg,
-    unfocusedContainerColor = NetflixBg,
-    focusedBorderColor = NetflixRed,
-    unfocusedBorderColor = NetflixDivider,
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedLabelColor = NetflixRed,
-    unfocusedLabelColor = NetflixTextSecondary
-)
+private fun darkFieldColors() = aritraOutlinedTextFieldColors()
 
 @Composable
 private fun translucentFieldColors() = OutlinedTextFieldDefaults.colors(

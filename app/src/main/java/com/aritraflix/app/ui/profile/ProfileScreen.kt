@@ -647,11 +647,12 @@ fun ProfileScreen(
                                     label = { Text("Web Client ID (optional, for Credential Manager)") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
+                                    colors = com.aritraflix.app.ui.components.aritraOutlinedTextFieldColors(),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                     TextButton(onClick = { viewModel.saveGoogleWebClientId(webClientIdInput) }) {
-                                        Text("Save Web Client ID", color = NetflixRed, fontWeight = FontWeight.Bold)
+                                        Text("Save Web Client ID", color = com.aritraflix.app.ui.theme.LocalAritraTheme.current.primary, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -672,8 +673,8 @@ private fun SyncToggleRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-            Text(subtitle, color = NetflixTextSecondary, fontSize = 11.sp)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -681,8 +682,10 @@ private fun SyncToggleRow(
 
 @Composable
 private fun CopyInfoRow(label: String, value: String, onCopy: (String) -> Unit) {
+    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
     Surface(
-        color = NetflixSurfaceElevated,
+        color = tokens.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -691,11 +694,11 @@ private fun CopyInfoRow(label: String, value: String, onCopy: (String) -> Unit) 
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(label, fontSize = 10.sp, color = NetflixTextSecondary)
-                Text(value, fontSize = 11.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = { onCopy(value) }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Rounded.ContentCopy, "Copy $label", tint = Color.White, modifier = Modifier.size(15.dp))
+                Icon(Icons.Rounded.ContentCopy, "Copy $label", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(15.dp))
             }
         }
     }

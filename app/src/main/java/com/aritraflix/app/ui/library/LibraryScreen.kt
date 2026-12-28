@@ -91,10 +91,8 @@ fun LibraryScreen(
 
     val connectedNames = state.connectedAccounts.filter { it.isConnected }.map { it.provider.displayName }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NetflixBg)
+    com.aritraflix.app.ui.components.AritraScreenContainer(
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             contentPadding = PaddingValues(bottom = 112.dp),
@@ -371,23 +369,24 @@ fun LibraryScreen(
         if (state.showCreatePlaylistDialog) {
             var name by remember { mutableStateOf("") }
             var desc by remember { mutableStateOf("") }
-            AlertDialog(
+            val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+            val onPrimary = com.aritraflix.app.ui.theme.ensureReadableTextColor(tokens.primary)
+            com.aritraflix.app.ui.components.AritraAlertDialog(
                 onDismissRequest = { viewModel.showCreatePlaylistDialog(false) },
-                containerColor = NetflixSurface,
-                shape = RoundedCornerShape(24.dp),
-                title = { Text("New Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+                title = { Text("New Playlist", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             "Created in your Nuvio Library and synced automatically to Trakt when connected.",
                             fontSize = 12.sp,
-                            color = NetflixTextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = name,
                             onValueChange = { name = it },
                             label = { Text("Playlist name") },
                             singleLine = true,
+                            colors = com.aritraflix.app.ui.components.aritraOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -395,13 +394,14 @@ fun LibraryScreen(
                             onValueChange = { desc = it },
                             label = { Text("Description (optional)") },
                             singleLine = true,
+                            colors = com.aritraflix.app.ui.components.aritraOutlinedTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { viewModel.showCreatePlaylistDialog(false) }) {
-                        Text("Cancel", color = Color.White)
+                        Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
                     }
                 },
                 confirmButton = {
@@ -409,7 +409,7 @@ fun LibraryScreen(
                         onClick = {
                             if (name.isNotBlank()) viewModel.createPlaylist(name, desc)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = NetflixRed, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.primary, contentColor = onPrimary),
                         shape = RoundedCornerShape(50)
                     ) {
                         Text("Create", fontWeight = FontWeight.Bold)
@@ -421,19 +421,18 @@ fun LibraryScreen(
         // Open Playlist Items Dialog
         val opened = state.playlists.firstOrNull { it.id == state.openedPlaylistId }
         if (opened != null) {
-            AlertDialog(
+            val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+            com.aritraflix.app.ui.components.AritraAlertDialog(
                 onDismissRequest = { viewModel.openPlaylist(null) },
-                containerColor = NetflixSurface,
-                shape = RoundedCornerShape(24.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(opened.name, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("${opened.items.size} items", color = NetflixTextSecondary, fontSize = 12.sp)
+                            Text(opened.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                            Text("${opened.items.size} items", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         }
                         if (!opened.isDefault) {
                             IconButton(onClick = { viewModel.deletePlaylist(opened.id) }) {
-                                Icon(Icons.Rounded.Delete, "Delete playlist", tint = NetflixRed)
+                                Icon(Icons.Rounded.Delete, "Delete playlist", tint = tokens.primary)
                             }
                         }
                     }
@@ -442,7 +441,7 @@ fun LibraryScreen(
                     if (opened.items.isEmpty()) {
                         Text(
                             "No titles yet. Open any movie or series and tap the playlist icon to add it here.",
-                            color = NetflixTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
                     } else {
@@ -452,7 +451,8 @@ fun LibraryScreen(
                         ) {
                             items(opened.items, key = { it.mediaId }) { item ->
                                 Surface(
-                                    color = NetflixSurfaceElevated,
+                                    color = tokens.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()

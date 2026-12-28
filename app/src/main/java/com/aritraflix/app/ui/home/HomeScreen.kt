@@ -100,10 +100,8 @@ fun HomeScreen(
         cacheKey = state.heroItem?.id
     ) {
         val expressive = LocalExpressiveColors.current
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(expressive.background)
+        com.aritraflix.app.ui.components.AritraScreenContainer(
+            modifier = Modifier.fillMaxSize()
         ) {
             when {
                 state.isLoading && state.rows.isEmpty() -> {

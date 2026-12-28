@@ -120,10 +120,8 @@ fun DetailScreen(
     ExpressiveDynamicTheme(artworkUrl = artworkUrl, cacheKey = mediaId) {
         val expressive = LocalExpressiveColors.current
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(expressive.background)
+        com.aritraflix.app.ui.components.AritraScreenContainer(
+            modifier = Modifier.fillMaxSize()
         ) {
             when {
                 state.isLoading -> {
@@ -920,10 +918,9 @@ fun DetailScreen(
 
             // Playlist Sheet (preserved!)
             if (state.showPlaylistSheet) {
-                AlertDialog(
+                com.aritraflix.app.ui.components.AritraAlertDialog(
                     onDismissRequest = viewModel::dismissPlaylistSheet,
-                    containerColor = NetflixSurface,
-                    title = { Text("Save to Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+                    title = { Text("Save to Playlist", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             state.playlists.forEach { pl ->
@@ -941,7 +938,7 @@ fun DetailScreen(
                                         onCheckedChange = { viewModel.toggleInPlaylist(pl.id) },
                                         colors = CheckboxDefaults.colors(checkedColor = expressive.primary)
                                     )
-                                    Text(pl.name, color = Color.White, fontWeight = FontWeight.Medium)
+                                    Text(pl.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                                 }
                             }
                             var newListName by remember { mutableStateOf("") }
@@ -950,6 +947,7 @@ fun DetailScreen(
                                 onValueChange = { newListName = it },
                                 label = { Text("New playlist") },
                                 singleLine = true,
+                                colors = com.aritraflix.app.ui.components.aritraOutlinedTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             TextButton(
@@ -966,7 +964,7 @@ fun DetailScreen(
                     },
                     confirmButton = {
                         TextButton(onClick = viewModel::dismissPlaylistSheet) {
-                            Text("Done", color = Color.White)
+                            Text("Done", color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 )

@@ -40,11 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aritraflix.app.domain.model.MediaType
+import com.aritraflix.app.ui.components.AritraScreenContainer
 import com.aritraflix.app.ui.components.PosterCard
-import com.aritraflix.app.ui.theme.NetflixBg
-import com.aritraflix.app.ui.theme.NetflixDivider
-import com.aritraflix.app.ui.theme.NetflixRed
-import com.aritraflix.app.ui.theme.NetflixSurface
+import com.aritraflix.app.ui.components.aritraOutlinedTextFieldColors
+import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.rememberAritraHaptics
 
 @Composable
@@ -55,96 +54,98 @@ fun SearchScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptics = rememberAritraHaptics()
+    val tokens = LocalAritraTheme.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NetflixBg)
-            .statusBarsPadding()
-    ) {
-        Text(
-            text = "Search",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        )
-
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = viewModel::onQueryChanged,
-            placeholder = { Text("Search movies & TV shows…") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color.White) },
-            trailingIcon = {
-                if (state.query.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            haptics.lightTick()
-                            viewModel.onQueryChanged("")
-                        }
-                    ) {
-                        Icon(Icons.Rounded.Clear, "Clear", tint = Color.White)
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(50),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = NetflixSurface,
-                unfocusedContainerColor = NetflixSurface,
-                focusedBorderColor = NetflixRed,
-                unfocusedBorderColor = NetflixDivider,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
-            ),
+    AritraScreenContainer(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-        )
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            Text(
+                text = "Search",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
 
-        if (state.isSearching) {
-            LinearProgressIndicator(
-                color = NetflixRed,
-                trackColor = Color.Transparent,
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChanged,
+                placeholder = {
+                    Text(
+                        "Search movies & TV shows…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    )
+                },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurface) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                haptics.lightTick()
+                                viewModel.onQueryChanged("")
+                            }
+                        ) {
+                            Icon(Icons.Rounded.Clear, "Clear", tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(50),
+                colors = aritraOutlinedTextFieldColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 6.dp)
+                    .padding(horizontal = 18.dp)
             )
-        } else {
-            Spacer(Modifier.height(10.dp))
-        }
 
-        when {
-            state.results.isEmpty() && state.isSearching -> {
-                SearchShimmerGrid()
+            if (state.isSearching) {
+                LinearProgressIndicator(
+                    color = tokens.primary,
+                    trackColor = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 6.dp)
+                )
+            } else {
+                Spacer(Modifier.height(10.dp))
             }
-            state.results.isEmpty() && !state.isSearching -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (state.query.trim().length < 2) "Type at least 2 characters to search movies & shows."
-                        else "No matches found for \"${state.query.trim()}\".",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+
+            when {
+                state.results.isEmpty() && state.isSearching -> {
+                    SearchShimmerGrid()
                 }
-            }
-            else -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 146.dp),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(
-                        state.results,
-                        key = { index, item -> "${item.type.apiValue}:${item.id}:$index" }
-                    ) { _, item ->
-                        PosterCard(
-                            item = item,
-                            fillWidth = true,
-                            onClick = {
-                                if (onOpenItem != null) onOpenItem(item)
-                                else onOpenDetail(item.type, item.id, item.addonUrl)
-                            }
+                state.results.isEmpty() && !state.isSearching -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (state.query.trim().length < 2) "Type at least 2 characters to search movies & shows."
+                            else "No matches found for \"${state.query.trim()}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+                else -> {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 146.dp),
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(
+                            state.results,
+                            key = { index, item -> "${item.type.apiValue}:${item.id}:$index" }
+                        ) { _, item ->
+                            PosterCard(
+                                item = item,
+                                fillWidth = true,
+                                onClick = {
+                                    if (onOpenItem != null) onOpenItem(item)
+                                    else onOpenDetail(item.type, item.id, item.addonUrl)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -154,6 +155,7 @@ fun SearchScreen(
 
 @Composable
 private fun SearchShimmerGrid() {
+    val tokens = LocalAritraTheme.current
     val transition = rememberInfiniteTransition(label = "searchShimmer")
     val alpha by transition.animateFloat(
         initialValue = 0.35f,
@@ -164,7 +166,7 @@ private fun SearchShimmerGrid() {
         ),
         label = "searchShimmerAlpha"
     )
-    val tileColor = Color(0xFF1A1A22).copy(alpha = alpha)
+    val tileColor = tokens.surfaceContainerHigh.copy(alpha = alpha)
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 146.dp),

@@ -245,6 +245,7 @@ class CloudSyncRepository @Inject constructor(
                 externalSubtitlesEnabled = appSettings.externalSubtitlesEnabled,
                 nightModeName = appSettings.nightMode.name,
                 videoScaleModeName = appSettings.videoScaleMode.name,
+                appThemeModeName = appSettings.appThemeMode.name,
                 updatedAtMs = settingsUpdatedAt
             )
         )

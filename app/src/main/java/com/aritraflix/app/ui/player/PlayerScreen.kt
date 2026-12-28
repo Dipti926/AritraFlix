@@ -1084,11 +1084,10 @@ fun PlayerScreen(
     // Stream Info ("Stats") Dialog
     if (showStreamInfoDialog) {
         val info = liveMediaInfo ?: controller.readMediaInfo(req, activeTorrentStats)
-        AlertDialog(
+        val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+        com.aritraflix.app.ui.components.AritraAlertDialog(
             onDismissRequest = { showStreamInfoDialog = false },
-            containerColor = NetflixSurface,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Stream Info", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text("Stream Info", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1097,19 +1096,19 @@ fun PlayerScreen(
                     InfoRow("Title", info.title)
                     InfoRow("Source", info.sourceName)
                     if (info.containerOrFileName.isNotBlank()) InfoRow("File", info.containerOrFileName)
-                    HorizontalDivider(color = NetflixDivider, modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = tokens.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
                     InfoRow("Resolution", info.resolutionLabel)
                     InfoRow("Frame Rate", info.fpsLabel)
                     InfoRow("Video Codec", info.videoCodec)
                     InfoRow("Video Bitrate", info.videoBitrateLabel)
                     InfoRow("Live Input Bitrate", info.inputBitrateLabel)
                     InfoRow("Dropped Frames", "${info.lostFrames}")
-                    HorizontalDivider(color = NetflixDivider, modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = tokens.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
                     InfoRow("Audio Codec", info.audioCodec)
                     InfoRow("Channels", info.audioChannelsLabel)
                     InfoRow("Sample Rate", info.audioSampleRateLabel)
                     InfoRow("Audio Bitrate", info.audioBitrateLabel)
-                    HorizontalDivider(color = NetflixDivider, modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(color = tokens.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
                     InfoRow("Stream Size", info.streamSizeLabel)
                     InfoRow("Decoder", info.decoderLabel)
                     InfoRow("Aspect Mode", "${playerState.videoScaleMode.label} (${playerState.effectiveScaleMode.label})")
@@ -1123,7 +1122,7 @@ fun PlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showStreamInfoDialog = false }) {
-                    Text("Close", color = NetflixRed, fontWeight = FontWeight.Bold)
+                    Text("Close", color = tokens.primary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -1131,11 +1130,10 @@ fun PlayerScreen(
 
     // Decoder Mode Dialog
     if (showDecoderDialog) {
-        AlertDialog(
+        val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+        com.aritraflix.app.ui.components.AritraAlertDialog(
             onDismissRequest = { showDecoderDialog = false },
-            containerColor = NetflixSurface,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Decoder Mode", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text("Decoder Mode", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     DecoderMode.entries.forEach { mode ->
@@ -1157,36 +1155,35 @@ fun PlayerScreen(
                                     controller.switchDecoderMode(mode)
                                     showDecoderDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = NetflixRed)
+                                colors = RadioButtonDefaults.colors(selectedColor = tokens.primary)
                             )
                             Column {
-                                Text(mode.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(mode.description, style = MaterialTheme.typography.bodyMedium, color = NetflixTextSecondary)
+                                Text(mode.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text(mode.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDecoderDialog = false }) { Text("Close", color = Color.White) }
+                TextButton(onClick = { showDecoderDialog = false }) { Text("Close", color = MaterialTheme.colorScheme.onSurface) }
             }
         )
     }
 
     // Audio & Subtitle Tracks Dialog
     if (showTracksDialog) {
-        AlertDialog(
+        val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+        com.aritraflix.app.ui.components.AritraAlertDialog(
             onDismissRequest = { showTracksDialog = false },
-            containerColor = NetflixSurface,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Audio & Subtitles", color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text("Audio & Subtitles", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Audiotrack, null, tint = NetflixRed, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Audiotrack, null, tint = tokens.primary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Audio Tracks", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Audio Tracks", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                         }
                     }
                     itemsIndexed(
@@ -1195,7 +1192,7 @@ fun PlayerScreen(
                     ) { _, track ->
                         Text(
                             text = (if (track.isSelected) "● " else "○ ") + track.name,
-                            color = if (track.isSelected) NetflixRed else Color.White,
+                            color = if (track.isSelected) tokens.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -1209,9 +1206,9 @@ fun PlayerScreen(
                     item {
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.ClosedCaption, null, tint = NetflixRed, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ClosedCaption, null, tint = tokens.primary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Embedded Subtitles", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Embedded Subtitles", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                         }
                     }
                     itemsIndexed(
@@ -1220,7 +1217,7 @@ fun PlayerScreen(
                     ) { _, track ->
                         Text(
                             text = (if (track.isSelected && overlayCues.isEmpty()) "● " else "○ ") + track.name,
-                            color = if (track.isSelected && overlayCues.isEmpty()) NetflixRed else Color.White,
+                            color = if (track.isSelected && overlayCues.isEmpty()) tokens.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {

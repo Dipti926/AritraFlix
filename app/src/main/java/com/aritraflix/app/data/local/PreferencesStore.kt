@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.AppSettings
+import com.aritraflix.app.domain.model.AppThemeMode
 import com.aritraflix.app.domain.model.AudioDecoderMode
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.NightMode
@@ -34,6 +35,7 @@ class PreferencesStore @Inject constructor(
     @ApplicationContext private val context: Context,
     private val json: Json
 ) {
+    private val appThemeModeKey = stringPreferencesKey("app_theme_mode")
     private val decoderModeKey = stringPreferencesKey("decoder_mode")
     private val streamSelectionModeKey = stringPreferencesKey("stream_selection_mode")
     private val subtitleStyleKey = stringPreferencesKey("subtitle_style_json")
@@ -75,6 +77,12 @@ class PreferencesStore @Inject constructor(
     private val externalSubtitlesEnabledKey = booleanPreferencesKey("external_subtitles_enabled")
     private val settingsUpdatedAtKey = androidx.datastore.preferences.core.longPreferencesKey("settings_updated_at_ms")
 
+    val appThemeModeFlow: Flow<AppThemeMode> = context.aritraSettingsStore.data.map { prefs ->
+        runCatching {
+            AppThemeMode.valueOf(prefs[appThemeModeKey] ?: AppThemeMode.MATERIAL_EXPRESSIVE.name)
+        }.getOrDefault(AppThemeMode.MATERIAL_EXPRESSIVE)
+    }
+
     val settingsUpdatedAtFlow: Flow<Long> = context.aritraSettingsStore.data.map { prefs ->
         prefs[settingsUpdatedAtKey] ?: 0L
     }
@@ -92,6 +100,10 @@ class PreferencesStore @Inject constructor(
     }
 
     val settingsFlow: Flow<AppSettings> = context.aritraSettingsStore.data.map { prefs ->
+        val appThemeMode = runCatching {
+            AppThemeMode.valueOf(prefs[appThemeModeKey] ?: AppThemeMode.MATERIAL_EXPRESSIVE.name)
+        }.getOrDefault(AppThemeMode.MATERIAL_EXPRESSIVE)
+
         val decoder = runCatching {
             DecoderMode.valueOf(prefs[decoderModeKey] ?: DecoderMode.AUTO.name)
         }.getOrDefault(DecoderMode.AUTO)
@@ -125,6 +137,7 @@ class PreferencesStore @Inject constructor(
         } ?: SubtitleStyle()
 
         AppSettings(
+            appThemeMode = appThemeMode,
             decoderMode = decoder,
             streamSelectionMode = streamMode,
             subtitleStyle = subStyle,
@@ -163,6 +176,13 @@ class PreferencesStore @Inject constructor(
             skipOutroDurationSeconds = (prefs[skipOutroDurationSecondsKey] ?: 90).coerceIn(10, 180),
             externalSubtitlesEnabled = prefs[externalSubtitlesEnabledKey] ?: true
         )
+    }
+
+    suspend fun setAppThemeMode(mode: AppThemeMode) {
+        context.aritraSettingsStore.edit {
+            it[appThemeModeKey] = mode.name
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
     }
 
     suspend fun setDecoderMode(mode: DecoderMode) {
@@ -350,6 +370,9 @@ class PreferencesStore @Inject constructor(
             }
             runCatching { VideoScaleMode.valueOf(payload.videoScaleModeName) }.getOrNull()?.let { vm ->
                 it[videoScaleModeKey] = vm.name
+            }
+            runCatching { AppThemeMode.valueOf(payload.appThemeModeName) }.getOrNull()?.let { tm ->
+                it[appThemeModeKey] = tm.name
             }
             it[settingsUpdatedAtKey] = payload.updatedAtMs
         }

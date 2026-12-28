@@ -81,6 +81,7 @@ import com.aritraflix.app.domain.model.CatalogItem
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleFont
 import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.NetflixBg
 import com.aritraflix.app.ui.theme.NetflixDivider
 import com.aritraflix.app.ui.theme.NetflixGreen
@@ -88,6 +89,7 @@ import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixSurface
 import com.aritraflix.app.ui.theme.NetflixSurfaceElevated
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
+import com.aritraflix.app.ui.theme.ensureReadableTextColor
 
 @Composable
 fun PosterCard(
@@ -98,6 +100,7 @@ fun PosterCard(
     fillWidth: Boolean = false
 ) {
     val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
+    val tokens = LocalAritraTheme.current
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -130,12 +133,13 @@ fun PosterCard(
             }
     ) {
         Surface(
-            color = NetflixSurface,
+            color = tokens.cardBackground,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             shape = cardShape,
-            shadowElevation = if (pressed) 2.dp else 6.dp,
+            shadowElevation = if (pressed || tokens.isAmoled) 2.dp else 6.dp,
             border = BorderStroke(
-                width = 0.75.dp,
-                color = if (focused || pressed) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f)
+                width = tokens.cardBorderWidthDp.dp,
+                color = if (focused || pressed) tokens.onSurface.copy(alpha = 0.28f) else tokens.cardBorder
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -167,6 +171,7 @@ fun PosterCard(
                 if (item.rating != null && item.rating > 0.0) {
                     Surface(
                         color = Color.Black.copy(alpha = 0.74f),
+                        contentColor = com.aritraflix.app.ui.theme.WarmGold,
                         shape = RoundedCornerShape(24.dp),
                         border = BorderStroke(0.5.dp, com.aritraflix.app.ui.theme.WarmGold.copy(alpha = 0.45f)),
                         modifier = Modifier
@@ -185,7 +190,7 @@ fun PosterCard(
                 if (progressFraction != null && progressFraction > 0.02f) {
                     LinearProgressIndicator(
                         progress = { progressFraction.coerceIn(0f, 1f) },
-                        color = NetflixRed,
+                        color = tokens.primary,
                         trackColor = Color.White.copy(alpha = 0.25f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -199,7 +204,7 @@ fun PosterCard(
         Text(
             text = item.title,
             style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp)
@@ -209,7 +214,7 @@ fun PosterCard(
             Text(
                 text = year.toString(),
                 fontSize = 12.sp,
-                color = NetflixTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -219,33 +224,35 @@ fun PosterCard(
 
 @Composable
 fun BrandWordmark(modifier: Modifier = Modifier) {
+    val tokens = LocalAritraTheme.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         Text(
             text = "ARITRA",
             fontSize = 20.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.5.sp,
-            color = NetflixRed
+            color = tokens.primary
         )
         Text(
             text = "FLIX",
             fontSize = 20.sp,
             fontWeight = FontWeight.Light,
             letterSpacing = 1.5.sp,
-            color = Color.White
+            color = MaterialTheme.colorScheme.onBackground
         )
     }
 }
 
 @Composable
 fun HeroGradientOverlay(modifier: Modifier = Modifier) {
+    val tokens = LocalAritraTheme.current
     Box(
         modifier = modifier.background(
             Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = 0.45f),
                 0.35f to Color.Transparent,
-                0.70f to NetflixBg.copy(alpha = 0.72f),
-                1f to NetflixBg
+                0.70f to tokens.background.copy(alpha = 0.72f),
+                1f to tokens.background
             )
         )
     )
@@ -261,21 +268,11 @@ fun StreamSelectionBottomSheet(
     onSelectStream: (StreamSource) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val tokens = LocalAritraTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    AritraModalSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = NetflixSurface,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 10.dp)
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.3f))
-            )
-        }
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
@@ -284,11 +281,13 @@ fun StreamSelectionBottomSheet(
         ) {
             Text(
                 text = "Select Stream",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -305,18 +304,22 @@ fun StreamSelectionBottomSheet(
                             st.errorMessage != null && st.streamCount == 0 -> "${st.addonName}: err"
                             else -> "${st.addonName}: ${st.streamCount}"
                         }
+                        val hasStreams = st.streamCount > 0
+                        val pillBg = if (hasStreams) NetflixGreen.copy(alpha = 0.16f) else tokens.surfaceContainerHigh
+                        val pillFg = if (hasStreams) NetflixGreen else MaterialTheme.colorScheme.onSurfaceVariant
                         Surface(
-                            color = if (st.streamCount > 0) NetflixGreen.copy(alpha = 0.16f) else NetflixSurfaceElevated,
+                            color = pillBg,
+                            contentColor = pillFg,
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(
                                 0.5.dp,
-                                if (st.streamCount > 0) NetflixGreen.copy(alpha = 0.5f) else NetflixDivider
+                                if (hasStreams) NetflixGreen.copy(alpha = 0.5f) else tokens.outlineVariant
                             )
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 11.sp,
-                                color = if (st.streamCount > 0) NetflixGreen else NetflixTextSecondary,
+                                color = pillFg,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
@@ -327,8 +330,8 @@ fun StreamSelectionBottomSheet(
             if (isLoading && streams.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
-                    color = NetflixRed,
-                    trackColor = NetflixSurfaceElevated,
+                    color = tokens.primary,
+                    trackColor = tokens.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth().height(2.dp)
                 )
             }
@@ -344,18 +347,23 @@ fun StreamSelectionBottomSheet(
                             .padding(vertical = 40.dp)
                     ) {
                         LinearProgressIndicator(
-                            color = NetflixRed,
-                            trackColor = NetflixSurfaceElevated,
+                            color = tokens.primary,
+                            trackColor = tokens.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(0.7f)
                         )
                         Spacer(Modifier.height(12.dp))
-                        Text("Querying active add-ons…", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Querying active add-ons…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 streams.isEmpty() -> {
                     Text(
                         text = "No streams returned by your active add-ons. Add a stream add-on in the Add-ons tab.",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 28.dp)
                     )
                 }
@@ -369,36 +377,39 @@ fun StreamSelectionBottomSheet(
                             streams,
                             key = { idx, s -> "${s.id}:$idx" }
                         ) { _, stream ->
-                            Surface(
-                                color = NetflixSurfaceElevated,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, NetflixDivider),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSelectStream(stream) }
+                            val rowBg = if (tokens.isGlass) tokens.cardBackground else tokens.surfaceContainerHigh
+                            AritraSurfaceCard(
+                                containerColor = rowBg,
+                                borderColor = tokens.cardBorder,
+                                shape = RoundedCornerShape(16.dp),
+                                onClick = { onSelectStream(stream) },
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
+                                        val badgeBg = if (stream.isP2p) tokens.primary else Color(0xFF2B6CB0)
+                                        val badgeFg = ensureReadableTextColor(badgeBg)
                                         Surface(
-                                            color = if (stream.isP2p) NetflixRed else Color(0xFF2B6CB0),
-                                            shape = RoundedCornerShape(4.dp)
+                                            color = badgeBg,
+                                            contentColor = badgeFg,
+                                            shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
                                                 text = stream.resolution,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                color = badgeFg,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = stream.sourceAddonName,
                                             style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -413,9 +424,15 @@ fun StreamSelectionBottomSheet(
                                                 color = NetflixGreen
                                             )
                                         } else {
-                                            Icon(Icons.Rounded.Http, null, tint = Color(0xFF63B3ED), modifier = Modifier.size(16.dp))
+                                            val httpTint = Color(0xFF7CC4FF)
+                                            Icon(Icons.Rounded.Http, null, tint = httpTint, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(3.dp))
-                                            Text("HTTPS", fontSize = 11.sp, color = Color(0xFF63B3ED))
+                                            Text(
+                                                text = "HTTPS",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = httpTint
+                                            )
                                         }
                                     }
 
@@ -424,6 +441,7 @@ fun StreamSelectionBottomSheet(
                                         Text(
                                             text = stream.description.replace("\n", " · "),
                                             style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -453,20 +471,24 @@ fun StreamSelectionBottomSheet(
 
 @Composable
 private fun TagChip(icon: androidx.compose.ui.graphics.vector.ImageVector? = null, label: String) {
+    val tokens = LocalAritraTheme.current
+    val chipBg = tokens.surfaceContainerLow.copy(alpha = 0.85f)
+    val chipFg = ensureReadableTextColor(chipBg, preferredLight = tokens.onSurface, backdropForTranslucent = tokens.surfaceContainerHigh)
     Surface(
-        color = Color.Black.copy(alpha = 0.45f),
-        shape = RoundedCornerShape(4.dp),
-        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f))
+        color = chipBg,
+        contentColor = chipFg,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(0.5.dp, tokens.outlineVariant)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             if (icon != null) {
-                Icon(icon, null, tint = NetflixTextSecondary, modifier = Modifier.size(11.dp))
+                Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
                 Spacer(Modifier.width(3.dp))
             }
-            Text(text = label, fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Medium)
+            Text(text = label, fontSize = 10.sp, color = chipFg, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -502,14 +524,16 @@ fun SubtitleCustomizationDialog(
         runCatching { Color(android.graphics.Color.parseColor(activeStyle.fontColorHex)) }.getOrDefault(Color.White)
     }
 
+    val tokens = LocalAritraTheme.current
+    val onPrimary = ensureReadableTextColor(tokens.primary)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            color = NetflixSurface,
+        AritraSurfaceCard(
+            containerColor = tokens.modalBackground,
+            borderColor = tokens.cardBorder,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f)),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 660.dp)
@@ -525,7 +549,7 @@ fun SubtitleCustomizationDialog(
                 ) {
                     Text(
                         text = "Subtitle Style",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
                     )
@@ -535,7 +559,7 @@ fun SubtitleCustomizationDialog(
                             applyChange(SubtitleStyle(delayMs = activeStyle.delayMs))
                         }
                     ) {
-                        Text("Reset", color = NetflixTextSecondary, fontSize = 12.sp)
+                        Text("Reset", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
 
@@ -776,7 +800,7 @@ fun SubtitleCustomizationDialog(
                 ) {
                     if (applyOnConfirm) {
                         TextButton(onClick = onDismiss) {
-                            Text("Cancel", color = Color.White)
+                            Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
@@ -785,8 +809,8 @@ fun SubtitleCustomizationDialog(
                                 onDismiss()
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = NetflixRed,
-                                contentColor = Color.White
+                                containerColor = tokens.primary,
+                                contentColor = onPrimary
                             ),
                             shape = RoundedCornerShape(50)
                         ) {
@@ -796,8 +820,8 @@ fun SubtitleCustomizationDialog(
                         Button(
                             onClick = onDismiss,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = NetflixRed,
-                                contentColor = Color.White
+                                containerColor = tokens.primary,
+                                contentColor = onPrimary
                             ),
                             shape = RoundedCornerShape(50)
                         ) {

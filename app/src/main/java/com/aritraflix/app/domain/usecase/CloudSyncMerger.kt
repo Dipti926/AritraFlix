@@ -102,6 +102,7 @@ data class CloudAppSettingsPayload(
     val externalSubtitlesEnabled: Boolean = true,
     val nightModeName: String = "OFF",
     val videoScaleModeName: String = "AUTO",
+    val appThemeModeName: String = "MATERIAL_EXPRESSIVE",
     val updatedAtMs: Long = 0L
 )
 

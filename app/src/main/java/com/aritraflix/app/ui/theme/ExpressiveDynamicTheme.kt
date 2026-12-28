@@ -116,6 +116,8 @@ private fun hsvToComposeColor(h: Float, s: Float, v: Float): Color {
     return Color(red = (r1 + m).coerceIn(0f, 1f), green = (g1 + m).coerceIn(0f, 1f), blue = (b1 + m).coerceIn(0f, 1f))
 }
 
+private val seedCache = LruCache<String, Int>(64)
+
 @Composable
 fun ExpressiveDynamicTheme(
     artworkUrl: String?,
@@ -123,26 +125,35 @@ fun ExpressiveDynamicTheme(
     fallback: ExpressiveColorPalette = ExpressiveColorPalette(),
     content: @Composable () -> Unit
 ) {
+    val activeMode = LocalAppThemeMode.current
+    val useArtworkTint = activeMode == com.aritraflix.app.domain.model.AppThemeMode.DYNAMIC_SCREEN ||
+        activeMode == com.aritraflix.app.domain.model.AppThemeMode.SOFT_BLUR
+
+    if (!useArtworkTint) {
+        content()
+        return
+    }
+
     val context = LocalContext.current
     val resolvedKey = cacheKey?.takeIf { it.isNotBlank() } ?: artworkUrl?.takeIf { it.isNotBlank() }
-    var targetPalette by remember(resolvedKey) {
-        mutableStateOf(resolvedKey?.let { paletteCache.get(it) } ?: fallback)
+    var targetSeed by remember(resolvedKey) {
+        mutableStateOf(resolvedKey?.let { seedCache.get(it) })
     }
 
     LaunchedEffect(resolvedKey, artworkUrl) {
         val key = resolvedKey ?: run {
-            targetPalette = fallback
+            targetSeed = null
             return@LaunchedEffect
         }
-        paletteCache.get(key)?.let { cached ->
-            targetPalette = cached
+        seedCache.get(key)?.let { cached ->
+            targetSeed = cached
             return@LaunchedEffect
         }
         val url = artworkUrl?.takeIf { it.isNotBlank() } ?: run {
-            targetPalette = fallback
+            targetSeed = null
             return@LaunchedEffect
         }
-        val extracted = withContext(Dispatchers.IO) {
+        val extractedSeed = withContext(Dispatchers.IO) {
             runCatching {
                 val loader = context.imageLoader
                 val req = ImageRequest.Builder(context)
@@ -156,65 +167,24 @@ fun ExpressiveDynamicTheme(
                     ?.takeIf { it.config != Bitmap.Config.HARDWARE }
                     ?: return@runCatching null
                 val pal = Palette.from(bitmap).maximumColorCount(16).generate()
-                val seed = pal.vibrantSwatch?.rgb
+                pal.vibrantSwatch?.rgb
                     ?: pal.lightVibrantSwatch?.rgb
                     ?: pal.mutedSwatch?.rgb
                     ?: pal.dominantSwatch?.rgb
-                expressivePaletteFromSeed(seed)
             }.getOrNull()
         }
-        if (extracted != null) {
-            paletteCache.put(key, extracted)
-            targetPalette = extracted
+        if (extractedSeed != null) {
+            seedCache.put(key, extractedSeed)
+            paletteCache.put(key, expressivePaletteFromSeed(extractedSeed))
+            targetSeed = extractedSeed
         } else {
-            targetPalette = fallback
+            targetSeed = null
         }
     }
 
-    val spec = tween<Color>(durationMillis = 480)
-    val primary by animateColorAsState(targetPalette.primary, spec, label = "dynPrimary")
-    val onPrimary by animateColorAsState(targetPalette.onPrimary, spec, label = "dynOnPrimary")
-    val primaryContainer by animateColorAsState(targetPalette.primaryContainer, spec, label = "dynPrimaryContainer")
-    val surfaceContainerLow by animateColorAsState(targetPalette.surfaceContainerLow, spec, label = "dynSurfaceLow")
-    val surfaceContainer by animateColorAsState(targetPalette.surfaceContainer, spec, label = "dynSurface")
-    val surfaceContainerHigh by animateColorAsState(targetPalette.surfaceContainerHigh, spec, label = "dynSurfaceHigh")
-    val background by animateColorAsState(targetPalette.background, spec, label = "dynBg")
-
-    val animatedPalette = ExpressiveColorPalette(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        surfaceContainerLow = surfaceContainerLow,
-        surfaceContainer = surfaceContainer,
-        surfaceContainerHigh = surfaceContainerHigh,
-        glassTint = surfaceContainer.copy(alpha = 0.74f),
-        ratingGold = WarmGold,
-        background = background
+    AritraFlixTheme(
+        themeMode = activeMode,
+        artworkSeedArgb = targetSeed,
+        content = content
     )
-
-    val dynamicScheme = darkColorScheme(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = Color.White,
-        secondary = surfaceContainerHigh,
-        onSecondary = Color.White,
-        background = background,
-        onBackground = NetflixTextPrimary,
-        surface = surfaceContainer,
-        onSurface = NetflixTextPrimary,
-        surfaceVariant = surfaceContainerHigh,
-        onSurfaceVariant = NetflixTextSecondary,
-        outline = Color.White.copy(alpha = 0.14f),
-        error = Color(0xFFFF6B7A)
-    )
-
-    CompositionLocalProvider(LocalExpressiveColors provides animatedPalette) {
-        MaterialTheme(
-            colorScheme = dynamicScheme,
-            typography = MaterialTheme.typography,
-            shapes = MaterialTheme.shapes,
-            content = content
-        )
-    }
 }

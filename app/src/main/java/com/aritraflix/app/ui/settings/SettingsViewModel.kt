@@ -9,6 +9,7 @@ import com.aritraflix.app.data.remote.TmdbKeyType
 import com.aritraflix.app.data.remote.TmdbService
 import com.aritraflix.app.data.remote.TmdbVerificationResult
 import com.aritraflix.app.domain.model.AppSettings
+import com.aritraflix.app.domain.model.AppThemeMode
 import com.aritraflix.app.domain.model.AudioDecoderMode
 import com.aritraflix.app.domain.model.DecoderMode
 import com.aritraflix.app.domain.model.DeviceAuthSession
@@ -112,6 +113,10 @@ class SettingsViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun setAppThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { preferencesStore.setAppThemeMode(mode) }
     }
 
     fun setDecoderMode(mode: DecoderMode) {
