@@ -28,10 +28,10 @@ class ExpressiveThemeAndSubtitleStyleTest {
     }
 
     @Test
-    fun appleGlassPresetConfiguresBorderAndTranslucentPill() {
+    fun subtitleDefaultsUseCleanNetflixPlainStyle() {
         val base = SubtitleStyle()
-        val glass = SubtitlePreset.APPLE_GLASS.applyPreservingPlacement(base)
-        assertEquals(CaptionBackgroundStyle.GLASS_PILL, glass.backgroundStyle)
-        assertTrue(glass.showBackgroundBorder)
+        assertEquals(CaptionBackgroundStyle.NONE, base.backgroundStyle)
+        assertEquals(false, base.showBackgroundBorder)
+        assertEquals(0, base.horizontalOffsetDp)
     }
 }
