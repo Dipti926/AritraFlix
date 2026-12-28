@@ -54,27 +54,19 @@ private val paletteCache = LruCache<String, ExpressiveColorPalette>(32)
  */
 internal fun expressivePaletteFromSeed(seedArgb: Int?): ExpressiveColorPalette {
     if (seedArgb == null) return ExpressiveColorPalette()
-    val hsv = FloatArray(3)
-    AndroidColor.colorToHSV(seedArgb, hsv)
+    val hsv = rgbToHsv(seedArgb)
     // Lift dark or muddy colors so accents stay crisp against OLED black
     hsv[1] = hsv[1].coerceIn(0.38f, 0.88f)
     hsv[2] = hsv[2].coerceIn(0.68f, 0.96f)
-    val accent = Color(AndroidColor.HSVToColor(hsv))
+    val accent = hsvToComposeColor(hsv[0], hsv[1], hsv[2])
 
     val onPrimary = if (accent.luminance() > 0.45f) Color(0xFF0A0A0D) else Color.White
 
     // Deep subtle ambient surface tinted with the artwork hue (OLED-friendly!)
-    val containerHsv = floatArrayOf(hsv[0], (hsv[1] * 0.45f).coerceAtMost(0.38f), 0.20f)
-    val primaryContainer = Color(AndroidColor.HSVToColor(containerHsv))
-
-    val surfHsv = floatArrayOf(hsv[0], (hsv[1] * 0.28f).coerceAtMost(0.18f), 0.085f)
-    val surfaceContainer = Color(AndroidColor.HSVToColor(surfHsv))
-
-    val surfHighHsv = floatArrayOf(hsv[0], (hsv[1] * 0.26f).coerceAtMost(0.18f), 0.135f)
-    val surfaceContainerHigh = Color(AndroidColor.HSVToColor(surfHighHsv))
-
-    val bgHsv = floatArrayOf(hsv[0], (hsv[1] * 0.22f).coerceAtMost(0.14f), 0.04f)
-    val background = Color(AndroidColor.HSVToColor(bgHsv))
+    val primaryContainer = hsvToComposeColor(hsv[0], (hsv[1] * 0.45f).coerceAtMost(0.38f), 0.20f)
+    val surfaceContainer = hsvToComposeColor(hsv[0], (hsv[1] * 0.28f).coerceAtMost(0.18f), 0.085f)
+    val surfaceContainerHigh = hsvToComposeColor(hsv[0], (hsv[1] * 0.26f).coerceAtMost(0.18f), 0.135f)
+    val background = hsvToComposeColor(hsv[0], (hsv[1] * 0.22f).coerceAtMost(0.14f), 0.04f)
 
     return ExpressiveColorPalette(
         primary = accent,
@@ -85,6 +77,38 @@ internal fun expressivePaletteFromSeed(seedArgb: Int?): ExpressiveColorPalette {
         glassTint = surfaceContainer.copy(alpha = 0.72f),
         background = background
     )
+}
+
+private fun rgbToHsv(argb: Int): FloatArray {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val h = when {
+        delta == 0f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    val s = if (max == 0f) 0f else delta / max
+    return floatArrayOf(h, s, max)
+}
+
+private fun hsvToComposeColor(h: Float, s: Float, v: Float): Color {
+    val c = v * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = v - c
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(red = (r1 + m).coerceIn(0f, 1f), green = (g1 + m).coerceIn(0f, 1f), blue = (b1 + m).coerceIn(0f, 1f))
 }
 
 @Composable
