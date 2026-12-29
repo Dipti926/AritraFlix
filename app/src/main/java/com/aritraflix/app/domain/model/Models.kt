@@ -334,6 +334,50 @@ enum class AppThemeMode(
     )
 }
 
+@Serializable
+enum class VideoPicturePreset(
+    val label: String,
+    val description: String,
+    val isAccessibility: Boolean = false
+) {
+    OFF("Off", "Original unprocessed picture"),
+    ENHANCE_LOW("Enhance (low)", "Subtle sharpening, smart vibrance & contrast"),
+    ENHANCE_MEDIUM("Enhance (medium)", "Balanced clarity, richer color & contrast"),
+    ENHANCE_HIGH("Enhance (high)", "Maximum sharpening, vivid pop & contrast"),
+    VIVID_COLORS("Vivid colors", "Lifts muted colors without clipping skin tones"),
+    MORE_CONTRAST("More contrast", "Smooth S-curve for deeper blacks & highlights"),
+    SHARPEN("Sharpen", "Crisp detail boost for softer streams"),
+    BRIGHTEN_DARK_SCENES("Brighten dark scenes", "Lifts shadow detail while protecting highlights"),
+    WARM_COLORS("Warm colors", "Reduces blue light for late-night viewing"),
+    BLACK_AND_WHITE("Black & white", "Classic Rec.709 cinema monochrome"),
+    COLOR_BLIND_DEUTERANOPIA("Deuteranopia", "Red-green assist (green cone)", isAccessibility = true),
+    COLOR_BLIND_PROTANOPIA("Protanopia", "Red-green assist (red cone)", isAccessibility = true),
+    COLOR_BLIND_TRITANOPIA("Tritanopia", "Blue-yellow assist (blue cone)", isAccessibility = true)
+}
+
+@androidx.compose.runtime.Immutable
+@Serializable
+data class VideoPictureConfig(
+    val preset: VideoPicturePreset = VideoPicturePreset.OFF,
+    val brightness: Float = 1.0f,
+    val contrast: Float = 1.0f,
+    val saturation: Float = 1.0f
+) {
+    val isNeutralSliders: Boolean
+        get() = kotlin.math.abs(brightness - 1f) < 0.005f &&
+            kotlin.math.abs(contrast - 1f) < 0.005f &&
+            kotlin.math.abs(saturation - 1f) < 0.005f
+
+    val isNeutral: Boolean
+        get() = preset == VideoPicturePreset.OFF && isNeutralSliders
+
+    fun clamped(): VideoPictureConfig = copy(
+        brightness = brightness.coerceIn(0.5f, 1.5f),
+        contrast = contrast.coerceIn(0.5f, 1.8f),
+        saturation = saturation.coerceIn(0.0f, 2.0f)
+    )
+}
+
 data class AppSettings(
     val appThemeMode: AppThemeMode = AppThemeMode.MATERIAL_EXPRESSIVE,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
@@ -355,6 +399,7 @@ data class AppSettings(
     val watchedThresholdPercent: Int = 80,
     val watchProgressSource: WatchProgressSource = WatchProgressSource.NUVIO_SYNC,
     val videoScaleMode: VideoScaleMode = VideoScaleMode.AUTO,
+    val videoPicturePreset: VideoPicturePreset = VideoPicturePreset.OFF,
     val videoBrightness: Float = 1.0f,
     val videoContrast: Float = 1.0f,
     val videoSaturation: Float = 1.0f,

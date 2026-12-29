@@ -13,6 +13,8 @@ import com.aritraflix.app.domain.model.PlaybackResumeState
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.model.TorrentStats
+import com.aritraflix.app.domain.model.VideoPictureConfig
+import com.aritraflix.app.domain.model.VideoPicturePreset
 import com.aritraflix.app.domain.model.WatchProgress
 import com.aritraflix.app.domain.model.WatchedStatus
 import com.aritraflix.app.domain.repository.AddonRepository
@@ -90,6 +92,13 @@ class PlayerViewModel @Inject constructor(
     private val _subtitleStyle = MutableStateFlow(SubtitleStyle())
     val subtitleStyle: StateFlow<SubtitleStyle> = _subtitleStyle.asStateFlow()
 
+    // Single source of truth for tuned picture quality (seeded synchronously from flash cache -> zero 1.0f flash!)
+    private val _pictureConfig = MutableStateFlow(preferencesStore.getCachedVideoPictureConfig())
+    val pictureConfig: StateFlow<VideoPictureConfig> = _pictureConfig.asStateFlow()
+
+    private val _hasLoadedSettings = MutableStateFlow(false)
+    val hasLoadedSettings: StateFlow<Boolean> = _hasLoadedSettings.asStateFlow()
+
     private val _overlayCues = MutableStateFlow<List<SubtitleCue>>(emptyList())
     val overlayCues: StateFlow<List<SubtitleCue>> = _overlayCues.asStateFlow()
 
@@ -109,10 +118,14 @@ class PlayerViewModel @Inject constructor(
     private var hasUserEditedSubtitleStyle = false
 
     @Volatile
+    private var hasUserEditedPicture = false
+
+    @Volatile
     private var userPickedTrackInSession = false
 
     private val subtitleLoadGeneration = AtomicLong(0L)
     private var subtitleStylePersistJob: Job? = null
+    private var picturePersistJob: Job? = null
     private var onlineSubFetchJob: Job? = null
 
     private var hasStartedScrobble = false
@@ -121,10 +134,27 @@ class PlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val initial = preferencesStore.settingsFlow.first().subtitleStyle
+            val initialSettings = preferencesStore.settingsFlow.first()
             if (!hasUserEditedSubtitleStyle && _resumeState.value?.subtitleStyle == null) {
-                _subtitleStyle.value = initial
+                _subtitleStyle.value = initialSettings.subtitleStyle
             }
+            if (!hasUserEditedPicture) {
+                val dsPic = VideoPictureConfig(
+                    preset = initialSettings.videoPicturePreset,
+                    brightness = initialSettings.videoBrightness,
+                    contrast = initialSettings.videoContrast,
+                    saturation = initialSettings.videoSaturation
+                ).clamped()
+                val cached = _pictureConfig.value
+                // If DataStore holds migrated non-neutral settings while fast cache is still neutral, sync & mirror it
+                if (!dsPic.isNeutral && cached.isNeutral) {
+                    _pictureConfig.value = dsPic
+                    preferencesStore.writePictureCacheImmediate(dsPic, commitSync = false)
+                } else if (dsPic.isNeutral && !cached.isNeutral) {
+                    preferencesStore.setVideoPictureConfig(cached, commitCacheSync = false)
+                }
+            }
+            _hasLoadedSettings.value = true
         }
     }
 
@@ -438,8 +468,33 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setVideoScaleMode(mode) }
     }
 
+    fun updateVideoPicture(
+        immediateDiskCommit: Boolean = false,
+        transform: (VideoPictureConfig) -> VideoPictureConfig
+    ) {
+        val next = transform(_pictureConfig.value).clamped()
+        hasUserEditedPicture = true
+        _pictureConfig.value = next
+        preferencesStore.writePictureCacheImmediate(next, commitSync = false)
+        picturePersistJob?.cancel()
+        picturePersistJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!immediateDiskCommit) delay(100L)
+            preferencesStore.setVideoPictureConfig(next, commitCacheSync = immediateDiskCommit)
+        }
+    }
+
+    fun setVideoPicturePreset(preset: VideoPicturePreset) {
+        updateVideoPicture(immediateDiskCommit = true) { it.copy(preset = preset) }
+    }
+
+    fun resetVideoPicture() {
+        updateVideoPicture(immediateDiskCommit = true) { VideoPictureConfig() }
+    }
+
     fun onVideoPictureChanged(brightness: Float, contrast: Float, saturation: Float) {
-        viewModelScope.launch { preferencesStore.setVideoPicture(brightness, contrast, saturation) }
+        updateVideoPicture(immediateDiskCommit = false) {
+            it.copy(brightness = brightness, contrast = contrast, saturation = saturation)
+        }
     }
 
     fun onPlaybackProgress(request: PlaybackRequest, positionMs: Long, durationMs: Long, isPlaying: Boolean) {
@@ -462,11 +517,14 @@ class PlayerViewModel @Inject constructor(
 
     fun onClosePlayer(request: PlaybackRequest?, positionMs: Long, durationMs: Long) {
         subtitleStylePersistJob?.cancel()
+        picturePersistJob?.cancel()
         onlineSubFetchJob?.cancel()
         subtitleLoadGeneration.incrementAndGet()
         val styleToPersist = _subtitleStyle.value
+        val pictureToPersist = _pictureConfig.value
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             persistSubtitleStyleNow(styleToPersist, request)
+            preferencesStore.setVideoPictureConfig(pictureToPersist, commitCacheSync = true)
         }
         if (request != null && durationMs > 0L) {
             saveProgress(request, positionMs, durationMs)

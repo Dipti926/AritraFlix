@@ -103,6 +103,10 @@ data class CloudAppSettingsPayload(
     val nightModeName: String = "OFF",
     val videoScaleModeName: String = "AUTO",
     val appThemeModeName: String = "MATERIAL_EXPRESSIVE",
+    val videoPicturePresetName: String = "OFF",
+    val videoBrightness: Float = 1.0f,
+    val videoContrast: Float = 1.0f,
+    val videoSaturation: Float = 1.0f,
     val updatedAtMs: Long = 0L
 )
 

@@ -246,6 +246,10 @@ class CloudSyncRepository @Inject constructor(
                 nightModeName = appSettings.nightMode.name,
                 videoScaleModeName = appSettings.videoScaleMode.name,
                 appThemeModeName = appSettings.appThemeMode.name,
+                videoPicturePresetName = appSettings.videoPicturePreset.name,
+                videoBrightness = appSettings.videoBrightness,
+                videoContrast = appSettings.videoContrast,
+                videoSaturation = appSettings.videoSaturation,
                 updatedAtMs = settingsUpdatedAt
             )
         )

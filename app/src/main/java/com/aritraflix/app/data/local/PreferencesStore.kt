@@ -18,6 +18,8 @@ import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.TorrentProfile
+import com.aritraflix.app.domain.model.VideoPictureConfig
+import com.aritraflix.app.domain.model.VideoPicturePreset
 import com.aritraflix.app.domain.model.VideoScaleMode
 import com.aritraflix.app.domain.model.WatchProgressSource
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,6 +37,9 @@ class PreferencesStore @Inject constructor(
     @ApplicationContext private val context: Context,
     private val json: Json
 ) {
+    // Dedicated synchronous mirror so tuned picture settings apply on frame 0 across restarts & reboots
+    private val picturePrefs = context.getSharedPreferences("aritraflix_picture_prefs", Context.MODE_PRIVATE)
+
     private val appThemeModeKey = stringPreferencesKey("app_theme_mode")
     private val decoderModeKey = stringPreferencesKey("decoder_mode")
     private val streamSelectionModeKey = stringPreferencesKey("stream_selection_mode")
@@ -55,6 +60,7 @@ class PreferencesStore @Inject constructor(
     private val watchedThresholdKey = intPreferencesKey("watched_threshold_percent")
     private val watchProgressSourceKey = stringPreferencesKey("watch_progress_source")
     private val videoScaleModeKey = stringPreferencesKey("video_scale_mode")
+    private val videoPicturePresetKey = stringPreferencesKey("video_picture_preset")
     private val videoBrightnessKey = floatPreferencesKey("video_brightness")
     private val videoContrastKey = floatPreferencesKey("video_contrast")
     private val videoSaturationKey = floatPreferencesKey("video_saturation")
@@ -76,6 +82,40 @@ class PreferencesStore @Inject constructor(
     private val skipOutroDurationSecondsKey = intPreferencesKey("skip_outro_duration_seconds")
     private val externalSubtitlesEnabledKey = booleanPreferencesKey("external_subtitles_enabled")
     private val settingsUpdatedAtKey = androidx.datastore.preferences.core.longPreferencesKey("settings_updated_at_ms")
+
+    val videoPictureFlow: Flow<VideoPictureConfig> = context.aritraSettingsStore.data.map { prefs ->
+        val preset = runCatching {
+            VideoPicturePreset.valueOf(prefs[videoPicturePresetKey] ?: VideoPicturePreset.OFF.name)
+        }.getOrDefault(VideoPicturePreset.OFF)
+        VideoPictureConfig(
+            preset = preset,
+            brightness = (prefs[videoBrightnessKey] ?: 1.0f).coerceIn(0.5f, 1.5f),
+            contrast = (prefs[videoContrastKey] ?: 1.0f).coerceIn(0.5f, 1.8f),
+            saturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f)
+        )
+    }
+
+    fun getCachedVideoPictureConfig(): VideoPictureConfig {
+        val preset = runCatching {
+            VideoPicturePreset.valueOf(picturePrefs.getString("preset", VideoPicturePreset.OFF.name) ?: VideoPicturePreset.OFF.name)
+        }.getOrDefault(VideoPicturePreset.OFF)
+        return VideoPictureConfig(
+            preset = preset,
+            brightness = picturePrefs.getFloat("brightness", 1.0f),
+            contrast = picturePrefs.getFloat("contrast", 1.0f),
+            saturation = picturePrefs.getFloat("saturation", 1.0f)
+        ).clamped()
+    }
+
+    fun writePictureCacheImmediate(config: VideoPictureConfig, commitSync: Boolean = false) {
+        val clamped = config.clamped()
+        val editor = picturePrefs.edit()
+            .putString("preset", clamped.preset.name)
+            .putFloat("brightness", clamped.brightness)
+            .putFloat("contrast", clamped.contrast)
+            .putFloat("saturation", clamped.saturation)
+        if (commitSync) editor.commit() else editor.apply()
+    }
 
     val appThemeModeFlow: Flow<AppThemeMode> = context.aritraSettingsStore.data.map { prefs ->
         runCatching {
@@ -158,6 +198,9 @@ class PreferencesStore @Inject constructor(
                 .coerceIn(Constants.WATCHED_THRESHOLD_MIN, Constants.WATCHED_THRESHOLD_MAX),
             watchProgressSource = progressSource,
             videoScaleMode = scaleMode,
+            videoPicturePreset = runCatching {
+                VideoPicturePreset.valueOf(prefs[videoPicturePresetKey] ?: VideoPicturePreset.OFF.name)
+            }.getOrDefault(VideoPicturePreset.OFF),
             videoBrightness = (prefs[videoBrightnessKey] ?: 1.0f).coerceIn(0.5f, 1.5f),
             videoContrast = (prefs[videoContrastKey] ?: 1.0f).coerceIn(0.5f, 1.8f),
             videoSaturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f),
@@ -279,12 +322,28 @@ class PreferencesStore @Inject constructor(
         context.aritraSettingsStore.edit { it[videoScaleModeKey] = mode.name }
     }
 
-    suspend fun setVideoPicture(brightness: Float, contrast: Float, saturation: Float) {
+    suspend fun setVideoPictureConfig(config: VideoPictureConfig, commitCacheSync: Boolean = false) {
+        val clamped = config.clamped()
+        writePictureCacheImmediate(clamped, commitSync = commitCacheSync)
         context.aritraSettingsStore.edit {
-            it[videoBrightnessKey] = brightness.coerceIn(0.5f, 1.5f)
-            it[videoContrastKey] = contrast.coerceIn(0.5f, 1.8f)
-            it[videoSaturationKey] = saturation.coerceIn(0.0f, 2.0f)
+            it[videoPicturePresetKey] = clamped.preset.name
+            it[videoBrightnessKey] = clamped.brightness
+            it[videoContrastKey] = clamped.contrast
+            it[videoSaturationKey] = clamped.saturation
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
         }
+    }
+
+    suspend fun setVideoPicture(brightness: Float, contrast: Float, saturation: Float) {
+        val currentPreset = getCachedVideoPictureConfig().preset
+        setVideoPictureConfig(
+            VideoPictureConfig(
+                preset = currentPreset,
+                brightness = brightness,
+                contrast = contrast,
+                saturation = saturation
+            )
+        )
     }
 
     suspend fun setProfile(displayName: String, avatarId: String, updatedAtMs: Long = System.currentTimeMillis()) {
@@ -374,6 +433,20 @@ class PreferencesStore @Inject constructor(
             runCatching { AppThemeMode.valueOf(payload.appThemeModeName) }.getOrNull()?.let { tm ->
                 it[appThemeModeKey] = tm.name
             }
+            val syncedPreset = runCatching {
+                VideoPicturePreset.valueOf(payload.videoPicturePresetName)
+            }.getOrDefault(VideoPicturePreset.OFF)
+            val syncedPic = VideoPictureConfig(
+                preset = syncedPreset,
+                brightness = payload.videoBrightness,
+                contrast = payload.videoContrast,
+                saturation = payload.videoSaturation
+            ).clamped()
+            it[videoPicturePresetKey] = syncedPic.preset.name
+            it[videoBrightnessKey] = syncedPic.brightness
+            it[videoContrastKey] = syncedPic.contrast
+            it[videoSaturationKey] = syncedPic.saturation
+            writePictureCacheImmediate(syncedPic, commitSync = false)
             it[settingsUpdatedAtKey] = payload.updatedAtMs
         }
     }

@@ -130,16 +130,11 @@ import com.aritraflix.app.ui.theme.NetflixGreen
 import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixSurface
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
+import com.aritraflix.app.engine.player.VideoPictureRenderEffectCache
 import kotlinx.coroutines.delay
 import org.videolan.libvlc.util.VLCVideoLayout
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private enum class PanelTab(val label: String) {
-    AUDIO("Audio"),
-    SYNC("Sync"),
-    PICTURE("Picture")
-}
 
 private enum class DragAxis { NONE, HORIZONTAL_SEEK, LEFT_BRIGHTNESS, RIGHT_VOLUME }
 
@@ -154,6 +149,8 @@ fun PlayerScreen(
     val expectedTorrentReqId by viewModel.expectedTorrentRequestId.collectAsStateWithLifecycle()
     val resumeState by viewModel.resumeState.collectAsStateWithLifecycle()
     val subtitleStyle by viewModel.subtitleStyle.collectAsStateWithLifecycle()
+    val pictureConfig by viewModel.pictureConfig.collectAsStateWithLifecycle()
+    val hasLoadedSettings by viewModel.hasLoadedSettings.collectAsStateWithLifecycle()
     val overlayCues by viewModel.overlayCues.collectAsStateWithLifecycle()
     val availableExternalSubtitles by viewModel.availableExternalSubtitles.collectAsStateWithLifecycle()
     val selectedExternalSubtitleUrl by viewModel.selectedExternalSubtitleUrl.collectAsStateWithLifecycle()
@@ -217,31 +214,19 @@ fun PlayerScreen(
         }
     }
 
-    // Live GPU picture settings (brightness, contrast, saturation — applied instantly on TextureView!)
-    var pictureBrightness by remember { mutableFloatStateOf(settings.videoBrightness) }
-    var pictureContrast by remember { mutableFloatStateOf(settings.videoContrast) }
-    var pictureSaturation by remember { mutableFloatStateOf(settings.videoSaturation) }
-
-    // Sync persisted audio, aspect, and picture preferences once DataStore emits
+    // Sync persisted audio and aspect preferences once DataStore emits (never apply default placeholder values!)
     var hasSyncedInitialPrefs by remember { mutableStateOf(false) }
-    LaunchedEffect(
-        settings.nightMode,
-        settings.audioAmplificationDb,
-        settings.keepAudioAmplification,
-        settings.videoScaleMode,
-        settings.videoBrightness,
-        settings.videoContrast,
-        settings.videoSaturation
-    ) {
-        if (!hasSyncedInitialPrefs) {
-            controller.setNightMode(settings.nightMode)
-            controller.setAudioAmplificationDb(
-                if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0
-            )
+    LaunchedEffect(hasLoadedSettings) {
+        if (hasLoadedSettings && !hasSyncedInitialPrefs) {
+            if (resumeState?.nightMode == null) {
+                controller.setNightMode(settings.nightMode)
+            }
+            if (resumeState?.audioAmplificationDb == null) {
+                controller.setAudioAmplificationDb(
+                    if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0
+                )
+            }
             controller.setVideoScaleMode(settings.videoScaleMode)
-            pictureBrightness = settings.videoBrightness
-            pictureContrast = settings.videoContrast
-            pictureSaturation = settings.videoSaturation
             hasSyncedInitialPrefs = true
         }
     }
@@ -461,20 +446,15 @@ fun PlayerScreen(
         }
     }
 
-    // Build real-time GPU RenderEffect for Brightness / Contrast / Saturation (applied directly on VLCVideoLayout TextureView!)
-    val isNeutralPicture by remember(pictureBrightness, pictureContrast, pictureSaturation) {
-        derivedStateOf {
-            abs(pictureBrightness - 1f) < 0.01f &&
-                abs(pictureContrast - 1f) < 0.01f &&
-                abs(pictureSaturation - 1f) < 0.01f
-        }
+    // Build real-time battery-friendly GPU RenderEffect (zero cost when neutral, fixed-function ColorMatrix for linear presets, cached single-pass AGSL for Morphe spatial/non-linear presets)
+    val renderEffectCache = remember { VideoPictureRenderEffectCache() }
+    val nativeColorMatrixEffect: RenderEffect? = remember(pictureConfig) {
+        renderEffectCache.buildRenderEffect(pictureConfig)
     }
-    val nativeColorMatrixEffect: RenderEffect? = remember(pictureBrightness, pictureContrast, pictureSaturation, isNeutralPicture) {
-        if (isNeutralPicture) null
-        else {
-            val mat = ColorMatrix(VlcOptionsBuilder.buildVideoColorMatrix(pictureBrightness, pictureContrast, pictureSaturation))
-            RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(mat))
-        }
+
+    // Apply persisted picture effect immediately after VLCVideoLayout creation / stream attach
+    LaunchedEffect(videoLayoutRef, attachedUrl, nativeColorMatrixEffect) {
+        videoLayoutRef?.setRenderEffect(nativeColorMatrixEffect)
     }
 
     BoxWithConstraints(
@@ -1007,7 +987,7 @@ fun PlayerScreen(
             }
         }
 
-        // Unified Tabbed Overlay: Audio & Night Mode | Audio/Subtitle Sync | Picture (Brightness, Contrast, Saturation)
+        // Unified Right-Side Tabbed Sheet: Audio & Night Mode | Audio/Subtitle Sync | Picture (Morphe Presets + Fine-Tune)
         AnimatedVisibility(
             visible = showAudioPanel && resolvedPlaybackUrl != null && err == null,
             enter = fadeIn(),
@@ -1017,7 +997,7 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = if (activePanelTab == PanelTab.PICTURE) 0.12f else 0.56f))
+                    .background(Color.Black.copy(alpha = if (activePanelTab == PanelTab.PICTURE) 0.06f else 0.44f))
                     .clickable { showAudioPanel = false }
             ) {
                 PlayerTuneOverlay(
@@ -1034,9 +1014,7 @@ fun PlayerScreen(
                     amplificationDb = playerState.audioAmplificationDb,
                     keepAmplification = settings.keepAudioAmplification,
                     nightMode = playerState.nightMode,
-                    brightness = pictureBrightness,
-                    contrast = pictureContrast,
-                    saturation = pictureSaturation,
+                    pictureConfig = pictureConfig,
                     onOpenAudioTracks = {
                         showAudioPanel = false
                         showTracksDialog = true
@@ -1066,16 +1044,17 @@ fun PlayerScreen(
                         controller.setNightMode(mode)
                         viewModel.onNightModeChanged(mode)
                     },
-                    onPictureChange = { b, c, s ->
-                        pictureBrightness = b
-                        pictureContrast = c
-                        pictureSaturation = s
+                    onSelectPicturePreset = { preset ->
+                        viewModel.setVideoPicturePreset(preset)
+                    },
+                    onPictureSlidersChange = { b, c, s ->
                         viewModel.onVideoPictureChanged(b, c, s)
                     },
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
-                        .clickable(enabled = false) {}
+                    onResetPicture = {
+                        viewModel.resetVideoPicture()
+                    },
+                    onDismiss = { showAudioPanel = false },
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
         }
@@ -1345,276 +1324,6 @@ private fun InfoRow(label: String, value: String) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(0.55f)
         )
-    }
-}
-
-@Composable
-private fun PlayerTuneOverlay(
-    activeTab: PanelTab,
-    onTabSelect: (PanelTab) -> Unit,
-    activeAudioTrackName: String,
-    audioDelayMs: Long,
-    subtitleDelayMs: Long,
-    amplificationDb: Int,
-    keepAmplification: Boolean,
-    nightMode: NightMode,
-    brightness: Float,
-    contrast: Float,
-    saturation: Float,
-    onOpenAudioTracks: () -> Unit,
-    onAudioDelayChange: (Long) -> Unit,
-    onSubtitleDelayChange: (Long) -> Unit,
-    onAmplificationChange: (Int) -> Unit,
-    onToggleKeepAmplification: () -> Unit,
-    onNightModeSelect: (NightMode) -> Unit,
-    onPictureChange: (Float, Float, Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
-            .widthIn(max = 470.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-        // Segmented Tabs: Audio | Sync | Picture
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelTab.entries.forEach { tab ->
-                val selected = activeTab == tab
-                Surface(
-                    color = if (selected) Color.White else Color(0xFF1A1A20).copy(alpha = 0.88f),
-                    shape = RoundedCornerShape(50),
-                    border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable { onTabSelect(tab) }
-                ) {
-                    Text(
-                        text = tab.label,
-                        color = if (selected) Color.Black else Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
-                    )
-                }
-            }
-        }
-
-        when (activeTab) {
-            PanelTab.AUDIO -> {
-                // Active Audio Track Pill
-                Surface(
-                    color = Color.White,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenAudioTracks)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeAudioTrackName,
-                                color = Color.Black,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text("Tap to switch audio track", color = Color(0xFF4A4A52), fontSize = 11.sp)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.Black, modifier = Modifier.size(20.dp))
-                    }
-                }
-
-                // Amplification (+dB)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Amplification", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OverlayStepButton(Icons.Rounded.Remove, "Decrease boost") { onAmplificationChange(amplificationDb - 1) }
-                        OverlayReadoutPill(VlcOptionsBuilder.formatAmplificationDb(amplificationDb))
-                        OverlayStepButton(Icons.Rounded.Add, "Increase boost") { onAmplificationChange(amplificationDb + 1) }
-                        Surface(
-                            color = if (keepAmplification) Color.White else Color(0xFF1A1A20).copy(alpha = 0.9f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = if (keepAmplification) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                            modifier = Modifier
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable(onClick = onToggleKeepAmplification)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp)) {
-                                if (keepAmplification) {
-                                    Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                }
-                                Text(
-                                    "Keep",
-                                    color = if (keepAmplification) Color.Black else Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Night Mode
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Night Mode", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NightMode.entries.forEach { mode ->
-                            val selected = nightMode == mode
-                            Surface(
-                                color = if (selected) Color.White else Color(0xFF1A1A20).copy(alpha = 0.9f),
-                                shape = RoundedCornerShape(14.dp),
-                                border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onNightModeSelect(mode) }
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp)) {
-                                    if (selected) {
-                                        Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                    }
-                                    Text(
-                                        text = mode.label,
-                                        color = if (selected) Color.Black else Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            PanelTab.SYNC -> {
-                SyncControlRow("Audio Delay", audioDelayMs, onAudioDelayChange)
-                SyncControlRow("Subtitle Delay", subtitleDelayMs, onSubtitleDelayChange)
-            }
-
-            PanelTab.PICTURE -> {
-                Surface(
-                    color = Color(0xFF141418).copy(alpha = 0.92f),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        PictureSliderRow("Brightness", brightness, 0.5f..1.5f) { onPictureChange(it, contrast, saturation) }
-                        PictureSliderRow("Contrast", contrast, 0.5f..1.8f) { onPictureChange(brightness, it, saturation) }
-                        PictureSliderRow("Saturation", saturation, 0.0f..2.0f) { onPictureChange(brightness, contrast, it) }
-                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                            TextButton(onClick = { onPictureChange(1.0f, 1.0f, 1.0f) }) {
-                                Text("Reset Picture", color = NetflixRed, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SyncControlRow(label: String, delayMs: Long, onChange: (Long) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OverlayStepButton(Icons.Rounded.Remove, "Earlier") { onChange(delayMs - Constants.AUDIO_DELAY_STEP_MS) }
-            OverlayReadoutPill(VlcOptionsBuilder.formatAudioDelaySeconds(delayMs))
-            OverlayStepButton(Icons.Rounded.Add, "Later") { onChange(delayMs + Constants.AUDIO_DELAY_STEP_MS) }
-            Surface(
-                color = Color(0xFF1A1A20).copy(alpha = 0.9f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                modifier = Modifier
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onChange(0L) }
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
-                    Text(
-                        text = "Reset",
-                        color = if (delayMs == 0L) Color.White.copy(alpha = 0.45f) else Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PictureSliderRow(
-    label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
-) {
-    Column {
-        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("${(value * 100).toInt()}%", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = NetflixRed,
-                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-            )
-        )
-    }
-}
-
-@Composable
-private fun OverlayStepButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        color = Color(0xFF1A1A20).copy(alpha = 0.92f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-        modifier = Modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun OverlayReadoutPill(text: String) {
-    Surface(
-        color = Color(0xFF1A1A20).copy(alpha = 0.92f),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-        modifier = Modifier
-            .height(42.dp)
-            .widthIn(min = 90.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text(text = text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        }
     }
 }
 

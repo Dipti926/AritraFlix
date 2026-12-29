@@ -2,6 +2,32 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.6.7] - 2026-12-29
+
+Reboot-safe persistent picture quality settings, battery-friendly **Morphe YouTube (`v2.9.0-dev.6`)** inspired display presets inside the player, and a sleek redesigned right-side **Audio & Display** tune menu.
+
+### Fixed
+- **Picture settings resetting after app restart / phone reboot:** Eliminated the `DataStore` cold-start placeholder race in `PlayerScreen` / `PlayerViewModel` where default `1.0f` values locked in before persisted settings emitted, and added a synchronous flash-backed `SharedPreferences` mirror (`aritraflix_picture_prefs`) synced with `DataStore` and flushed on `onClosePlayer` so tuned **Preset, Brightness, Contrast, and Saturation** apply on frame 0 and survive force-closes and full device reboots until you change or reset them.
+- Gated initial audio/night-mode/aspect sync behind `hasLoadedSettings` so persisted defaults are never clobbered by placeholder `AppSettings()`.
+
+### Added
+- **Morphe `v2.9.0-dev.6` Pretuned Display Presets (`VideoPicturePreset` / `VideoPictureEffects`):**
+  - `Off`, `Enhance (low)`, `Enhance (medium)`, `Enhance (high)`, `Vivid colors` (adaptive vibrance lifting muted colors without clipping skin tones), `More contrast` (S-curve), `Sharpen` (4-neighbor unsharp mask), `Brighten dark scenes` (shadow-lifting gamma preserving highlights), `Warm colors` (reduced blue light), `Black & white` (Rec.709 monochrome), and collapsible **Color Blind Assist** (`Deuteranopia`, `Protanopia`, `Tritanopia` — Machado 2009 matrices).
+- **Battery-Friendly GPU Pipeline (`VideoPictureRenderEffectCache`):**
+  - Zero GPU overhead (`null` `RenderEffect`) when `Off` + neutral sliders.
+  - Ultra-low-power fixed-function hardware `ColorMatrixColorFilter` for all linear presets (`Off` + sliders, `Warm colors`, `Black & white`, `Color Blind Assist`).
+  - Single-pass fused, cached AGSL `RuntimeShader` (zero shader recompilation during slider drags, zero `uTime` animation loops, zero work when paused) for spatial/non-linear presets, with automatic `ColorMatrixColorFilter` fallback if a GPU driver rejects shader compilation.
+- **Cloud Sync Support:** Added backward-compatible `videoPicturePresetName`, `videoBrightness`, `videoContrast`, and `videoSaturation` fields to `CloudAppSettingsPayload`.
+- Added `VideoPictureEffectsTest` covering all 13 presets, clamping, matrix composition, shader routing, and legacy cloud JSON compatibility.
+
+### Improved
+- **Sleek Right-Side Player Tune Menu (`PlayerTuneOverlay.kt`):**
+  - Replaced the bulky left-anchored panel with a floating rounded right-side glassmorphic **Audio & Display** sheet adapting to all 7 `AppThemeMode`s with WCAG-verified contrast and haptic feedback.
+  - M3 Expressive segmented pill tabs (`Audio` | `Sync` | `Picture`), low-dim scrim on `Picture` tab for clear live previewing, Morphe-inspired selectable preset rows (stays open for instant auditioning), and custom slim rounded sliders with a `100%` center notch and tappable `%` pill badges to snap individual sliders back to `100%`.
+
+### Changed
+- Bumped `versionCode` to `24`, `versionName` to `1.6.7`.
+
 ## [v1.6.6] - 2026-12-28
 
 Global dark-on-dark text contrast fix (including the **Select Stream** bottom sheet, modals, dialogs, search, and add-ons) and unified app-wide **7-Theme Appearance Engine** with live preview cards and instant restart-free switching.
