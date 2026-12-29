@@ -472,7 +472,7 @@ fun PlayerScreen(
                 initialSubtitleTrackId = if (useOverlay) -1 else saved?.selectedSubtitleTrackId,
                 initialSubtitleTrackName = if (useOverlay) null else saved?.selectedSubtitleTrackName,
                 initialAudioDelayMs = saved?.audioDelayMs ?: 0L,
-                titleHint = listOfNotNull(req.title, req.stream.name, req.stream.description).joinToString(" ")
+                titleHint = listOfNotNull(req.title, req.stream.title, req.stream.description, req.stream.tags.joinToString(" ")).joinToString(" ")
             )
         } else {
             val layout = videoLayoutRef ?: return@LaunchedEffect
