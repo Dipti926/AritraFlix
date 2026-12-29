@@ -11,76 +11,64 @@
 -keep class com.nuvio.engine.internal.NativeFilesPayload { *; }
 
 # Cloudstream3 dynamically loaded .cs3 plugin host runtime
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations
+-keep class com.lagradost.cloudstream3.** { *; }
+-keep interface com.lagradost.cloudstream3.** { *; }
+-keep class com.lagradost.nicehttp.** { *; }
+-keep interface com.lagradost.nicehttp.** { *; }
 -keep class com.lagradost.** { *; }
 -keep interface com.lagradost.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
 -keep interface com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -keep class org.jsoup.** { *; }
+-keep interface org.jsoup.** { *; }
 -dontwarn org.jsoup.**
+-keep class com.google.gson.** { *; }
+-keep interface com.google.gson.** { *; }
+-dontwarn com.google.gson.**
+-keep class io.ktor.http.** { *; }
+-keep interface io.ktor.http.** { *; }
+-keep class com.fleeksoft.ksoup.** { *; }
+-keep interface com.fleeksoft.ksoup.** { *; }
 
-# OkHttp classes referenced directly by Cloudstream3 .cs3 plugins
--keep class okhttp3.CookieJar { *; }
--keep interface okhttp3.CookieJar { *; }
--keep class okhttp3.OkHttpClient { *; }
--keep class okhttp3.OkHttpClient$Builder { *; }
--keep class okhttp3.Request { *; }
--keep class okhttp3.Request$Builder { *; }
--keep class okhttp3.RequestBody { *; }
--keep class okhttp3.RequestBody$Companion { *; }
--keep class okhttp3.FormBody { *; }
--keep class okhttp3.FormBody$Builder { *; }
--keep class okhttp3.MultipartBody { *; }
--keep class okhttp3.MultipartBody$Builder { *; }
--keep class okhttp3.Response { *; }
--keep class okhttp3.Response$Builder { *; }
--keep class okhttp3.ResponseBody { *; }
--keep class okhttp3.ResponseBody$Companion { *; }
--keep class okhttp3.Headers { *; }
--keep class okhttp3.Headers$Builder { *; }
--keep class okhttp3.Interceptor { *; }
--keep interface okhttp3.Interceptor { *; }
--keep class okhttp3.Interceptor$Chain { *; }
--keep interface okhttp3.Interceptor$Chain { *; }
--keep class okhttp3.Call { *; }
--keep interface okhttp3.Call { *; }
--keep class okhttp3.MediaType { *; }
--keep class okhttp3.MediaType$Companion { *; }
--keep class okhttp3.HttpUrl { *; }
--keep class okhttp3.HttpUrl$Builder { *; }
+# OkHttp & Okio classes referenced directly by Cloudstream3 .cs3 plugins
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-dontwarn okhttp3.**
+-keep class okio.** { *; }
+-keep interface okio.** { *; }
+-dontwarn okio.**
 
-# Kotlin stdlib runtime classes invoked dynamically by Cloudstream3 .cs3 plugins (prevents Result$Companion / SetsKt / CollectionsKt / MapsKt / StringsKt R8 stripping)
--keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations
--keep class kotlin.collections.CollectionsKt { *; }
--keep class kotlin.collections.MapsKt { *; }
--keep class kotlin.collections.SetsKt { *; }
--keep class kotlin.collections.ArraysKt { *; }
--keep class kotlin.collections.HashMap { *; }
--keep class kotlin.collections.IntIterator { *; }
--keep class kotlin.comparisons.ComparisonsKt { *; }
--keep class kotlin.text.StringsKt { *; }
--keep class kotlin.text.CharsKt { *; }
--keep class kotlin.text.Regex { *; }
--keep class kotlin.text.Regex$Companion { *; }
--keep class kotlin.text.RegexOption { *; }
--keep class kotlin.text.MatchResult { *; }
--keep interface kotlin.text.MatchResult { *; }
--keep class kotlin.text.Charsets { *; }
+# Kotlin stdlib runtime classes invoked dynamically by Cloudstream3 .cs3 plugins
+-keep class kotlin.collections.** { *; }
+-keep interface kotlin.collections.** { *; }
+-keep class kotlin.comparisons.** { *; }
+-keep class kotlin.text.** { *; }
+-keep interface kotlin.text.** { *; }
 -keep class kotlin.ranges.** { *; }
 -keep interface kotlin.ranges.** { *; }
--keep class kotlin.sequences.Sequence { *; }
--keep interface kotlin.sequences.Sequence { *; }
--keep class kotlin.sequences.SequencesKt { *; }
+-keep class kotlin.sequences.** { *; }
+-keep interface kotlin.sequences.** { *; }
 -keep class kotlin.enums.** { *; }
 -keep interface kotlin.enums.** { *; }
 -keep class kotlin.time.** { *; }
--keep class kotlin.math.MathKt { *; }
--keep class kotlin.io.CloseableKt { *; }
--keep class kotlin.io.TextStreamsKt { *; }
+-keep class kotlin.math.** { *; }
+-keep class kotlin.io.** { *; }
+-keep class kotlin.random.** { *; }
+-keep class kotlin.coroutines.** { *; }
+-keep interface kotlin.coroutines.** { *; }
+-keep class kotlin.reflect.** { *; }
+-keep interface kotlin.reflect.** { *; }
+-keep class kotlin.jvm.** { *; }
+-keep interface kotlin.jvm.** { *; }
+-keep class kotlin.internal.** { *; }
 -keep class kotlin.Lazy { *; }
 -keep interface kotlin.Lazy { *; }
 -keep class kotlin.LazyKt { *; }
+-keep class kotlin.ExceptionsKt { *; }
 -keep class kotlin.NoWhenBranchMatchedException { *; }
+-keep class kotlin.NotImplementedError { *; }
 -keep class kotlin.Pair { *; }
 -keep class kotlin.Triple { *; }
 -keep class kotlin.TuplesKt { *; }
@@ -89,29 +77,26 @@
 -keep class kotlin.Result$Failure { *; }
 -keep class kotlin.ResultKt { *; }
 -keep class kotlin.Unit { *; }
+-keep class kotlin.UInt { *; }
+-keep class kotlin.UIntArray { *; }
+-keep class kotlin.ULong { *; }
+-keep class kotlin.ULongArray { *; }
 -keep class kotlin.Metadata { *; }
--keep class kotlin.jvm.JvmClassMappingKt { *; }
--keep class kotlin.jvm.functions.** { *; }
--keep interface kotlin.jvm.functions.** { *; }
--keep class kotlin.jvm.internal.DefaultConstructorMarker { *; }
--keep class kotlin.jvm.internal.Intrinsics { *; }
--keep class kotlin.jvm.internal.MagicApiIntrinsics { *; }
--keep class kotlin.jvm.internal.Reflection { *; }
--keep class kotlin.jvm.internal.Ref$** { *; }
--keep class kotlin.jvm.internal.Lambda { *; }
--keep class kotlin.jvm.internal.StringCompanionObject { *; }
--keep class kotlin.reflect.** { *; }
--keep interface kotlin.reflect.** { *; }
--keep class kotlin.coroutines.** { *; }
--keep interface kotlin.coroutines.** { *; }
+-keep class kotlin.Deprecated { *; }
+
+# kotlinx.coroutines (including BuildersKt.runBlockingK / Job.cancel$default / SendChannel.close$default)
 -keep class kotlinx.coroutines.AwaitKt { *; }
 -keep class kotlinx.coroutines.BuildersKt { *; }
+-keep class kotlinx.coroutines.BuildersKt__BuildersKt { *; }
+-keep class kotlinx.coroutines.BuildersKt__Builders_commonKt { *; }
 -keep class kotlinx.coroutines.CancellableContinuation { *; }
 -keep interface kotlinx.coroutines.CancellableContinuation { *; }
 -keep class kotlinx.coroutines.CancellableContinuationImpl { *; }
 -keep class kotlinx.coroutines.CompletableDeferred { *; }
 -keep interface kotlinx.coroutines.CompletableDeferred { *; }
 -keep class kotlinx.coroutines.CompletableDeferredKt { *; }
+-keep class kotlinx.coroutines.CompletableJob { *; }
+-keep interface kotlinx.coroutines.CompletableJob { *; }
 -keep class kotlinx.coroutines.CoroutineDispatcher { *; }
 -keep class kotlinx.coroutines.CoroutineScope { *; }
 -keep interface kotlinx.coroutines.CoroutineScope { *; }
@@ -124,6 +109,9 @@
 -keep class kotlinx.coroutines.GlobalScope { *; }
 -keep class kotlinx.coroutines.Job { *; }
 -keep interface kotlinx.coroutines.Job { *; }
+-keep class kotlinx.coroutines.Job$** { *; }
+-keep class kotlinx.coroutines.JobKt { *; }
+-keep class kotlinx.coroutines.JobKt__** { *; }
 -keep class kotlinx.coroutines.MainCoroutineDispatcher { *; }
 -keep class kotlinx.coroutines.NonCancellable { *; }
 -keep class kotlinx.coroutines.SupervisorKt { *; }
@@ -136,17 +124,11 @@
 -keep interface kotlinx.coroutines.flow.FlowCollector { *; }
 -keep class kotlinx.coroutines.sync.** { *; }
 -keep interface kotlinx.coroutines.sync.** { *; }
+-dontwarn kotlinx.coroutines.**
 
 # kotlinx.serialization
--keep class kotlinx.serialization.DeserializationStrategy { *; }
--keep interface kotlinx.serialization.DeserializationStrategy { *; }
--keep class kotlinx.serialization.KSerializer { *; }
--keep interface kotlinx.serialization.KSerializer { *; }
--keep class kotlinx.serialization.SerializationException { *; }
--keep class kotlinx.serialization.SerializersKt { *; }
--keep class kotlinx.serialization.modules.SerializersModule { *; }
--keep class kotlinx.serialization.json.Json { *; }
--keep class kotlinx.serialization.json.Json$Default { *; }
+-keep class kotlinx.serialization.** { *; }
+-keep interface kotlinx.serialization.** { *; }
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
 }

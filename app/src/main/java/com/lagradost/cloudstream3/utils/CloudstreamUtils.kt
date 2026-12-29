@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.nicehttp.JacksonDefaultParser
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -47,19 +48,71 @@ fun getQualityFromName(qualityName: String?): Int {
     }
 }
 
-open class ExtractorLink @JvmOverloads constructor(
+open class ExtractorLink(
     open val source: String,
     open val name: String,
     open val url: String,
-    open var referer: String = "",
-    open var quality: Int = Qualities.Unknown.value,
-    open var type: ExtractorLinkType = ExtractorLinkType.VIDEO,
+    open var referer: String,
+    open var quality: Int,
     open var headers: Map<String, String> = emptyMap(),
-    open var extractorData: String? = null
+    open var extractorData: String? = null,
+    open var type: ExtractorLinkType = ExtractorLinkType.VIDEO,
+    open var audioTracks: List<Any> = emptyList()
 ) {
+    constructor(
+        source: String,
+        name: String,
+        url: String,
+        referer: String = "",
+        quality: Int = Qualities.Unknown.value,
+        type: ExtractorLinkType = ExtractorLinkType.VIDEO,
+        headers: Map<String, String> = emptyMap(),
+        extractorData: String? = null
+    ) : this(
+        source = source,
+        name = name,
+        url = url,
+        referer = referer,
+        quality = quality,
+        headers = headers,
+        extractorData = extractorData,
+        type = type,
+        audioTracks = emptyList()
+    )
+
     val isM3u8: Boolean get() = type == ExtractorLinkType.M3U8
     val isDash: Boolean get() = type == ExtractorLinkType.DASH
 }
+
+open class DrmExtractorLink(
+    source: String,
+    name: String,
+    url: String,
+    referer: String = "",
+    quality: Int = Qualities.Unknown.value,
+    headers: Map<String, String> = emptyMap(),
+    extractorData: String? = null,
+    type: ExtractorLinkType = ExtractorLinkType.DASH,
+    open var kid: String? = null,
+    open var key: String? = null,
+    open var uuid: UUID = UUID(0L, 0L),
+    open var kty: String? = "oct",
+    open var keyRequestParameters: HashMap<String, String> = hashMapOf(),
+    open var licenseUrl: String? = null,
+    audioTracks: List<Any> = emptyList()
+) : ExtractorLink(
+    source = source,
+    name = name,
+    url = url,
+    referer = referer,
+    quality = quality,
+    headers = headers,
+    extractorData = extractorData,
+    type = type,
+    audioTracks = audioTracks
+)
+
+data class ExtractorLinkPlayList(val items: List<Any> = emptyList())
 
 suspend fun newExtractorLink(
     source: String,
@@ -71,7 +124,24 @@ suspend fun newExtractorLink(
     source = source,
     name = name,
     url = url,
+    referer = "",
+    quality = Qualities.Unknown.value,
     type = type
+).apply { initializer() }
+
+suspend fun newDrmExtractorLink(
+    source: String,
+    name: String,
+    url: String,
+    type: ExtractorLinkType = ExtractorLinkType.DASH,
+    uuid: UUID = UUID(0L, 0L),
+    initializer: suspend DrmExtractorLink.() -> Unit = {}
+): DrmExtractorLink = DrmExtractorLink(
+    source = source,
+    name = name,
+    url = url,
+    type = type,
+    uuid = uuid
 ).apply { initializer() }
 
 object AppUtils {
@@ -102,6 +172,24 @@ open class ExtractorApi {
     }
 }
 
+fun ExtractorApi.fixUrl(url: String): String {
+    if (url.startsWith("http://", true) || url.startsWith("https://", true)) return url
+    if (url.startsWith("//")) return "https:$url"
+    val base = mainUrl.trimEnd('/')
+    return if (url.startsWith('/')) "$base$url" else "$base/$url"
+}
+
+fun httpsify(url: String): String {
+    val clean = url.trim()
+    return when {
+        clean.isEmpty() -> clean
+        clean.startsWith("//") -> "https:$clean"
+        clean.startsWith("https://", true) -> clean
+        clean.startsWith("http://", true) -> "https://" + clean.substring(7)
+        else -> "https://$clean"
+    }
+}
+
 object ExtractorRegistry {
     private val extractors = CopyOnWriteArrayList<ExtractorApi>()
 
@@ -113,6 +201,12 @@ object ExtractorRegistry {
 
     fun all(): List<ExtractorApi> = extractors.toList()
 }
+
+suspend fun loadExtractor(
+    url: String,
+    subtitleCallback: (SubtitleFile) -> Unit,
+    callback: (ExtractorLink) -> Unit
+): Boolean = loadExtractor(url, null, subtitleCallback, callback)
 
 suspend fun loadExtractor(
     url: String,
@@ -141,6 +235,18 @@ suspend fun loadExtractor(
         )
         found
     }.getOrDefault(false)
+}
+
+private val PACKED_JS_BLOCK_REGEX = Regex(
+    """eval\(function\(p,a,c,k,e,[dr]\).*?split\('\|'\).*?\)\)""",
+    setOf(RegexOption.DOT_MATCHES_ALL)
+)
+
+fun getPacked(string: String): String? = PACKED_JS_BLOCK_REGEX.find(string)?.value
+
+fun getAndUnpack(string: String): String {
+    val packed = getPacked(string) ?: string
+    return JsUnpacker(packed).unpack() ?: string
 }
 
 class M3u8Helper {
@@ -218,6 +324,10 @@ object DataStore {
 
     fun getSharedPrefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences("cloudstream_plugin_prefs", Context.MODE_PRIVATE)
+
+    fun getDefaultSharedPrefs(context: Context): SharedPreferences = getSharedPrefs(context)
+
+    fun getFolderName(folder: String, path: String): String = "$folder/$path"
 
     @Suppress("UNCHECKED_CAST")
     @JvmStatic

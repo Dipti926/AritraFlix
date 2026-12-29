@@ -1,3 +1,12 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.util.Properties
 
 plugins {
@@ -41,8 +50,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 30
-        versionName = "1.7.5"
+        versionCode = 31
+        versionName = "1.7.6"
 
         resourceConfigurations += setOf("en")
 
@@ -135,6 +144,18 @@ android {
     }
 }
 
+androidComponents {
+    onVariants { variant ->
+        variant.instrumentation.transformClassesWith(
+            CoroutinesCompatAsmFactory::class.java,
+            InstrumentationScope.ALL
+        ) {}
+        variant.instrumentation.setAsmFramesComputationMode(
+            FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
+        )
+    }
+}
+
 configurations.all {
     resolutionStrategy {
         force(
@@ -199,9 +220,10 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.google.android.gms:play-services-auth:20.7.0")
 
-    // Cloudstream3 .cs3 plugin compatibility runtime (Jackson Kotlin + Jsoup)
+    // Cloudstream3 .cs3 plugin compatibility runtime (Jackson Kotlin + Jsoup + Gson)
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.17.2")
     implementation("org.jsoup:jsoup:1.18.1")
+    implementation("com.google.code.gson:gson:2.11.0")
 
     // Image loading & artwork-driven dynamic color extraction
     implementation("io.coil-kt:coil-compose:2.7.0")
@@ -211,4 +233,146 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+abstract class CoroutinesCompatAsmFactory : AsmClassVisitorFactory<InstrumentationParameters.None> {
+
+    override fun isInstrumentable(classData: ClassData): Boolean {
+        return classData.className == "kotlinx.coroutines.BuildersKt" ||
+            classData.className == "kotlinx.coroutines.Job" ||
+            classData.className == "kotlinx.coroutines.channels.SendChannel"
+    }
+
+    override fun createClassVisitor(
+        classContext: ClassContext,
+        nextClassVisitor: ClassVisitor
+    ): ClassVisitor {
+        val api = instrumentationContext.apiVersion.get()
+        val className = classContext.currentClassData.className
+        return CoroutinesCompatClassVisitor(api, className, nextClassVisitor)
+    }
+}
+
+class CoroutinesCompatClassVisitor(
+    api: Int,
+    private val className: String,
+    nextClassVisitor: ClassVisitor
+) : ClassVisitor(api, nextClassVisitor) {
+
+    private val existingMethods = mutableSetOf<String>()
+
+    override fun visitMethod(
+        access: Int,
+        name: String,
+        descriptor: String,
+        signature: String?,
+        exceptions: Array<out String>?
+    ): MethodVisitor? {
+        existingMethods.add("$name$descriptor")
+        return super.visitMethod(access, name, descriptor, signature, exceptions)
+    }
+
+    override fun visitEnd() {
+        when (className) {
+            "kotlinx.coroutines.BuildersKt" -> {
+                val rbDesc = "(Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;)Ljava/lang/Object;"
+                if ("runBlockingK$rbDesc" !in existingMethods) {
+                    val mv = cv.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "runBlockingK", rbDesc, null, null)
+                    mv.visitCode()
+                    mv.visitVarInsn(Opcodes.ALOAD, 0)
+                    mv.visitVarInsn(Opcodes.ALOAD, 1)
+                    mv.visitMethodInsn(
+                        Opcodes.INVOKESTATIC,
+                        "kotlinx/coroutines/BuildersKt",
+                        "runBlocking",
+                        rbDesc,
+                        false
+                    )
+                    mv.visitInsn(Opcodes.ARETURN)
+                    mv.visitMaxs(2, 2)
+                    mv.visitEnd()
+                }
+                val rbDefDesc = "(Lkotlin/coroutines/CoroutineContext;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/lang/Object;"
+                if ("runBlockingK\$default$rbDefDesc" !in existingMethods) {
+                    val mv = cv.visitMethod(
+                        Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC or Opcodes.ACC_SYNTHETIC,
+                        "runBlockingK\$default",
+                        rbDefDesc,
+                        null,
+                        null
+                    )
+                    mv.visitCode()
+                    mv.visitVarInsn(Opcodes.ALOAD, 0)
+                    mv.visitVarInsn(Opcodes.ALOAD, 1)
+                    mv.visitVarInsn(Opcodes.ILOAD, 2)
+                    mv.visitVarInsn(Opcodes.ALOAD, 3)
+                    mv.visitMethodInsn(
+                        Opcodes.INVOKESTATIC,
+                        "kotlinx/coroutines/BuildersKt",
+                        "runBlocking\$default",
+                        rbDefDesc,
+                        false
+                    )
+                    mv.visitInsn(Opcodes.ARETURN)
+                    mv.visitMaxs(4, 4)
+                    mv.visitEnd()
+                }
+            }
+            "kotlinx.coroutines.Job" -> {
+                val cancelDefDesc = "(Lkotlinx/coroutines/Job;Ljava/util/concurrent/CancellationException;ILjava/lang/Object;)V"
+                if ("cancel\$default$cancelDefDesc" !in existingMethods) {
+                    val mv = cv.visitMethod(
+                        Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC or Opcodes.ACC_SYNTHETIC,
+                        "cancel\$default",
+                        cancelDefDesc,
+                        null,
+                        null
+                    )
+                    mv.visitCode()
+                    mv.visitVarInsn(Opcodes.ALOAD, 0)
+                    mv.visitVarInsn(Opcodes.ALOAD, 1)
+                    mv.visitVarInsn(Opcodes.ILOAD, 2)
+                    mv.visitVarInsn(Opcodes.ALOAD, 3)
+                    mv.visitMethodInsn(
+                        Opcodes.INVOKESTATIC,
+                        "kotlinx/coroutines/Job\$DefaultImpls",
+                        "cancel\$default",
+                        cancelDefDesc,
+                        false
+                    )
+                    mv.visitInsn(Opcodes.RETURN)
+                    mv.visitMaxs(4, 4)
+                    mv.visitEnd()
+                }
+            }
+            "kotlinx.coroutines.channels.SendChannel" -> {
+                val closeDefDesc = "(Lkotlinx/coroutines/channels/SendChannel;Ljava/lang/Throwable;ILjava/lang/Object;)Z"
+                if ("close\$default$closeDefDesc" !in existingMethods) {
+                    val mv = cv.visitMethod(
+                        Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC or Opcodes.ACC_SYNTHETIC,
+                        "close\$default",
+                        closeDefDesc,
+                        null,
+                        null
+                    )
+                    mv.visitCode()
+                    mv.visitVarInsn(Opcodes.ALOAD, 0)
+                    mv.visitVarInsn(Opcodes.ALOAD, 1)
+                    mv.visitVarInsn(Opcodes.ILOAD, 2)
+                    mv.visitVarInsn(Opcodes.ALOAD, 3)
+                    mv.visitMethodInsn(
+                        Opcodes.INVOKESTATIC,
+                        "kotlinx/coroutines/channels/SendChannel\$DefaultImpls",
+                        "close\$default",
+                        closeDefDesc,
+                        false
+                    )
+                    mv.visitInsn(Opcodes.IRETURN)
+                    mv.visitMaxs(4, 4)
+                    mv.visitEnd()
+                }
+            }
+        }
+        super.visitEnd()
+    }
 }

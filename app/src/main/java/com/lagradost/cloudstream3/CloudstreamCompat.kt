@@ -7,9 +7,15 @@ import android.util.Base64
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.module.kotlin.KotlinModule
+import com.lagradost.cloudstream3.syncproviders.SyncIdName
+import com.lagradost.cloudstream3.utils.AppUtils
+import com.lagradost.cloudstream3.utils.AtomicList
+import com.lagradost.cloudstream3.utils.AtomicMutableList
 import com.lagradost.cloudstream3.utils.DataStore
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.serialization.json.Json
+import okhttp3.Interceptor
+import java.util.Date
 import java.util.Locale
 
 enum class TvType {
@@ -30,6 +36,26 @@ enum class TvType {
     CustomMedia,
     Audio,
     Podcast
+}
+
+enum class ProviderType {
+    DirectProvider,
+    MetaProvider,
+    CustomProvider
+}
+
+enum class VPNStatus {
+    None,
+    MightBeNeeded,
+    Torrent
+}
+
+enum class SimklSyncServices(val originalName: String) {
+    Simkl("simkl"),
+    Imdb("imdb"),
+    Tmdb("tmdb"),
+    AniList("anilist"),
+    Mal("mal")
 }
 
 enum class DubStatus(val id: Int) {
@@ -57,7 +83,21 @@ data class ActorData @JvmOverloads constructor(
     val voiceActor: Actor? = null
 )
 
+data class TrailerData @JvmOverloads constructor(
+    val mirros: String,
+    val referer: String? = null,
+    val raw: Boolean = false
+)
+
+data class NextAiring @JvmOverloads constructor(
+    val episode: Int,
+    val unixTime: Long,
+    val season: Int? = null
+)
+
 data class Score(val value: Double) {
+    fun toInt(max: Int): Int = ((value / 10.0) * max).toInt()
+
     companion object {
         @JvmStatic
         fun from10(raw: String?): Score? {
@@ -69,10 +109,16 @@ data class Score(val value: Double) {
         fun from10(raw: Double?): Score? = raw?.let { Score(it.coerceIn(0.0, 10.0)) }
 
         @JvmStatic
+        fun from10(raw: Float?): Score? = raw?.let { Score(it.toDouble().coerceIn(0.0, 10.0)) }
+
+        @JvmStatic
         fun from10(raw: Number?): Score? = raw?.toDouble()?.let { Score(it.coerceIn(0.0, 10.0)) }
 
         @JvmStatic
         fun from100(raw: String?): Score? = raw?.trim()?.toDoubleOrNull()?.let { Score((it / 10.0).coerceIn(0.0, 10.0)) }
+
+        @JvmStatic
+        fun from100(raw: Int?): Score? = raw?.let { Score((it / 10.0).coerceIn(0.0, 10.0)) }
 
         @JvmStatic
         fun from100(raw: Number?): Score? = raw?.toDouble()?.let { Score((it / 10.0).coerceIn(0.0, 10.0)) }
@@ -108,12 +154,42 @@ object CommonActivity {
     fun getActivity(): Activity? = null
 
     fun showToast(message: String?, duration: Int? = null) {}
+
+    fun showToast(activity: Activity?, message: String?, duration: Int? = null) {}
 }
 
 object APIHolder {
-    val allProviders: MutableList<MainAPI> = ArrayList()
+    val allProviders: AtomicMutableList<MainAPI> = AtomicMutableList()
+    val apis: AtomicList<MainAPI> get() = allProviders
     val unixTime: Long get() = System.currentTimeMillis() / 1000L
     val unixTimeMS: Long get() = System.currentTimeMillis()
+
+    fun String.capitalize(): String =
+        replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+
+    fun addPluginMapping(api: MainAPI) {
+        allProviders.withLock {
+            if (allProviders.none { it === api }) allProviders.add(api)
+        }
+    }
+
+    fun removePluginMapping(api: MainAPI) {
+        allProviders.withLock {
+            allProviders.remove(api)
+        }
+    }
+
+    fun getApiFromNameNull(apiName: String?): MainAPI? =
+        if (apiName == null) null else allProviders.withLock {
+            allProviders.firstOrNull { it.name.equals(apiName, ignoreCase = true) }
+        }
+
+    fun getApiFromUrlNull(url: String?): MainAPI? =
+        if (url.isNullOrBlank()) null else allProviders.withLock {
+            allProviders.firstOrNull { it.mainUrl.isNotBlank() && url.startsWith(it.mainUrl, ignoreCase = true) }
+        }
+
+    suspend fun getCaptchaToken(url: String, key: String, referer: String? = null): String? = null
 }
 
 interface SearchResponse {
@@ -133,7 +209,7 @@ data class SearchResponseList @JvmOverloads constructor(
     val hasNext: Boolean = false
 )
 
-open class MovieSearchResponse @JvmOverloads constructor(
+data class MovieSearchResponse @JvmOverloads constructor(
     override var name: String,
     override var url: String,
     override var apiName: String,
@@ -146,7 +222,7 @@ open class MovieSearchResponse @JvmOverloads constructor(
     override var score: Score? = null
 ) : SearchResponse
 
-open class TvSeriesSearchResponse @JvmOverloads constructor(
+data class TvSeriesSearchResponse @JvmOverloads constructor(
     override var name: String,
     override var url: String,
     override var apiName: String,
@@ -160,7 +236,7 @@ open class TvSeriesSearchResponse @JvmOverloads constructor(
     override var score: Score? = null
 ) : SearchResponse
 
-open class AnimeSearchResponse @JvmOverloads constructor(
+data class AnimeSearchResponse @JvmOverloads constructor(
     override var name: String,
     override var url: String,
     override var apiName: String,
@@ -176,18 +252,36 @@ open class AnimeSearchResponse @JvmOverloads constructor(
     override var score: Score? = null
 ) : SearchResponse
 
+data class LiveSearchResponse @JvmOverloads constructor(
+    override var name: String,
+    override var url: String,
+    override var apiName: String,
+    override var type: TvType? = TvType.Live,
+    override var posterUrl: String? = null,
+    override var id: Int? = null,
+    override var quality: SearchQuality? = null,
+    override var posterHeaders: Map<String, String>? = null,
+    var lang: String? = null,
+    override var score: Score? = null
+) : SearchResponse
+
 data class Episode @JvmOverloads constructor(
     var data: String,
     var name: String? = null,
     var season: Int? = null,
     var episode: Int? = null,
     var posterUrl: String? = null,
-    var rating: Int? = null,
+    var score: Score? = null,
     var description: String? = null,
     var date: Long? = null,
-    var runTime: Int? = null,
-    var score: Score? = null
-)
+    var runTime: Int? = null
+) {
+    var rating: Int?
+        set(value) {
+            this.score = Score.from100(value)
+        }
+        get() = score?.toInt(100)
+}
 
 enum class ShowStatus {
     Completed,
@@ -200,16 +294,15 @@ data class SeasonData @JvmOverloads constructor(
     val displaySeason: Int? = null
 )
 
-data class EpisodeResponse @JvmOverloads constructor(
-    val name: String,
-    val url: String,
-    val season: Int? = null,
-    val episode: Int? = null,
-    val posterUrl: String? = null,
-    val rating: Int? = null,
-    val description: String? = null,
-    val data: String = url
-)
+interface EpisodeResponse {
+    var showStatus: ShowStatus?
+    var nextAiring: NextAiring?
+    var seasonNames: List<SeasonData>?
+
+    fun getLatestEpisodes(): Map<DubStatus, Int?> = emptyMap()
+
+    fun getTotalEpisodeIndex(episode: Int, season: Int): Int = episode
+}
 
 class CloudStreamApp {
     companion object {
@@ -253,48 +346,142 @@ interface LoadResponse {
     var score: Score?
     var tags: List<String>?
     var duration: Int?
+    var trailers: MutableList<TrailerData>
     var recommendations: List<SearchResponse>?
     var actors: List<ActorData>?
+    var comingSoon: Boolean
+    var syncData: MutableMap<String, String>
     var posterHeaders: Map<String, String>?
     var backgroundPosterUrl: String?
+    var contentRating: String?
+    var logoUrl: String?
+    var uniqueUrl: String
 
     companion object {
-        @JvmStatic
-        fun LoadResponse.addImdbId(id: String?) {}
+        var malIdPrefix: String = "mal"
+        var kitsuIdPrefix: String = "kitsu"
+        var aniListIdPrefix: String = "anilist"
+        var simklIdPrefix: String = "simkl"
+        var isTrailersEnabled: Boolean = true
 
-        @JvmStatic
-        fun LoadResponse.addTMDbId(id: String?) {}
+        fun readIdFromString(idString: String?): Map<SimklSyncServices, String> =
+            AppUtils.tryParseJson<Map<SimklSyncServices, String>>(idString) ?: emptyMap()
 
-        @JvmStatic
-        fun LoadResponse.addTmdbId(id: Int?) {}
+        fun addIdToString(idString: String?, database: SimklSyncServices, id: String?): String? {
+            if (id == null) return idString
+            return runCatching { AppUtils.toJson(readIdFromString(idString) + (database to id)) }.getOrDefault(idString)
+        }
 
-        @JvmStatic
-        fun LoadResponse.addActors(actors: List<String>?) {
-            if (actors != null) {
-                this.actors = actors.map { ActorData(Actor(it)) }
+        private fun LoadResponse.putSimklId(database: SimklSyncServices, id: String?) {
+            if (id.isNullOrBlank()) return
+            addIdToString(this.syncData[simklIdPrefix], database, id)?.let {
+                this.syncData[simklIdPrefix] = it
             }
+        }
+
+        fun LoadResponse.addImdbId(id: String?) {
+            putSimklId(SimklSyncServices.Imdb, id)
+        }
+
+        fun LoadResponse.addImdbUrl(url: String?) {
+            addImdbId(imdbUrlToIdNullable(url))
+        }
+
+        fun LoadResponse.addTMDbId(id: String?) {
+            putSimklId(SimklSyncServices.Tmdb, id)
+        }
+
+        fun LoadResponse.addTmdbId(id: Int?) {
+            addTMDbId(id?.toString())
+        }
+
+        fun LoadResponse.addMalId(id: Int?) {
+            if (id == null) return
+            this.syncData[malIdPrefix] = id.toString()
+            putSimklId(SimklSyncServices.Mal, id.toString())
+        }
+
+        fun LoadResponse.addAniListId(id: Int?) {
+            if (id == null) return
+            this.syncData[aniListIdPrefix] = id.toString()
+            putSimklId(SimklSyncServices.AniList, id.toString())
+        }
+
+        fun LoadResponse.addSimklId(id: Int?) {
+            if (id == null) return
+            putSimklId(SimklSyncServices.Simkl, id.toString())
+        }
+
+        fun LoadResponse.addKitsuId(id: Int?) {
+            if (id == null) return
+            this.syncData[kitsuIdPrefix] = id.toString()
+        }
+
+        fun LoadResponse.addKitsuId(id: String?) {
+            if (id.isNullOrBlank()) return
+            this.syncData[kitsuIdPrefix] = id
+        }
+
+        fun LoadResponse.getMalId(): String? = this.syncData[malIdPrefix]
+
+        fun LoadResponse.getKitsuId(): String? = this.syncData[kitsuIdPrefix]
+
+        fun LoadResponse.getAniListId(): String? = this.syncData[aniListIdPrefix]
+
+        fun LoadResponse.getImdbId(): String? =
+            runCatching { readIdFromString(this.syncData[simklIdPrefix])[SimklSyncServices.Imdb] }.getOrNull()
+
+        fun LoadResponse.getTMDbId(): String? =
+            runCatching { readIdFromString(this.syncData[simklIdPrefix])[SimklSyncServices.Tmdb] }.getOrNull()
+
+        @JvmName("addActorNames")
+        fun LoadResponse.addActors(actors: List<String>?) {
+            this.actors = actors?.map { ActorData(Actor(it)) }
+        }
+
+        @JvmName("addActors")
+        fun LoadResponse.addActors(actors: List<Pair<Actor, String?>>?) {
+            this.actors = actors?.map { (actor, role) -> ActorData(actor, roleString = role) }
+        }
+
+        @JvmName("addActorsOnly")
+        fun LoadResponse.addActors(actors: List<Actor>?) {
+            this.actors = actors?.map { actor -> ActorData(actor) }
+        }
+
+        @JvmName("addActorsRole")
+        fun LoadResponse.addActors(actors: List<Pair<Actor, ActorRole?>>?) {
+            this.actors = actors?.map { (actor, role) -> ActorData(actor, role = role) }
         }
 
         suspend fun LoadResponse.addTrailer(
             trailerUrl: String?,
             referer: String? = null,
             addRaw: Boolean = false
-        ) {}
+        ) {
+            if (!isTrailersEnabled || trailerUrl.isNullOrBlank()) return
+            this.trailers.add(TrailerData(trailerUrl, referer, addRaw))
+        }
 
         suspend fun LoadResponse.addTrailer(
             trailerUrls: List<String>?,
             referer: String? = null,
             addRaw: Boolean = false
-        ) {}
+        ) {
+            trailerUrls?.forEach { addTrailer(it, referer, addRaw) }
+        }
 
-        @JvmStatic
         fun LoadResponse.addScore(raw: String?) {
             this.score = Score.from10(raw)
         }
 
-        @JvmStatic
+        fun LoadResponse.addScore(raw: String?, max: Int) {
+            val v = raw?.trim()?.toDoubleOrNull() ?: return
+            if (max > 0) this.score = Score(((v / max) * 10.0).coerceIn(0.0, 10.0))
+        }
+
         fun LoadResponse.addDuration(input: String?) {
-            val mins = input?.filter { it.isDigit() }?.toIntOrNull()
+            val mins = getDurationFromString(input)
             if (mins != null && mins > 0) this.duration = mins
         }
     }
@@ -316,8 +503,12 @@ open class MovieLoadResponse @JvmOverloads constructor(
     override var actors: List<ActorData>? = null,
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
-    var contentRating: String? = null,
-    var logoUrl: String? = null
+    override var contentRating: String? = null,
+    override var logoUrl: String? = null,
+    override var comingSoon: Boolean = false,
+    override var syncData: MutableMap<String, String> = mutableMapOf(),
+    override var trailers: MutableList<TrailerData> = mutableListOf(),
+    override var uniqueUrl: String = url
 ) : LoadResponse
 
 open class TvSeriesLoadResponse @JvmOverloads constructor(
@@ -336,10 +527,16 @@ open class TvSeriesLoadResponse @JvmOverloads constructor(
     override var actors: List<ActorData>? = null,
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
-    var showStatus: ShowStatus? = null,
-    var contentRating: String? = null,
-    var logoUrl: String? = null
-) : LoadResponse
+    override var showStatus: ShowStatus? = null,
+    override var contentRating: String? = null,
+    override var logoUrl: String? = null,
+    override var comingSoon: Boolean = false,
+    override var syncData: MutableMap<String, String> = mutableMapOf(),
+    override var trailers: MutableList<TrailerData> = mutableListOf(),
+    override var uniqueUrl: String = url,
+    override var nextAiring: NextAiring? = null,
+    override var seasonNames: List<SeasonData>? = null
+) : LoadResponse, EpisodeResponse
 
 open class AnimeLoadResponse @JvmOverloads constructor(
     var engName: String? = null,
@@ -351,7 +548,7 @@ open class AnimeLoadResponse @JvmOverloads constructor(
     override var posterUrl: String? = null,
     override var year: Int? = null,
     var episodes: MutableMap<DubStatus, List<Episode>> = LinkedHashMap(),
-    var showStatus: ShowStatus? = null,
+    override var showStatus: ShowStatus? = null,
     override var plot: String? = null,
     override var tags: List<String>? = null,
     override var score: Score? = null,
@@ -360,8 +557,39 @@ open class AnimeLoadResponse @JvmOverloads constructor(
     override var actors: List<ActorData>? = null,
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
-    var contentRating: String? = null,
-    var logoUrl: String? = null
+    override var contentRating: String? = null,
+    override var logoUrl: String? = null,
+    override var comingSoon: Boolean = false,
+    override var syncData: MutableMap<String, String> = mutableMapOf(),
+    override var trailers: MutableList<TrailerData> = mutableListOf(),
+    override var uniqueUrl: String = url,
+    override var nextAiring: NextAiring? = null,
+    override var seasonNames: List<SeasonData>? = null,
+    var synonyms: List<String>? = null
+) : LoadResponse, EpisodeResponse
+
+open class LiveStreamLoadResponse @JvmOverloads constructor(
+    override var name: String,
+    override var url: String,
+    override var apiName: String,
+    var dataUrl: String,
+    override var posterUrl: String? = null,
+    override var year: Int? = null,
+    override var plot: String? = null,
+    override var type: TvType = TvType.Live,
+    override var score: Score? = null,
+    override var tags: List<String>? = null,
+    override var duration: Int? = null,
+    override var trailers: MutableList<TrailerData> = mutableListOf(),
+    override var recommendations: List<SearchResponse>? = null,
+    override var actors: List<ActorData>? = null,
+    override var comingSoon: Boolean = false,
+    override var syncData: MutableMap<String, String> = mutableMapOf(),
+    override var posterHeaders: Map<String, String>? = null,
+    override var backgroundPosterUrl: String? = null,
+    override var logoUrl: String? = null,
+    override var contentRating: String? = null,
+    override var uniqueUrl: String = url
 ) : LoadResponse
 
 data class HomePageList @JvmOverloads constructor(
@@ -390,7 +618,7 @@ data class MainPageRequest @JvmOverloads constructor(
 data class SubtitleFile @JvmOverloads constructor(
     val lang: String,
     val url: String,
-    val headers: Map<String, String>? = null
+    var headers: Map<String, String>? = null
 )
 
 abstract class MainAPI {
@@ -405,9 +633,25 @@ abstract class MainAPI {
     open var instantLinkLoading: Boolean = false
     open var sequentialMainPage: Boolean = false
     open var sequentialMainPageDelay: Long = 0L
+    open var sequentialMainPageScrollDelay: Long = 0L
     open val mainPage: List<MainPageData> = emptyList()
+    open val providerType: ProviderType = ProviderType.DirectProvider
+    open val vpnStatus: VPNStatus = VPNStatus.None
+    open val supportedSyncNames: Set<SyncIdName> = emptySet()
+    open val usesWebView: Boolean = false
+    var sourcePlugin: String? = null
+    var canBeOverridden: Boolean = true
+    var storedCredentials: String? = null
+    open val loadLinksTimeoutMs: Long? = null
+    open val loadTimeoutMs: Long? = null
+    open val searchTimeoutMs: Long? = null
+    open val quickSearchTimeoutMs: Long? = null
+    open val getMainPageTimeoutMs: Long? = null
 
     open suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? = null
+
+    open suspend fun search(query: String, page: Int): SearchResponseList? =
+        search(query)?.let { newSearchResponseList(it, false) }
 
     open suspend fun search(query: String): List<SearchResponse>? = null
 
@@ -415,12 +659,18 @@ abstract class MainAPI {
 
     open suspend fun load(url: String): LoadResponse? = null
 
+    open suspend fun extractorVerifierJob(extractorData: String?) {}
+
     open suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean = false
+
+    open fun getVideoInterceptor(extractorLink: ExtractorLink): Interceptor? = null
+
+    open suspend fun getLoadUrl(name: SyncIdName, id: String): String? = null
 
     companion object {
         var settingsForProvider: SettingsJson = SettingsJson()
@@ -467,6 +717,33 @@ fun base64DecodeArray(string: String): ByteArray = runCatching {
 
 fun base64Decode(string: String): String = String(base64DecodeArray(string), Charsets.UTF_8)
 
+fun base64Encode(array: ByteArray): String = runCatching {
+    Base64.encodeToString(array, Base64.NO_WRAP)
+}.getOrDefault("")
+
+fun fixTitle(str: String): String {
+    return str.trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .joinToString(" ") { word ->
+            word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
+        }
+}
+
+fun getDurationFromString(input: String?): Int? {
+    if (input.isNullOrBlank()) return null
+    val lower = input.lowercase(Locale.ROOT)
+    val hourMatch = Regex("""(\d+)\s*h""").find(lower)?.groupValues?.get(1)?.toIntOrNull()
+    val minMatch = Regex("""(\d+)\s*m""").find(lower)?.groupValues?.get(1)?.toIntOrNull()
+    if (hourMatch != null || minMatch != null) {
+        return (hourMatch ?: 0) * 60 + (minMatch ?: 0)
+    }
+    return lower.filter { it.isDigit() }.toIntOrNull()
+}
+
+fun imdbUrlToIdNullable(url: String?): String? =
+    url?.let { Regex("""tt\d+""").find(it)?.value }
+
 fun getQualityFromString(string: String?): SearchQuality? {
     val q = string?.trim()?.uppercase(Locale.ROOT)?.replace(" ", "").orEmpty()
     if (q.isEmpty()) return null
@@ -489,6 +766,10 @@ fun getQualityFromString(string: String?): SearchQuality? {
     }
 }
 
+fun SearchResponse.addQuality(quality: String?) {
+    this.quality = getQualityFromString(quality)
+}
+
 fun Episode.addDate(date: String?, format: String = "yyyy-MM-dd") {
     if (date.isNullOrBlank()) return
     this.date = runCatching {
@@ -496,8 +777,68 @@ fun Episode.addDate(date: String?, format: String = "yyyy-MM-dd") {
     }.getOrNull()
 }
 
+fun Episode.addDate(date: Date?) {
+    if (date != null) this.date = date.time
+}
+
+@JvmName("addSeasonNamesString")
+fun EpisodeResponse.addSeasonNames(names: List<String>) {
+    this.seasonNames = if (names.isEmpty()) null else names.mapIndexed { index, s ->
+        SeasonData(season = index + 1, name = s)
+    }
+}
+
+@JvmName("addSeasonNamesSeasonData")
+fun EpisodeResponse.addSeasonNames(names: List<SeasonData>) {
+    this.seasonNames = names.ifEmpty { null }
+}
+
 fun AnimeLoadResponse.addEpisodes(status: DubStatus, episodes: List<Episode>) {
     this.episodes[status] = episodes
+}
+
+fun AnimeSearchResponse.addDubStatus(
+    dubExist: Boolean,
+    subExist: Boolean,
+    dubEpisodes: Int? = null,
+    subEpisodes: Int? = null
+) {
+    val statuses = (dubStatus ?: emptySet()).toMutableSet()
+    val eps = episodes.toMutableMap()
+    if (dubExist) {
+        statuses.add(DubStatus.Dubbed)
+        if (dubEpisodes != null) eps[DubStatus.Dubbed] = dubEpisodes
+    }
+    if (subExist) {
+        statuses.add(DubStatus.Subbed)
+        if (subEpisodes != null) eps[DubStatus.Subbed] = subEpisodes
+    }
+    this.dubStatus = statuses
+    this.episodes = eps
+}
+
+fun AnimeSearchResponse.addDubStatus(isDub: Boolean, episodes: Int? = null) {
+    addDubStatus(
+        dubExist = isDub,
+        subExist = !isDub,
+        dubEpisodes = if (isDub) episodes else null,
+        subEpisodes = if (!isDub) episodes else null
+    )
+}
+
+fun AnimeSearchResponse.addDubStatus(status: DubStatus, episodes: Int? = null) {
+    this.dubStatus = (dubStatus ?: emptySet()) + status
+    if (episodes != null) {
+        this.episodes = this.episodes + (status to episodes)
+    }
+}
+
+fun AnimeSearchResponse.addSub(episodes: Int?) {
+    addDubStatus(DubStatus.Subbed, episodes)
+}
+
+fun AnimeSearchResponse.addDub(episodes: Int?) {
+    addDubStatus(DubStatus.Dubbed, episodes)
 }
 
 suspend fun newSubtitleFile(
@@ -545,6 +886,19 @@ fun MainAPI.newTvSeriesSearchResponse(
     type = type
 ).apply(initializer)
 
+fun MainAPI.newLiveSearchResponse(
+    name: String,
+    url: String,
+    type: TvType = TvType.Live,
+    fix: Boolean = true,
+    initializer: LiveSearchResponse.() -> Unit = {}
+): LiveSearchResponse = LiveSearchResponse(
+    name = name,
+    url = if (fix) fixUrl(url) else url,
+    apiName = this.name,
+    type = type
+).apply(initializer)
+
 fun MainAPI.newEpisode(
     data: Any,
     initializer: Episode.() -> Unit = {}
@@ -565,6 +919,15 @@ fun newHomePageResponse(
     list: List<SearchResponse>,
     hasNext: Boolean? = null
 ): HomePageResponse = HomePageResponse(items = listOf(HomePageList(name, list)), hasNext = hasNext ?: false)
+
+fun newHomePageResponse(
+    request: MainPageRequest,
+    list: List<SearchResponse>,
+    hasNext: Boolean? = null
+): HomePageResponse = HomePageResponse(
+    items = listOf(HomePageList(request.name, list, request.horizontalImages)),
+    hasNext = hasNext ?: false
+)
 
 fun newSearchResponseList(
     list: List<SearchResponse>,
@@ -587,6 +950,20 @@ suspend fun MainAPI.newMovieLoadResponse(
     apiName = this.name,
     type = type,
     dataUrl = dataUrl
+).apply { initializer() }
+
+suspend fun <T> MainAPI.newMovieLoadResponse(
+    name: String,
+    url: String,
+    type: TvType,
+    data: T,
+    initializer: suspend MovieLoadResponse.() -> Unit = {}
+): MovieLoadResponse = MovieLoadResponse(
+    name = name,
+    url = if (url.startsWith("http", true)) url else fixUrl(url),
+    apiName = this.name,
+    type = type,
+    dataUrl = if (data is String) data else runCatching { AppUtils.toJson(data as Any) }.getOrDefault(data.toString())
 ).apply { initializer() }
 
 suspend fun MainAPI.newTvSeriesLoadResponse(
@@ -614,4 +991,16 @@ suspend fun MainAPI.newAnimeLoadResponse(
     url = if (url.startsWith("http", true)) url else fixUrl(url),
     apiName = this.name,
     type = type
+).apply { initializer() }
+
+suspend fun MainAPI.newLiveStreamLoadResponse(
+    name: String,
+    url: String,
+    dataUrl: String,
+    initializer: suspend LiveStreamLoadResponse.() -> Unit = {}
+): LiveStreamLoadResponse = LiveStreamLoadResponse(
+    name = name,
+    url = if (url.startsWith("http", true)) url else fixUrl(url),
+    apiName = this.name,
+    dataUrl = dataUrl
 ).apply { initializer() }

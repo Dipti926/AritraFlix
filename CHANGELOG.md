@@ -2,6 +2,30 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.6] - 2026-12-29
+
+Replaces piecemeal Cloudstream3 `.cs3` patching with a **comprehensive JVM bytecode-verified runtime upgrade** audited directly against all **104 plugins** in `phisher98/cloudstream-extensions-phisher` (while keeping **zero built-in add-ons or plugins**).
+
+### Fixed
+- **`kotlinx.coroutines.BuildersKt.runBlockingK` / `runBlockingK$default` crash (`VegaMovies`, `Anichi`, `Bollyflix`, `BanglaPlex`, `MoviesDrive`, etc.):**
+  - Added an AGP ASM bytecode transform (`CoroutinesCompatAsmFactory` in `app/build.gradle.kts`) that injects `BuildersKt.runBlockingK`, `BuildersKt.runBlockingK$default`, `Job.cancel$default`, and `SendChannel.close$default` delegating directly to the existing `kotlinx-coroutines` 1.9.0 implementations (skipped automatically if coroutines is later upgraded to 1.11+).
+- **`Plugin.registerExtractorAPI(ExtractorApi)` missing typed overload (56+ plugins):** Added exact `ExtractorApi` overload alongside `Any?`, plus `PluginData`, `SitePlugin`, `PluginWrapper`, `PluginManager`, and `RepositoryManager` shims.
+- **Full `MainAPIKt` / `LoadResponse` / `Episode` / `SearchResponse` / `SubtitleFile` upstream alignment:**
+  - Added `ProviderType`, `VPNStatus`, `SimklSyncServices`, `TrailerData`, `NextAiring`, `LiveSearchResponse`, `LiveStreamLoadResponse`, `base64Encode`, `fixTitle`, `getDurationFromString`, `imdbUrlToIdNullable`, `addQuality`, `Episode.addDate(Date?)`, `EpisodeResponse` interface + `addSeasonNames`, `AnimeSearchResponse.addDubStatus`/`addSub`/`addDub`, `newLiveSearchResponse`, `newLiveStreamLoadResponse`, generic `newMovieLoadResponse(..., data: T)`, `newHomePageResponse(MainPageRequest, ...)`, `Score.from10(Float?)`/`from100(Int?)`, `SubtitleFile.headers` mutability, and `Episode` constructor/copy parameter order.
+  - Added `LoadResponse` properties (`contentRating`, `logoUrl`, `comingSoon`, `syncData`, `trailers`, `uniqueUrl`) and companion helpers (`addImdbId`, `addImdbUrl`, `addTMDbId`, `addMalId`, `addAniListId`, `addSimklId`, `addKitsuId`, `get*Id`, `addActorNames`/`addActorsOnly`/`addActorsRole`, `addScore(raw, max)`).
+  - Upgraded `APIHolder` (`AtomicMutableList`, `capitalize`, `addPluginMapping`, `removePluginMapping`, `getApiFromNameNull`, `getApiFromUrlNull`, `getCaptchaToken`), `CommonActivity.showToast`, `MainAPI` metadata/timeout properties and `search(query, page)`.
+- **NiceHttp / Network / Utils / Extractors / MetaProviders / Sync / Subtitles:**
+  - Added `NiceResponse(okhttpResponse, parser)`, `NiceResponse.body`/`textLarge`, `Requests.put`/`delete`, `Session`, `CloudflareKiller.getCookieHeaders`, and `WebViewResolver.Companion.getWebViewUserAgent` + `resolveUsingWebView`.
+  - Added `ExtractorLink` 9-arg ctor, `DrmExtractorLink`, `ExtractorLinkPlayList`, `newDrmExtractorLink`, 3-arg `loadExtractor`, `getPacked`, `getAndUnpack`, `httpsify`, `ExtractorApi.fixUrl`, `DataStore.getDefaultSharedPrefs`/`getFolderName`, `Coroutines`, `AtomicList`/`AtomicMutableList`, `Event`, `MainActivity` event companion, `SubtitleHelper`, `StringUtils`, `UiText`, `UIHelper`, `AppContextUtils`, `DataStoreHelper`, `ParCollectionsKt.runAllAsync`/`apmap`, and `ArchComponentExtKt.safe`/`safeAsync`/`launchSafe`.
+  - Added all 23 missing base extractor shims (`Voe`, `FileMoon`, `FilemoonV2`, `MixDrop`, `MixDropAg`, `Mp4Upload`, `DoodLaExtractor`, `DoodLiExtractor`, `DoodYtExtractor`, `Vidmolyme`, `Vidmolyto`, `Vidmolybiz`, `LuluStream`, `Krakenfiles`, `EmturbovidExtractor`, `OkRuHTTP`, `OkRuSSL`, `VidHidePro3`, `VidHidePro6`, `Upstream`, `StreamSB8`, `Jeniusplay`, `Streamlare`), OpenSSL/CryptoJS `AesHelper`, `TmdbProvider`, `TraktProvider`, and sync/subtitle API shims (`SyncIdName`, `AccountManager`, `AniListApi`, `SubtitleAPI`, `Addic7ed`, `AbstractSubtitleEntities`, `SubtitleResource`).
+- **Missing Third-Party Dependencies/Shims:** Added `com.google.code.gson:gson:2.11.0`, zero-dependency `io.ktor.http` (`Url`, `URLProtocol`, `Parameters`, `CodecsKt`, `HttpUrlEncodedKt`), and `com.fleeksoft.ksoup` wrappers over `org.jsoup`.
+- **CloudstreamPluginHost:** Added `search(query, 1)` fallback and `LiveStreamLoadResponse` handling.
+- **R8/ProGuard Hardening:** Kept `com.lagradost.cloudstream3.**`, `com.lagradost.nicehttp.**`, `kotlinx.coroutines.BuildersKt*`, `kotlinx.coroutines.Job$**`, `kotlinx.coroutines.CompletableJob`, `kotlin.*` packages, `okhttp3.**`, `okio.**`, `org.jsoup.**`, `com.google.gson.**`, `io.ktor.http.**`, `com.fleeksoft.ksoup.**`, and `kotlinx.serialization.**`.
+
+### Changed
+- Bumped `versionCode` to `31`, `versionName` to `1.7.6`.
+- Expanded `CloudstreamHostCompatTest` and `CloudstreamProguardRulesTest`.
+
 ## [v1.7.5] - 2026-12-29
 
 Fixes **`No field Companion of type Lkotlin/Result$Companion;`** when enabling plugins from the **phisher98 Cloudstream repository** (`BanglaPlex`, `Bollyflix`, `Cinefreak`, `Zinkmovies`, and other `.cs3` extensions) in R8-shrunk release builds.

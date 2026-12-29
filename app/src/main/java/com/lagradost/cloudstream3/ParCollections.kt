@@ -13,3 +13,9 @@ suspend fun <A, B> List<A>.amap(f: suspend (A) -> B): List<B> = coroutineScope {
 suspend fun <A, B> List<A>.amapIndexed(f: suspend (index: Int, A) -> B): List<B> = coroutineScope {
     mapIndexed { index, item -> async { f(index, item) } }.awaitAll()
 }
+
+suspend fun runAllAsync(vararg work: suspend () -> Unit) = coroutineScope {
+    work.map { async { runCatching { it() } } }.awaitAll()
+}
+
+suspend fun <A, B> List<A>.apmap(f: suspend (A) -> B): List<B> = amap(f)

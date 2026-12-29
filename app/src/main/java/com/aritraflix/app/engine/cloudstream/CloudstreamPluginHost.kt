@@ -187,7 +187,9 @@ class CloudstreamPluginHost @Inject constructor(
             val cleanQuery = hint.title.trim()
             if (cleanQuery.isBlank()) return@withTimeoutOrNull emptyList()
 
-            val searchResults = runCatching { api.search(cleanQuery) }.getOrNull().orEmpty()
+            val searchResults = runCatching { api.search(cleanQuery) }.getOrNull().orEmpty().ifEmpty {
+                runCatching { api.search(cleanQuery, 1)?.items }.getOrNull().orEmpty()
+            }
             if (searchResults.isEmpty()) return@withTimeoutOrNull emptyList()
 
             val matched = pickBestSearchMatch(searchResults, type, hint) ?: return@withTimeoutOrNull emptyList()
@@ -195,6 +197,7 @@ class CloudstreamPluginHost @Inject constructor(
 
             val targetData: String? = when (loadResponse) {
                 is MovieLoadResponse -> loadResponse.dataUrl
+                is com.lagradost.cloudstream3.LiveStreamLoadResponse -> loadResponse.dataUrl
                 is TvSeriesLoadResponse -> {
                     val eps = loadResponse.episodes
                     val s = hint.seasonNumber

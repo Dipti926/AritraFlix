@@ -13,6 +13,8 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.util.concurrent.TimeUnit
@@ -53,7 +55,20 @@ class NiceResponse(
     val cookies: Map<String, String> = parseSetCookies(okhttpResponse.headers),
     val parser: ResponseParser = JacksonDefaultParser
 ) {
+    constructor(
+        okhttpResponse: Response,
+        parser: ResponseParser = JacksonDefaultParser
+    ) : this(
+        okhttpResponse = okhttpResponse,
+        text = runCatching { okhttpResponse.body?.string().orEmpty() }.getOrDefault(""),
+        parser = parser
+    )
+
     val isSuccessful: Boolean get() = okhttpResponse.isSuccessful
+
+    val body: ResponseBody get() = okhttpResponse.body ?: text.toResponseBody(null)
+
+    val textLarge: String get() = text
 
     val document: Document by lazy { Jsoup.parse(text, url) }
 
@@ -190,6 +205,97 @@ open class Requests @JvmOverloads constructor(
         )
     }
 
+    suspend fun put(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        referer: String? = null,
+        params: Map<String, String> = emptyMap(),
+        cookies: Map<String, String> = emptyMap(),
+        data: Map<String, String> = emptyMap(),
+        files: List<Any> = emptyList(),
+        json: Any? = null,
+        requestBody: RequestBody? = null,
+        allowRedirects: Boolean = true,
+        cacheTime: Int = defaultCacheTime,
+        cacheUnit: TimeUnit = defaultCacheTimeUnit,
+        timeout: Long = defaultTimeOut,
+        interceptor: Interceptor? = null,
+        verify: Boolean = true,
+        responseParser: ResponseParser? = this.responseParser
+    ): NiceResponse {
+        val body = requestBody ?: when {
+            json != null -> {
+                val payload = if (json is String) json else JacksonDefaultParser.writeValueAsString(json)
+                payload.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+            }
+            else -> {
+                FormBody.Builder().apply {
+                    (defaultData + data).forEach { (k, v) -> add(k, v) }
+                }.build()
+            }
+        }
+        return executeRequest(
+            method = "PUT",
+            url = url,
+            headers = headers,
+            referer = referer,
+            params = params,
+            cookies = cookies,
+            data = data,
+            requestBody = body,
+            allowRedirects = allowRedirects,
+            timeout = timeout,
+            interceptor = interceptor,
+            responseParser = responseParser ?: JacksonDefaultParser
+        )
+    }
+
+    suspend fun delete(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        referer: String? = null,
+        params: Map<String, String> = emptyMap(),
+        cookies: Map<String, String> = emptyMap(),
+        data: Map<String, String> = emptyMap(),
+        files: List<Any> = emptyList(),
+        json: Any? = null,
+        requestBody: RequestBody? = null,
+        allowRedirects: Boolean = true,
+        cacheTime: Int = defaultCacheTime,
+        cacheUnit: TimeUnit = defaultCacheTimeUnit,
+        timeout: Long = defaultTimeOut,
+        interceptor: Interceptor? = null,
+        verify: Boolean = true,
+        responseParser: ResponseParser? = this.responseParser
+    ): NiceResponse {
+        val body = requestBody ?: when {
+            json != null -> {
+                val payload = if (json is String) json else JacksonDefaultParser.writeValueAsString(json)
+                payload.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+            }
+            data.isNotEmpty() || defaultData.isNotEmpty() -> {
+                FormBody.Builder().apply {
+                    (defaultData + data).forEach { (k, v) -> add(k, v) }
+                }.build()
+            }
+            else -> null
+        }
+        return executeRequest(
+            method = "DELETE",
+            url = url,
+            headers = headers,
+            referer = referer,
+            params = params,
+            cookies = cookies,
+            data = data,
+            requestBody = body,
+            allowRedirects = allowRedirects,
+            timeout = timeout,
+            interceptor = interceptor,
+            responseParser = responseParser ?: JacksonDefaultParser
+        )
+    }
+
     private suspend fun executeRequest(
         method: String,
         url: String,
@@ -272,3 +378,7 @@ open class Requests @JvmOverloads constructor(
             .build()
     }
 }
+
+open class Session @JvmOverloads constructor(
+    baseClient: OkHttpClient = defaultSharedClient
+) : Requests(baseClient = baseClient)

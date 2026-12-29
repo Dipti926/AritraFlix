@@ -4,6 +4,7 @@ import android.content.Context
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorRegistry
+import java.io.File
 
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
@@ -28,6 +29,10 @@ abstract class Plugin {
         }
     }
 
+    fun registerExtractorAPI(element: ExtractorApi) {
+        ExtractorRegistry.register(element)
+    }
+
     fun registerExtractorAPI(element: Any?) {
         if (element is ExtractorApi) {
             ExtractorRegistry.register(element)
@@ -47,3 +52,38 @@ abstract class BasePlugin : Plugin() {
         load()
     }
 }
+
+data class PluginData @JvmOverloads constructor(
+    val internalName: String = "",
+    val url: String = "",
+    val isOnline: Boolean = true,
+    val filePath: String = "",
+    val version: Int = 1
+)
+
+data class SitePlugin @JvmOverloads constructor(
+    val filePath: String = "",
+    val status: Int = 1,
+    val version: Int = 1,
+    val url: String = "",
+    val internalName: String = ""
+)
+
+data class PluginWrapper(val plugin: Plugin? = null)
+
+object PluginManager {
+    val plugins: MutableMap<String, Plugin> = LinkedHashMap()
+
+    fun getPluginsOnline(): Array<PluginData> = emptyArray()
+
+    fun getPluginPath(context: Context, internalName: String, repositoryUrl: String): File =
+        File(File(context.filesDir, "cloudstream_plugins"), "$internalName.cs3")
+
+    suspend fun loadSinglePlugin(context: Context, path: String): Boolean = false
+
+    fun unloadPlugin(path: String) {
+        plugins.remove(path)
+    }
+}
+
+object RepositoryManager
