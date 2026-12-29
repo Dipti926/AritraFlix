@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.Flow
 
 interface AddonRepository {
     fun observeAddons(): Flow<List<AddonConfig>>
-    suspend fun ensureDefaultAddonSeeded()
     suspend fun addAddon(manifestUrl: String): Result<AddonConfig>
     suspend fun removeAddon(manifestUrl: String)
     suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean)

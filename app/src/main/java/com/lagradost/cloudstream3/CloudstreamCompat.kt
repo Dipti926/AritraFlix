@@ -146,6 +146,45 @@ data class Episode @JvmOverloads constructor(
     var score: Score? = null
 )
 
+enum class ShowStatus {
+    Completed,
+    Ongoing
+}
+
+class CloudStreamApp {
+    companion object {
+        @Volatile
+        @JvmField
+        var context: android.content.Context? = null
+
+        @JvmStatic
+        fun <T> getKey(path: String): T? = com.lagradost.cloudstream3.utils.DataStore.getKey(path)
+
+        @JvmStatic
+        fun <T> getKey(folder: String, path: String): T? =
+            com.lagradost.cloudstream3.utils.DataStore.getKey("$folder/$path")
+
+        @JvmStatic
+        fun <T> getKey(path: String, defVal: T): T =
+            com.lagradost.cloudstream3.utils.DataStore.getKey(path) ?: defVal
+
+        @JvmStatic
+        fun <T> setKey(path: String, value: T) {
+            com.lagradost.cloudstream3.utils.DataStore.setKey(path, value)
+        }
+
+        @JvmStatic
+        fun <T> setKey(folder: String, path: String, value: T) {
+            com.lagradost.cloudstream3.utils.DataStore.setKey("$folder/$path", value)
+        }
+
+        @JvmStatic
+        fun removeKey(path: String) {
+            com.lagradost.cloudstream3.utils.DataStore.removeKey(path)
+        }
+    }
+}
+
 interface LoadResponse {
     var name: String
     var url: String
@@ -161,6 +200,38 @@ interface LoadResponse {
     var actors: List<ActorData>?
     var posterHeaders: Map<String, String>?
     var backgroundPosterUrl: String?
+
+    companion object {
+        @JvmStatic
+        fun LoadResponse.addImdbId(id: String?) {}
+
+        @JvmStatic
+        fun LoadResponse.addTmdbId(id: Int?) {}
+
+        @JvmStatic
+        fun LoadResponse.addActors(actors: List<String>?) {
+            if (actors != null) {
+                this.actors = actors.map { ActorData(Actor(it)) }
+            }
+        }
+
+        @JvmStatic
+        fun LoadResponse.addTrailer(trailerUrl: String?) {}
+
+        @JvmStatic
+        fun LoadResponse.addTrailer(trailerUrls: List<String>?) {}
+
+        @JvmStatic
+        fun LoadResponse.addScore(raw: String?) {
+            this.score = Score.from10(raw)
+        }
+
+        @JvmStatic
+        fun LoadResponse.addDuration(input: String?) {
+            val mins = input?.filter { it.isDigit() }?.toIntOrNull()
+            if (mins != null && mins > 0) this.duration = mins
+        }
+    }
 }
 
 open class MovieLoadResponse @JvmOverloads constructor(

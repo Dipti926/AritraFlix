@@ -83,7 +83,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAddonApi(client: OkHttpClient): AddonApi = Retrofit.Builder()
-        .baseUrl("https://catalog.nuvio.tv/")
+        .baseUrl("https://localhost/")
         .client(client)
         .build()
         .create(AddonApi::class.java)

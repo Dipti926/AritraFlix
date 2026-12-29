@@ -93,12 +93,20 @@ class CloudstreamJsonParserTest {
             CloudstreamJsonParser.normalizeInputUrl("https://github.com/owner/repo/blob/builds/repo.json")
         )
         assertEquals(
+            "https://raw.githubusercontent.com/owner/repo/builds/repo.json",
+            CloudstreamJsonParser.normalizeInputUrl("cloudstreamrepo://raw.githubusercontent.com/owner/repo/builds/repo.json")
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/owner/repo/builds/repo.json",
+            CloudstreamJsonParser.normalizeInputUrl("CloudstreamRepo://raw.githubusercontent.com/owner/repo/builds/repo.json")
+        )
+        assertEquals(
             "https://example.com/manifest.json",
             CloudstreamJsonParser.normalizeInputUrl("stremio://example.com/manifest.json#frag")
         )
         assertTrue(CloudstreamJsonParser.isDirectCs3Url("https://example.com/builds/Sample.cs3"))
         assertTrue(CloudstreamJsonParser.isDirectCs3Url("https://example.com/builds/Sample.cs3?v=47"))
-        assertFalse(CloudstreamJsonParser.isDirectCs3Url("https://catalog.nuvio.tv/manifest.json"))
+        assertFalse(CloudstreamJsonParser.isDirectCs3Url("https://example.com/manifest.json"))
     }
 
     @Test

@@ -44,11 +44,16 @@ object CloudstreamJsonParser {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val githubBlobRegex = Regex("""^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$""", RegexOption.IGNORE_CASE)
 
-    /** Normalizes `stremio://` links and GitHub `/blob/` links to direct raw HTTP(S) URLs. */
+    /** Normalizes `cloudstreamrepo://`, `stremio://`, and GitHub `/blob/` links to direct raw HTTP(S) URLs. */
     fun normalizeInputUrl(rawUrl: String): String {
         var clean = rawUrl.trim().substringBefore('#')
-        if (clean.startsWith("stremio://", ignoreCase = true)) {
-            clean = "https://" + clean.substring("stremio://".length)
+        when {
+            clean.startsWith("cloudstreamrepo://", ignoreCase = true) -> {
+                clean = "https://" + clean.substring("cloudstreamrepo://".length)
+            }
+            clean.startsWith("stremio://", ignoreCase = true) -> {
+                clean = "https://" + clean.substring("stremio://".length)
+            }
         }
         val blob = githubBlobRegex.matchEntire(clean)
         if (blob != null) {

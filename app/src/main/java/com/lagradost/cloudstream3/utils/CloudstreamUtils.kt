@@ -60,3 +60,48 @@ object AppUtils {
     inline fun <reified T : Any> tryParseJson(text: String?): T? =
         if (text.isNullOrBlank()) null else JacksonDefaultParser.parseSafe(text, T::class)
 }
+
+open class ExtractorApi {
+    open val name: String = "Extractor"
+    open val mainUrl: String = ""
+    open val requiresReferer: Boolean = false
+
+    open suspend fun getUrl(url: String, referer: String? = null): List<ExtractorLink>? = null
+
+    open suspend fun getUrl(
+        url: String,
+        referer: String? = null,
+        subtitleCallback: (com.lagradost.cloudstream3.SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ) {
+        getUrl(url, referer)?.forEach(callback)
+    }
+}
+
+object DataStore {
+    private val memory = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    @Suppress("UNCHECKED_CAST")
+    @JvmStatic
+    fun <T> getKey(path: String): T? = memory[path] as? T
+
+    @Suppress("UNCHECKED_CAST")
+    @JvmStatic
+    fun <T> getKey(folder: String, path: String): T? = memory["$folder/$path"] as? T
+
+    @JvmStatic
+    fun <T> setKey(path: String, value: T) {
+        if (value == null) memory.remove(path) else memory[path] = value
+    }
+
+    @JvmStatic
+    fun <T> setKey(folder: String, path: String, value: T) {
+        setKey("$folder/$path", value)
+    }
+
+    @JvmStatic
+    fun removeKey(path: String) {
+        memory.remove(path)
+    }
+}
+

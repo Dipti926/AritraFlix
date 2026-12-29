@@ -9,6 +9,7 @@ import com.aritraflix.app.domain.model.StreamKind
 import com.aritraflix.app.domain.model.StreamMediaHint
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.MovieSearchResponse
@@ -16,6 +17,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.nicehttp.Requests
 import dalvik.system.DexClassLoader
@@ -25,17 +27,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.lang.reflect.InvocationTargetException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.ZipFile
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,6 +41,7 @@ data class LoadedCs3Plugin(
     val pluginId: String,
     val localFile: File,
     val version: Int,
+    val pluginInstance: Plugin?,
     val apis: List<MainAPI>
 )
 
@@ -53,8 +52,7 @@ data class LoadedCs3Plugin(
 @Singleton
 class CloudstreamPluginHost @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient,
-    private val json: Json
+    private val okHttpClient: OkHttpClient
 ) {
     private val pluginsDir: File by lazy {
         File(context.filesDir, "cloudstream_plugins").apply { mkdirs() }
@@ -67,9 +65,10 @@ class CloudstreamPluginHost @Inject constructor(
 
     init {
         Requests.defaultSharedClient = okHttpClient
+        CloudStreamApp.context = context.applicationContext
     }
 
-    /** Downloads a `.cs3` archive, validates ZIP integrity, marks read-only (API 34+), and loads providers. */
+    /** Downloads a `.cs3` archive, validates ZIP/DEX integrity, marks read-only (API 34+), and loads providers. */
     suspend fun installAndDiscover(plugin: CloudstreamPluginConfig): Result<Pair<File, List<CloudstreamProviderConfig>>> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -79,33 +78,42 @@ class CloudstreamPluginHost @Inject constructor(
                 // Remove stale versions for this plugin
                 pluginsDir.listFiles()?.forEach { f ->
                     if (f.name.startsWith("${safeKey}_v") && f.name != targetFile.name) {
-                        runCatching { f.delete() }
+                        runCatching { f.setWritable(true); f.delete() }
                     }
                 }
 
                 if (!targetFile.exists() || targetFile.length() == 0L) {
                     val tmpFile = File(pluginsDir, "${safeKey}_v${plugin.version}.tmp")
-                    val req = Request.Builder()
-                        .url(plugin.pluginUrl)
-                        .header("User-Agent", "AritraFlix-CloudstreamHost/1.0")
-                        .build()
-                    okHttpClient.newCall(req).execute().use { res ->
-                        if (!res.isSuccessful) {
-                            error("Failed to download ${plugin.name} (HTTP ${res.code}).")
+                    try {
+                        val req = Request.Builder()
+                            .url(plugin.pluginUrl)
+                            .header("User-Agent", "AritraFlix-CloudstreamHost/1.0")
+                            .build()
+                        okHttpClient.newCall(req).execute().use { res ->
+                            if (!res.isSuccessful) {
+                                error("Failed to download ${plugin.name} (HTTP ${res.code}).")
+                            }
+                            val bytes = res.body?.bytes() ?: error("Empty response body for ${plugin.name}.")
+                            if (bytes.isEmpty()) error("Downloaded plugin ${plugin.name} is empty.")
+                            verifyFileHashIfPresent(bytes, plugin.fileHash, plugin.name)
+                            tmpFile.writeBytes(bytes)
                         }
-                        val bytes = res.body?.bytes() ?: error("Empty response body for ${plugin.name}.")
-                        if (bytes.isEmpty()) error("Downloaded plugin ${plugin.name} is empty.")
-                        verifyFileHashIfPresent(bytes, plugin.fileHash, plugin.name)
-                        tmpFile.writeBytes(bytes)
-                    }
-                    // Validate archive contains manifest.json and classes.dex before promoting
-                    validateCs3Zip(tmpFile, plugin.name)
-                    if (targetFile.exists()) {
-                        runCatching { targetFile.setWritable(true); targetFile.delete() }
-                    }
-                    if (!tmpFile.renameTo(targetFile)) {
-                        tmpFile.copyTo(targetFile, overwrite = true)
-                        tmpFile.delete()
+                        // Inspect ZIP + classes.dex + manifest.json BEFORE promoting to read-only storage
+                        Cs3ArchiveInspector.inspect(tmpFile)
+                        if (targetFile.exists()) {
+                            runCatching { targetFile.setWritable(true); targetFile.delete() }
+                        }
+                        if (!tmpFile.renameTo(targetFile)) {
+                            tmpFile.copyTo(targetFile, overwrite = true)
+                            tmpFile.delete()
+                        }
+                    } catch (e: InvalidCs3ArchiveException) {
+                        deleteQuietly(tmpFile)
+                        deleteQuietly(targetFile)
+                        throw e
+                    } catch (t: Throwable) {
+                        deleteQuietly(tmpFile)
+                        throw t
                     }
                 }
 
@@ -113,7 +121,12 @@ class CloudstreamPluginHost @Inject constructor(
                 targetFile.setReadOnly()
 
                 loadedCache.remove(plugin.pluginId)
-                val loaded = loadPluginInternal(plugin.pluginId, targetFile, plugin.version)
+                val loaded = try {
+                    loadPluginInternal(plugin.pluginId, targetFile, plugin.version)
+                } catch (e: InvalidCs3ArchiveException) {
+                    deleteQuietly(targetFile)
+                    throw e
+                }
                 val existingStates = plugin.providers.associate { it.className to it.isEnabled }
                 val providers = loaded.apis.map { api ->
                     val cls = api.javaClass.name
@@ -148,22 +161,15 @@ class CloudstreamPluginHost @Inject constructor(
         }
 
     fun unloadPlugin(pluginId: String, localPath: String? = null) {
-        loadedCache.remove(pluginId)
+        val removed = loadedCache.remove(pluginId)
+        runCatching { removed?.pluginInstance?.beforeUnload() }
         val safeKey = sanitizeFileName(pluginId)
         pluginsDir.listFiles()?.forEach { f ->
             if (f.name.startsWith("${safeKey}_v")) {
-                runCatching { f.setWritable(true); f.delete() }
+                deleteQuietly(f)
             }
         }
-        localPath?.let { p ->
-            runCatching {
-                val f = File(p)
-                if (f.exists()) {
-                    f.setWritable(true)
-                    f.delete()
-                }
-            }
-        }
+        localPath?.let { p -> deleteQuietly(File(p)) }
     }
 
     /**
@@ -293,42 +299,122 @@ class CloudstreamPluginHost @Inject constructor(
                     return@withLock existing
                 }
             }
-            val manifestRaw = ZipFile(file).use { zip ->
-                val entry = zip.getEntry("manifest.json")
-                    ?: error("Plugin archive missing manifest.json.")
-                zip.getInputStream(entry).bufferedReader().use { it.readText() }
-            }
-            val manifestObj = json.parseToJsonElement(manifestRaw).jsonObject
-            val pluginClassName = manifestObj["pluginClassName"]?.jsonPrimitive?.contentOrNull?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?: error("Plugin manifest missing 'pluginClassName'.")
 
-            val dexLoader = DexClassLoader(
-                file.absolutePath,
-                optimizedDir.absolutePath,
-                null,
-                context.classLoader
-            )
-            val clazz = dexLoader.loadClass(pluginClassName)
-            val instance = clazz.getDeclaredConstructor().newInstance()
-            if (instance !is Plugin) {
-                error("Class $pluginClassName is not a valid Cloudstream3 Plugin.")
+            // Always inspect ZIP & manifest.json before creating DexClassLoader (never guess class names)
+            val archiveInfo = Cs3ArchiveInspector.inspect(file)
+            val candidates = archiveInfo.candidateClasses
+            if (candidates.isEmpty()) {
+                throw InvalidCs3ArchiveException("Invalid plugin archive: no loadable plugin or provider class found.")
             }
-            instance.load(context.applicationContext)
-            val loaded = LoadedCs3Plugin(
-                pluginId = pluginId,
-                localFile = file,
-                version = version,
-                apis = instance.registeredApis.toList()
+
+            // Enforce Android 14+ W^X read-only requirement before passing file to DexClassLoader
+            file.setReadOnly()
+            optimizedDir.mkdirs()
+
+            val dexLoader = try {
+                DexClassLoader(
+                    file.absolutePath,
+                    optimizedDir.absolutePath,
+                    null,
+                    context.classLoader
+                )
+            } catch (e: SecurityException) {
+                throw IllegalStateException("Android blocked loading plugin (read-only check failed): ${e.message}", e)
+            } catch (t: Throwable) {
+                throw InvalidCs3ArchiveException("Invalid plugin archive: ${t.message ?: "DEX load failed"}", t)
+            }
+
+            var lastError: Throwable? = null
+            for (className in candidates) {
+                val result = runCatching {
+                    tryInstantiateCandidate(pluginId, file, version, dexLoader, className)
+                }
+                val loaded = result.getOrNull()
+                if (loaded != null) {
+                    loadedCache[pluginId] = loaded
+                    return@withLock loaded
+                }
+                result.exceptionOrNull()?.let { lastError = it }
+            }
+
+            throw lastError ?: IllegalStateException(
+                "Incompatible plugin: could not load ${candidates.first()}."
             )
-            loadedCache[pluginId] = loaded
-            loaded
         }
 
-    private fun validateCs3Zip(file: File, pluginName: String) {
-        ZipFile(file).use { zip ->
-            if (zip.getEntry("manifest.json") == null || zip.getEntry("classes.dex") == null) {
-                error("Downloaded file for $pluginName is not a valid Cloudstream .cs3 plugin.")
+    private fun tryInstantiateCandidate(
+        pluginId: String,
+        file: File,
+        version: Int,
+        dexLoader: DexClassLoader,
+        className: String
+    ): LoadedCs3Plugin? {
+        return try {
+            val clazz = dexLoader.loadClass(className)
+            val ctor = clazz.getDeclaredConstructor()
+            ctor.isAccessible = true
+            val instance = ctor.newInstance()
+            when (instance) {
+                is BasePlugin -> {
+                    val loadError = runCatching { instance.load() }.exceptionOrNull()
+                    if (instance.registeredApis.isEmpty() && loadError != null) {
+                        // Retry legacy load(context) signature if present
+                        runCatching { instance.load(context.applicationContext) }
+                    }
+                    if (instance.registeredApis.isEmpty() && loadError != null) {
+                        throw loadError
+                    }
+                    LoadedCs3Plugin(
+                        pluginId = pluginId,
+                        localFile = file,
+                        version = version,
+                        pluginInstance = instance,
+                        apis = instance.registeredApis.toList()
+                    )
+                }
+                is Plugin -> {
+                    val loadError = runCatching { instance.load(context.applicationContext) }.exceptionOrNull()
+                    if (instance.registeredApis.isEmpty() && loadError != null) {
+                        throw loadError
+                    }
+                    LoadedCs3Plugin(
+                        pluginId = pluginId,
+                        localFile = file,
+                        version = version,
+                        pluginInstance = instance,
+                        apis = instance.registeredApis.toList()
+                    )
+                }
+                is MainAPI -> LoadedCs3Plugin(
+                    pluginId = pluginId,
+                    localFile = file,
+                    version = version,
+                    pluginInstance = null,
+                    apis = listOf(instance)
+                )
+                else -> null
+            }
+        } catch (e: ClassNotFoundException) {
+            throw IllegalStateException("Plugin class not found: $className", e)
+        } catch (e: NoClassDefFoundError) {
+            throw IllegalStateException("Incompatible plugin dependency: ${e.message ?: className}", e)
+        } catch (e: SecurityException) {
+            throw IllegalStateException("Security restriction loading $className: ${e.message}", e)
+        } catch (e: NoSuchMethodException) {
+            throw IllegalStateException("Plugin missing default constructor: $className", e)
+        } catch (e: InvocationTargetException) {
+            val cause = e.cause ?: e
+            throw IllegalStateException("Plugin failed to initialize: ${cause.message ?: cause.javaClass.simpleName}", cause)
+        } catch (t: Throwable) {
+            throw IllegalStateException("Incompatible plugin ($className): ${t.message ?: t.javaClass.simpleName}", t)
+        }
+    }
+
+    private fun deleteQuietly(file: File) {
+        runCatching {
+            if (file.exists()) {
+                file.setWritable(true)
+                file.delete()
             }
         }
     }

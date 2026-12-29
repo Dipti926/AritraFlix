@@ -2,6 +2,34 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.3] - 2026-12-29
+
+Removes **all built-in add-ons, default catalogs, and hardcoded fallback sources** so fresh installs start completely clean, fixes **`ClassNotFoundException`** when loading modern Cloudstream3 `.cs3` plugins (such as `com.phisher98.AllMovieLandProviderPlugin`), and fixes vertical wrapping on plugin card badges.
+
+### Removed
+- **Zero Built-In Add-ons, Catalogs, or Fallbacks:**
+  - Removed default `Nuvio Catalog` seeding (`ensureDefaultAddonSeeded`, `DEFAULT_HOME_CATALOG_*`), `PUBLIC_CINEMETA_BASE_URL` search/metadata fallbacks, and `PUBLIC_OPENSUBTITLES_V3_BASE_URL` subtitle fallback from `Constants`, `AddonRepository`, `AddonRepositoryImpl`, and `AddonsViewModel`.
+  - Replaced `AppModule`'s Retrofit `AddonApi` base URL placeholder with `https://localhost/`.
+  - Removed the `DEFAULT` badge restriction so every user-added add-on can be deleted cleanly, clearing stale home/meta/search/stream caches.
+  - Added a friendly empty-state card in **Add-ons** and updated the **Home** empty message inviting users to manually paste `https://`, `cloudstreamrepo://`, `stremio://`, `repo.json`, `plugins.json`, or `.cs3` URLs.
+
+### Fixed
+- **Cloudstream3 `.cs3` `ClassNotFoundException` (`BasePlugin` + `Cs3ArchiveInspector`):**
+  - Added `com.lagradost.cloudstream3.plugins.BasePlugin` (with 0-arg `load()` bridging `Plugin`), `ShowStatus`, `CloudStreamApp`, `LoadResponse.Companion`, `ExtractorApi`, `DataStore`, and common extractor base shims (`ByseSX`, `Filesim`, `PixelDrain`, `StreamSB`, `StreamWishExtractor`, `VidHidePro`, `VidStack`, `Vidmoly`) so modern plugins (including `AllMovieLandProvider` v31) load cleanly without `ClassNotFoundException` or `NoClassDefFoundError`.
+  - Added pure JVM-testable `Cs3ArchiveInspector`: validates `classes.dex` exists and has valid DEX magic bytes inside `ZipFile(pluginFile)` (deleting invalid/corrupted files and returning `"Invalid plugin archive"`), extracts the exact `pluginClassName` from `manifest.json` (never guessing or appending `Plugin`), and falls back to pure `classes.dex` header parsing only when `manifest.json` omits it.
+  - Enforced Android 14+ (API 34+) W^X read-only rule (`setReadOnly()`) before `DexClassLoader`, using `context.codeCacheDir` and `context.classLoader`.
+  - Wrapped class loading/instantiation in defensive `try/catch` blocks (`ClassNotFoundException`, `NoClassDefFoundError`, `SecurityException`, `NoSuchMethodException`, `InvocationTargetException`, `Throwable`) and surfaced neat per-plugin `"Load error"` badges in **Add-ons** without crashing or blocking other plugins.
+  - Supported `BasePlugin` (`load()`), legacy `Plugin` (`load(context)`), and direct `MainAPI` classes; added `cloudstreamrepo://` normalization in `CloudstreamJsonParser` and `AddonsViewModel`.
+  - Called `beforeUnload()` safely when removing a repository and verified cached `.cs3` / `.tmp` files and database entries are deleted cleanly.
+- **Plugin Card Badge Wrap:** Added `Modifier.weight(1f, fill = false)` on plugin names and `maxLines = 1, softWrap = false` with tighter `4.dp` horizontal padding in `AddonBadgePill` so language tags (e.g., `HI`) next to version tags (e.g., `v31`) always render cleanly on one line.
+
+### Added
+- Unit tests in `Cs3ArchiveInspectorTest` (manifest extraction, DEX fallback scan, missing `classes.dex`, corrupt ZIP) and `cloudstreamrepo://` normalization test in `CloudstreamJsonParserTest`.
+
+### Changed
+- Bumped `versionCode` to `28`, `versionName` to `1.7.3`.
+- Updated `README.md` and `docs/index.html` references to `v1.7.3`.
+
 ## [v1.7.2] - 2026-12-29
 
 Removes the built-in **NetMirror** provider completely so **zero streaming providers are built into the app**, hardens the universal **Add-ons & Repository** installer for any **Nuvio, Stremio, Cloudstream, GitHub, HTTPS, or bundle add-on/plugin**, and polishes the **GPU-composited, battery-friendly animation engine** — keeping APK size well **under 50 MB** with zero broken features.

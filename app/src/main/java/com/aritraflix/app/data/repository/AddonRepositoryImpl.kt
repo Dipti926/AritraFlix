@@ -1,6 +1,5 @@
 package com.aritraflix.app.data.repository
 
-import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
 import com.aritraflix.app.core.PosterUrlResolver
 import com.aritraflix.app.data.local.AddonDao
@@ -106,31 +105,18 @@ class AddonRepositoryImpl @Inject constructor(
         homeCatalogCache.load()
 
     override fun observeHomeCatalogRowsProgressive(): Flow<List<CatalogRow>> = channelFlow {
-        ensureDefaultAddonSeeded()
         val enabled = addonDao.getAll()
             .filter { it.isEnabled }
             .mapNotNull { it.toDomainOrNull() }
             .filter { it.manifest.supportsCatalog }
 
-        val hydrated = enabled.map { config ->
-            if (config.isDefault && config.manifest.catalogs.isEmpty()) {
-                val fresh = runCatching { fetchManifestFromNetwork(config.manifestUrl) }.getOrNull()
-                if (fresh != null) {
-                    addonDao.upsert(
-                        AddonEntity(
-                            manifestUrl = config.manifestUrl,
-                            manifestJson = json.encodeToString(fresh),
-                            isEnabled = config.isEnabled,
-                            sortOrder = config.sortOrder,
-                            isDefault = config.isDefault
-                        )
-                    )
-                    config.copy(manifest = fresh)
-                } else config
-            } else config
+        if (enabled.isEmpty()) {
+            homeCatalogCache.save(emptyList())
+            send(emptyList())
+            return@channelFlow
         }
 
-        val orderedTargets = hydrated.flatMap { addon ->
+        val orderedTargets = enabled.flatMap { addon ->
             addon.manifest.catalogs.take(10).mapIndexed { catIdx, cat ->
                 Triple(addon, cat, catIdx)
             }
@@ -184,33 +170,14 @@ class AddonRepositoryImpl @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun ensureDefaultAddonSeeded() = withContext(Dispatchers.IO) {
-        if (addonDao.count() > 0) return@withContext
-        val defaultUrl = Constants.DEFAULT_HOME_CATALOG_URL
-        val fetched = runCatching { fetchManifestFromNetwork(defaultUrl) }.getOrNull()
-        val manifest = fetched ?: AddonManifest(
-            id = Constants.DEFAULT_HOME_CATALOG_ID,
-            name = Constants.DEFAULT_HOME_CATALOG_NAME,
-            version = "1.0.0",
-            description = "Default Nuvio home catalog add-on.",
-            resources = listOf("catalog", "meta"),
-            types = listOf("movie", "series")
-        )
-        addonDao.upsert(
-            AddonEntity(
-                manifestUrl = defaultUrl,
-                manifestJson = json.encodeToString(manifest),
-                isEnabled = true,
-                sortOrder = 0,
-                isDefault = true
-            )
-        )
-    }
-
     override suspend fun addAddon(manifestUrl: String): Result<AddonConfig> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = FormatUtils.normalizeManifestUrl(manifestUrl)
-            require(normalized.startsWith("https://", true) || normalized.startsWith("http://127.0.0.1")) {
+            require(
+                normalized.startsWith("https://", true) ||
+                    normalized.startsWith("http://127.0.0.1") ||
+                    normalized.startsWith("http://localhost")
+            ) {
                 "Only HTTPS add-on manifest URLs are supported."
             }
             val manifest = fetchManifestFromNetwork(normalized)
@@ -240,6 +207,11 @@ class AddonRepositoryImpl @Inject constructor(
         addonDao.delete(manifestUrl)
         streamCache.clear()
         searchCache.clear()
+        metaCache.clear()
+        val remaining = addonDao.getAll().filter { it.isEnabled }
+        if (remaining.isEmpty()) {
+            homeCatalogCache.save(emptyList())
+        }
     }
 
     override suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean) = withContext(Dispatchers.IO) {
@@ -340,9 +312,6 @@ class AddonRepositoryImpl @Inject constructor(
                 .map { cat -> addon to cat }
         }
         val tmdbActive = tmdbService.isEnrichmentActive()
-        val hasAnyCinemetaTarget = searchableTargets.any { (addon, _) ->
-            addon.baseUrl.contains("cinemeta", ignoreCase = true)
-        }
 
         val emitRankedBatch: suspend (List<CatalogItem>) -> Unit = { incoming ->
             if (incoming.isNotEmpty()) {
@@ -369,19 +338,6 @@ class AddonRepositoryImpl @Inject constructor(
                 launch {
                     val tmdbResults = tmdbService.searchMulti(clean)
                     emitRankedBatch(tmdbResults)
-                }
-            }
-
-            // Always include Cinemeta search when no enabled addon exposes a searchable catalog (e.g. default Nuvio)
-            if (searchableTargets.isEmpty() || !hasAnyCinemetaTarget) {
-                listOf("movie", "series").forEach { mediaType ->
-                    launch {
-                        val url = "${Constants.PUBLIC_CINEMETA_BASE_URL}/catalog/$mediaType/top/search=$encoded.json"
-                        val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-                        if (raw.isBlank()) return@launch
-                        val items = AddonJsonParser.parseCatalog(raw, "${Constants.PUBLIC_CINEMETA_BASE_URL}/manifest.json")
-                        emitRankedBatch(items)
-                    }
                 }
             }
         }
@@ -448,13 +404,7 @@ class AddonRepositoryImpl @Inject constructor(
             tmdbDto = tmdbService.fetchFullDetails(type, id, imdbId = null, tmdbId = explicitTmdbId)
             val discoveredImdb = PosterUrlResolver.extractImdbId(tmdbDto?.externalIds?.imdbId)
             baseDetails = if (discoveredImdb != null) {
-                val addonMeta = fetchAddonMeta(type, discoveredImdb, ordered, preferredAddonUrl)
-                if (addonMeta != null && !needsCinemetaFill(addonMeta)) {
-                    addonMeta
-                } else {
-                    val cinemeta = fetchCinemetaMeta(type, discoveredImdb)
-                    TmdbMetadataMerger.mergeAddonFallback(addonMeta, cinemeta)
-                }
+                fetchAddonMeta(type, discoveredImdb, ordered, preferredAddonUrl)
             } else null
         } else {
             // Fetch addon metadata and full TMDB details concurrently
@@ -467,18 +417,6 @@ class AddonRepositoryImpl @Inject constructor(
                 }
                 baseDetails = addonDeferred.await()
                 tmdbDto = tmdbDeferred.await()
-            }
-
-            // Fill missing fields (Director, Runtime, Content Rating, Cast, Seasons) via Cinemeta fallback
-            val currentBase = baseDetails
-            val currentTmdb = tmdbDto
-            val effectiveImdb = PosterUrlResolver.extractImdbId(currentBase?.imdbId)
-                ?: explicitImdbId
-                ?: PosterUrlResolver.extractImdbId(currentTmdb?.externalIds?.imdbId)
-            val usedCinemetaAlready = currentBase?.sourceProvider.equals("Cinemeta", ignoreCase = true)
-            if (effectiveImdb != null && !usedCinemetaAlready && (currentBase == null || needsCinemetaFill(currentBase))) {
-                val cinemeta = fetchCinemetaMeta(type, effectiveImdb)
-                baseDetails = TmdbMetadataMerger.mergeAddonFallback(currentBase, cinemeta)
             }
         }
 
@@ -514,15 +452,6 @@ class AddonRepositoryImpl @Inject constructor(
         enriched
     }
 
-    private fun needsCinemetaFill(details: MediaDetails): Boolean =
-        details.director.isEmpty() ||
-            details.runtimeMinutes == null ||
-            details.runtimeMinutes <= 0 ||
-            details.description.isBlank() ||
-            details.cast.isEmpty() ||
-            details.contentRating.isNullOrBlank() ||
-            (details.type == MediaType.SERIES && details.seasons.isEmpty())
-
     private suspend fun fetchAddonMeta(
         type: MediaType,
         id: String,
@@ -549,12 +478,6 @@ class AddonRepositoryImpl @Inject constructor(
             }
         }
         return found
-    }
-
-    private suspend fun fetchCinemetaMeta(type: MediaType, imdbId: String): MediaDetails? {
-        val url = "${Constants.PUBLIC_CINEMETA_BASE_URL}/meta/${type.apiValue}/${encodeSeg(imdbId)}.json"
-        val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-        return if (raw.isNotBlank()) AddonJsonParser.parseMeta(raw, "Cinemeta") else null
     }
 
     override fun getCachedStreams(type: MediaType, id: String): List<StreamSource>? {
@@ -727,16 +650,7 @@ class AddonRepositoryImpl @Inject constructor(
             }.awaitAll().flatten()
         }
 
-        val hasOpenSubtitlesAddon = enabled.any { it.manifestUrl.contains("opensubtitles", ignoreCase = true) }
-        val fallbackOpenSubs = if (fromAddons.isEmpty() && !hasOpenSubtitlesAddon && id.startsWith("tt", ignoreCase = true)) {
-            val url = "${Constants.PUBLIC_OPENSUBTITLES_V3_BASE_URL}/subtitles/${type.apiValue}/${encodeSeg(id)}.json"
-            val raw = runCatching { getText(url) }.getOrNull().orEmpty()
-            if (raw.isBlank()) emptyList() else AddonJsonParser.parseSubtitles(raw, "OpenSubtitles")
-        } else {
-            emptyList()
-        }
-
-        (fromAddons + fallbackOpenSubs).distinctBy { it.url }
+        fromAddons.distinctBy { it.url }
     }
 
     private suspend fun fetchManifestFromNetwork(manifestUrl: String): AddonManifest {

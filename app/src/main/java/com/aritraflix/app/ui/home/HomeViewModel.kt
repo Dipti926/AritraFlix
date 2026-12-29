@@ -277,7 +277,7 @@ class HomeViewModel @Inject constructor(
                 _uiState.value = HomeUiState(
                     isLoading = false,
                     isRefreshing = false,
-                    errorMessage = "No catalog rows loaded yet. Check your Add-ons or connection."
+                    errorMessage = "No catalogs yet. Open Add-ons to paste your own repository, add-on, or .cs3 URL."
                 )
             } else {
                 _uiState.value = _uiState.value.copy(isLoading = false, isRefreshing = false)

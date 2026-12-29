@@ -101,7 +101,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                         onValueChange = viewModel::onInputChanged,
                         placeholder = {
                             Text(
-                                "Add-on, repo, plugin list, or .cs3 URL",
+                                "https://, cloudstreamrepo://, stremio://, or .cs3",
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -146,7 +146,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Supports any Nuvio, Stremio, Cloudstream (.json / plugins.json / .cs3), GitHub, HTTPS add-on, or multi-add-on repository bundle — with individual provider toggles.",
+                    text = "Zero built-in add-ons or plugins. Paste your own https://, cloudstreamrepo://, stremio://, repo.json, plugins.json, or .cs3 URL.",
                     style = MaterialTheme.typography.bodyMedium,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -160,6 +160,12 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (repos.isEmpty() && addons.isEmpty()) {
+                    item(key = "empty_addons", contentType = "empty_state") {
+                        EmptyAddonsCard()
+                    }
+                }
+
                 if (repos.isNotEmpty()) {
                     item(key = "cs3_header", contentType = "section_header") {
                         Text(
@@ -181,6 +187,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                             isRefreshing = repo.repoUrl in state.refreshingRepoUrls,
                             expandedPluginIds = state.expandedPluginIds,
                             busyPluginIds = state.busyPluginIds,
+                            pluginErrors = state.pluginErrors,
                             searchQuery = state.repoSearchQueries[repo.repoUrl].orEmpty(),
                             onToggleExpand = { viewModel.toggleRepoExpanded(repo.repoUrl) },
                             onToggleRepoEnabled = { viewModel.toggleRepoEnabled(repo.repoUrl, it) },
@@ -220,22 +227,13 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = addon.manifest.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (addon.isDefault) {
-                                            AddonBadgePill(
-                                                text = "DEFAULT",
-                                                bg = tokens.primary.copy(alpha = 0.22f),
-                                                fg = tokens.primary
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = addon.manifest.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         text = addon.manifestUrl,
                                         fontSize = 11.sp,
@@ -284,14 +282,56 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                                         tint = if (idx < addons.lastIndex) MaterialTheme.colorScheme.onSurface else tokens.outlineVariant
                                     )
                                 }
-                                if (!addon.isDefault) {
-                                    IconButton(onClick = { viewModel.remove(addon.manifestUrl) }) {
-                                        Icon(Icons.Rounded.Delete, "Remove", tint = MaterialTheme.colorScheme.error)
-                                    }
+                                IconButton(onClick = { viewModel.remove(addon.manifestUrl) }) {
+                                    Icon(Icons.Rounded.Delete, "Remove", tint = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyAddonsCard() {
+    val tokens = LocalAritraTheme.current
+    AritraSurfaceCard(
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "No add-ons or repositories yet",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "AritraFlix ships with zero built-in streaming providers, catalogs, or plugins. Paste your own URL above to get started.",
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("https://", "cloudstreamrepo://", "stremio://", "repo.json", "plugins.json", ".cs3").forEach { tag ->
+                    AddonBadgePill(
+                        text = tag,
+                        bg = tokens.primary.copy(alpha = 0.16f),
+                        fg = tokens.primary
+                    )
                 }
             }
         }
@@ -305,6 +345,7 @@ private fun CloudstreamRepoCard(
     isRefreshing: Boolean,
     expandedPluginIds: Set<String>,
     busyPluginIds: Set<String>,
+    pluginErrors: Map<String, String>,
     searchQuery: String,
     onToggleExpand: () -> Unit,
     onToggleRepoEnabled: (Boolean) -> Unit,
@@ -477,6 +518,7 @@ private fun CloudstreamRepoCard(
                                 plugin = plugin,
                                 isBusy = plugin.pluginId in busyPluginIds,
                                 isExpanded = plugin.pluginId in expandedPluginIds,
+                                errorMessage = pluginErrors[plugin.pluginId],
                                 onToggleExpand = { onTogglePluginExpanded(plugin.pluginId) },
                                 onToggleEnabled = { onTogglePluginEnabled(plugin.pluginId, it) },
                                 onToggleProvider = { cls, en -> onToggleProviderEnabled(plugin.pluginId, cls, en) },
@@ -504,6 +546,7 @@ private fun CloudstreamPluginRow(
     plugin: CloudstreamPluginConfig,
     isBusy: Boolean,
     isExpanded: Boolean,
+    errorMessage: String?,
     onToggleExpand: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleProvider: (String, Boolean) -> Unit,
@@ -515,7 +558,11 @@ private fun CloudstreamPluginRow(
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
             0.8.dp,
-            if (plugin.isEnabled) NetflixGreen.copy(alpha = 0.42f) else tokens.outlineVariant
+            when {
+                errorMessage != null -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                plugin.isEnabled -> NetflixGreen.copy(alpha = 0.42f)
+                else -> tokens.outlineVariant
+            }
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -524,7 +571,7 @@ private fun CloudstreamPluginRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = plugin.name,
@@ -532,7 +579,8 @@ private fun CloudstreamPluginRow(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         AddonBadgePill(
                             text = "v${plugin.version}",
@@ -557,7 +605,7 @@ private fun CloudstreamPluginRow(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (plugin.tvTypes.isNotEmpty() || plugin.isInstalled) {
+                    if (plugin.tvTypes.isNotEmpty() || plugin.isInstalled || errorMessage != null) {
                         Spacer(Modifier.height(4.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -577,7 +625,24 @@ private fun CloudstreamPluginRow(
                                     fg = NetflixGreen
                                 )
                             }
+                            if (errorMessage != null) {
+                                AddonBadgePill(
+                                    text = "Load error",
+                                    bg = MaterialTheme.colorScheme.error.copy(alpha = 0.18f),
+                                    fg = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
+                    }
+                    if (errorMessage != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = errorMessage,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -707,7 +772,9 @@ private fun AddonBadgePill(text: String, bg: Color, fg: Color) {
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             color = fg,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
         )
     }
 }

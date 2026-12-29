@@ -8,7 +8,7 @@ import com.lagradost.cloudstream3.MainAPI
 annotation class CloudstreamPlugin
 
 /**
- * Base class implemented by all Cloudstream3 `.cs3` plugins.
+ * Legacy base class implemented by Cloudstream3 `.cs3` plugins.
  * Captures every [MainAPI] registered during [load] so AritraFlix can expose
  * per-provider enable/disable toggles and query enabled providers during stream search.
  */
@@ -26,7 +26,20 @@ abstract class Plugin {
         }
     }
 
-    fun registerExtractorAPI(element: Any) {
+    fun registerExtractorAPI(element: Any?) {
         // Extractor APIs are optional; direct links from providers work immediately.
+    }
+}
+
+/**
+ * Modern base class implemented by Cloudstream3 `.cs3` plugins (e.g., `phisher98` and other repos).
+ * Subclasses override the zero-argument [load] method; inherits [registerMainAPI] and
+ * [registerExtractorAPI] from [Plugin].
+ */
+abstract class BasePlugin : Plugin() {
+    open fun load() {}
+
+    override fun load(context: Context) {
+        load()
     }
 }

@@ -32,7 +32,8 @@ data class AddonsUiState(
     val expandedPluginIds: Set<String> = emptySet(),
     val busyPluginIds: Set<String> = emptySet(),
     val refreshingRepoUrls: Set<String> = emptySet(),
-    val repoSearchQueries: Map<String, String> = emptyMap()
+    val repoSearchQueries: Map<String, String> = emptyMap(),
+    val pluginErrors: Map<String, String> = emptyMap()
 )
 
 @HiltViewModel
@@ -51,10 +52,6 @@ class AddonsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AddonsUiState())
     val uiState: StateFlow<AddonsUiState> = _uiState.asStateFlow()
 
-    init {
-        viewModelScope.launch { addonRepository.ensureDefaultAddonSeeded() }
-    }
-
     fun onInputChanged(url: String) {
         _uiState.value = _uiState.value.copy(inputUrl = url, statusMessage = null, isError = false)
     }
@@ -62,7 +59,7 @@ class AddonsViewModel @Inject constructor(
     /**
      * Universal single-fetch installer accepting:
      * - Stremio / Nuvio HTTP add-on manifests (`manifest.json`, `stremio://`, or base URL)
-     * - Cloudstream3 repositories (`repo.json`, `Netflix.json`, etc.), `plugins.json`, or direct `.cs3` URLs
+     * - Cloudstream3 repositories (`cloudstreamrepo://`, `repo.json`), `plugins.json`, or direct `.cs3` URLs
      * - GitHub `/blob/` links (auto-converted to `raw.githubusercontent.com`)
      * - Multi-add-on JSON bundles (`{"addons": [...]}`)
      */
@@ -73,7 +70,9 @@ class AddonsViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isInstalling = true, statusMessage = null, isError = false)
 
             val normalized = CloudstreamJsonParser.normalizeInputUrl(rawInput)
-            if (CloudstreamJsonParser.isDirectCs3Url(normalized)) {
+            if (rawInput.startsWith("cloudstreamrepo://", true) ||
+                CloudstreamJsonParser.isDirectCs3Url(normalized)
+            ) {
                 installCloudstreamRepo(normalized, prefetchedBody = null)
                 return@launch
             }
@@ -273,9 +272,12 @@ class AddonsViewModel @Inject constructor(
         viewModelScope.launch {
             cloudstreamRepository.removeRepo(repoUrl)
             addonRepository.invalidateStreamCache()
+            val prefix = "$repoUrl::"
             _uiState.value = _uiState.value.copy(
                 expandedRepoUrls = _uiState.value.expandedRepoUrls - repoUrl,
-                statusMessage = "Removed repository.",
+                expandedPluginIds = _uiState.value.expandedPluginIds.filterNot { it.startsWith(prefix) }.toSet(),
+                pluginErrors = _uiState.value.pluginErrors.filterKeys { !it.startsWith(prefix) },
+                statusMessage = "Removed repository and deleted cached plugins.",
                 isError = false
             )
         }
@@ -286,6 +288,7 @@ class AddonsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 busyPluginIds = _uiState.value.busyPluginIds + pluginId,
+                pluginErrors = _uiState.value.pluginErrors - pluginId,
                 statusMessage = null,
                 isError = false
             )
@@ -300,6 +303,7 @@ class AddonsViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(
                         busyPluginIds = _uiState.value.busyPluginIds - pluginId,
                         expandedPluginIds = expandedPlugins,
+                        pluginErrors = _uiState.value.pluginErrors - pluginId,
                         statusMessage = if (enabled) {
                             val count = updated.providers.size.coerceAtLeast(1)
                             "Enabled ${updated.name} ($count provider${if (count == 1) "" else "s"} ready)."
@@ -310,9 +314,11 @@ class AddonsViewModel @Inject constructor(
                     )
                 }
                 .onFailure { err ->
+                    val message = err.message ?: "Could not load Cloudstream plugin."
                     _uiState.value = _uiState.value.copy(
                         busyPluginIds = _uiState.value.busyPluginIds - pluginId,
-                        statusMessage = err.message ?: "Could not load Cloudstream plugin.",
+                        pluginErrors = _uiState.value.pluginErrors + (pluginId to message),
+                        statusMessage = message,
                         isError = true
                     )
                 }
