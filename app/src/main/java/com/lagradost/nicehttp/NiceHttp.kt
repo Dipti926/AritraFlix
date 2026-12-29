@@ -117,6 +117,34 @@ open class Requests @JvmOverloads constructor(
         responseParser = responseParser ?: JacksonDefaultParser
     )
 
+    suspend fun head(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        referer: String? = null,
+        params: Map<String, String> = emptyMap(),
+        cookies: Map<String, String> = emptyMap(),
+        allowRedirects: Boolean = true,
+        cacheTime: Int = defaultCacheTime,
+        cacheUnit: TimeUnit = defaultCacheTimeUnit,
+        timeout: Long = defaultTimeOut,
+        interceptor: Interceptor? = null,
+        verify: Boolean = true,
+        responseParser: ResponseParser? = this.responseParser
+    ): NiceResponse = executeRequest(
+        method = "HEAD",
+        url = url,
+        headers = headers,
+        referer = referer,
+        params = params,
+        cookies = cookies,
+        data = emptyMap(),
+        requestBody = null,
+        allowRedirects = allowRedirects,
+        timeout = timeout,
+        interceptor = interceptor,
+        responseParser = responseParser ?: JacksonDefaultParser
+    )
+
     suspend fun post(
         url: String,
         headers: Map<String, String> = emptyMap(),
@@ -124,6 +152,7 @@ open class Requests @JvmOverloads constructor(
         params: Map<String, String> = emptyMap(),
         cookies: Map<String, String> = emptyMap(),
         data: Map<String, String> = emptyMap(),
+        files: List<Any> = emptyList(),
         json: Any? = null,
         requestBody: RequestBody? = null,
         allowRedirects: Boolean = true,

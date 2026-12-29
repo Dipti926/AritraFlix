@@ -2,6 +2,27 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.4] - 2026-12-29
+
+Fixes **`No static method mainPageOf(...)`** and completes **36 missing Cloudstream3 host API signatures** discovered by cross-checking `AritraFlix-v1.7.3` bytecode directly against real `.cs3` plugins (`AllMovieLandProvider`, `Anichi`, `Bollyflix`, `MultiMoviesProvider`, `SuperStream`, `VegaMovies`).
+
+### Fixed
+- **Full Cloudstream3 `MainAPIKt` / `MainAPI` / `NiceHttp` / `ExtractorApiKt` Binary Compatibility:**
+  - Added `MainAPIKt.mainPageOf(vararg Pair<String, String>): List<MainPageData>`, `fixUrl`, `fixUrlNull`, `base64Decode`, `base64DecodeArray`, `getJson()`, `getMapper()` (`JsonMapper`), `getQualityFromString`, `Episode.addDate`, `newSubtitleFile`, `AnimeLoadResponse.addEpisodes`, `newAnimeLoadResponse`, `newHomePageResponse` overloads, `newSearchResponseList`, and `toNewSearchResponseList`.
+  - Added `MainAPI.Companion.settingsForProvider` (`SettingsJson`), `MainAPI.mainPage`, `MovieLoadResponse.contentRating`/`logoUrl`, `TvSeriesLoadResponse.contentRating`/`logoUrl`/`showStatus`, `AnimeLoadResponse`, `DubStatus`, `SearchResponseList`, `APIHolder`, `ErrorLoadingException`, `CommonActivity`, and `CloudStreamApp.getContext()` (removed `@JvmField` which suppressed the getter).
+  - Added `Score.Companion.from10(Double?)`, `LoadResponse.Companion.addTMDbId(String?)`, and `suspend addTrailer(...)` overloads with exact `$default` JVM signatures.
+  - Added `MainActivityKt.app` (lazy shared `Requests` wired to AritraFlix's `OkHttpClient`), `ParCollectionsKt` (`amap`, `amapIndexed`), `ArchComponentExtKt` (`logError`, `safeApiCall`), and `CloudflareKiller` pass-through interceptor.
+  - Updated `NiceHttp.Requests`: added `head(...)` and added `files: List<Any>` to `post(...)` so `head$default` and `post$default` match NiceHttp bytecode signatures exactly.
+  - Added `ExtractorApiKt.INFER_TYPE`, `getQualityFromName`, live `loadExtractor(...)` dispatch via `ExtractorRegistry` (wired to `Plugin.registerExtractorAPI`), `DataStore.getSharedPrefs`, `M3u8Helper.Companion.generateM3u8`, pure-Kotlin Dean Edwards `JsUnpacker`, and `VidhideExtractor` shim.
+  - Added `AnimeLoadResponse` episode extraction inside `CloudstreamPluginHost.fetchStreamsFromProvider` and `kotlinx.serialization.json.Json` keep rule in `proguard-rules.pro`.
+
+### Added
+- Unit tests in `CloudstreamHostCompatTest` verifying `mainPageOf`, `fixUrlNull`, quality parsers, `json`/`mapper`, `M3u8Helper`, and `JsUnpacker`.
+
+### Changed
+- Bumped `versionCode` to `29`, `versionName` to `1.7.4`.
+- Updated `README.md` and `docs/index.html` references to `v1.7.4`.
+
 ## [v1.7.3] - 2026-12-29
 
 Removes **all built-in add-ons, default catalogs, and hardcoded fallback sources** so fresh installs start completely clean, fixes **`ClassNotFoundException`** when loading modern Cloudstream3 `.cs3` plugins (such as `com.phisher98.AllMovieLandProviderPlugin`), and fixes vertical wrapping on plugin card badges.

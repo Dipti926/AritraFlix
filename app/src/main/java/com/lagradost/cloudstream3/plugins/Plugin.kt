@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.plugins
 
 import android.content.Context
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.utils.ExtractorApi
+import com.lagradost.cloudstream3.utils.ExtractorRegistry
 
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
@@ -9,8 +11,8 @@ annotation class CloudstreamPlugin
 
 /**
  * Legacy base class implemented by Cloudstream3 `.cs3` plugins.
- * Captures every [MainAPI] registered during [load] so AritraFlix can expose
- * per-provider enable/disable toggles and query enabled providers during stream search.
+ * Captures every [MainAPI] and [ExtractorApi] registered during [load] so AritraFlix can expose
+ * per-provider enable/disable toggles and resolve extractor links during stream search.
  */
 abstract class Plugin {
     val registeredApis: MutableList<MainAPI> = ArrayList()
@@ -27,7 +29,9 @@ abstract class Plugin {
     }
 
     fun registerExtractorAPI(element: Any?) {
-        // Extractor APIs are optional; direct links from providers work immediately.
+        if (element is ExtractorApi) {
+            ExtractorRegistry.register(element)
+        }
     }
 }
 

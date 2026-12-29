@@ -1,7 +1,13 @@
 @file:JvmName("ExtractorApiKt")
 package com.lagradost.cloudstream3.utils
 
+import android.content.Context
+import android.content.SharedPreferences
+import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.nicehttp.JacksonDefaultParser
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 enum class ExtractorLinkType {
     VIDEO,
@@ -10,6 +16,8 @@ enum class ExtractorLinkType {
     TORRENT,
     MAGNET
 }
+
+val INFER_TYPE: ExtractorLinkType = ExtractorLinkType.VIDEO
 
 enum class Qualities(val value: Int) {
     Unknown(400),
@@ -21,6 +29,22 @@ enum class Qualities(val value: Int) {
     P1080(1080),
     P1440(1440),
     P2160(2160)
+}
+
+fun getQualityFromName(qualityName: String?): Int {
+    val q = qualityName?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    return when {
+        q.isEmpty() -> Qualities.Unknown.value
+        q.contains("2160") || q.contains("4k") || q.contains("uhd") -> Qualities.P2160.value
+        q.contains("1440") || q.contains("2k") -> Qualities.P1440.value
+        q.contains("1080") || q.contains("fhd") -> Qualities.P1080.value
+        q.contains("720") || q.contains("hd") -> Qualities.P720.value
+        q.contains("480") || q.contains("sd") -> Qualities.P480.value
+        q.contains("360") -> Qualities.P360.value
+        q.contains("240") -> Qualities.P240.value
+        q.contains("144") -> Qualities.P144.value
+        else -> q.filter { it.isDigit() }.toIntOrNull()?.takeIf { it in 144..4320 } ?: Qualities.Unknown.value
+    }
 }
 
 open class ExtractorLink @JvmOverloads constructor(
@@ -71,15 +95,129 @@ open class ExtractorApi {
     open suspend fun getUrl(
         url: String,
         referer: String? = null,
-        subtitleCallback: (com.lagradost.cloudstream3.SubtitleFile) -> Unit,
+        subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ) {
         getUrl(url, referer)?.forEach(callback)
     }
 }
 
+object ExtractorRegistry {
+    private val extractors = CopyOnWriteArrayList<ExtractorApi>()
+
+    fun register(api: ExtractorApi) {
+        if (extractors.none { it.javaClass.name == api.javaClass.name && it.mainUrl == api.mainUrl }) {
+            extractors.add(api)
+        }
+    }
+
+    fun all(): List<ExtractorApi> = extractors.toList()
+}
+
+suspend fun loadExtractor(
+    url: String,
+    referer: String? = null,
+    subtitleCallback: (SubtitleFile) -> Unit,
+    callback: (ExtractorLink) -> Unit
+): Boolean {
+    val cleanUrl = url.trim()
+    if (cleanUrl.isBlank()) return false
+    val lower = cleanUrl.lowercase(Locale.ROOT)
+    val matched = ExtractorRegistry.all().firstOrNull { ext ->
+        val host = ext.mainUrl.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').lowercase(Locale.ROOT)
+        host.isNotBlank() && lower.contains(host)
+    } ?: return false
+
+    return runCatching {
+        var found = false
+        matched.getUrl(
+            url = cleanUrl,
+            referer = referer,
+            subtitleCallback = subtitleCallback,
+            callback = { link ->
+                found = true
+                callback(link)
+            }
+        )
+        found
+    }.getOrDefault(false)
+}
+
+class M3u8Helper {
+    companion object {
+        suspend fun generateM3u8(
+            source: String,
+            streamUrl: String,
+            referer: String,
+            quality: Int? = null,
+            headers: Map<String, String> = emptyMap(),
+            name: String = source
+        ): List<ExtractorLink> {
+            val clean = streamUrl.trim()
+            if (clean.isBlank()) return emptyList()
+            val mergedHeaders = LinkedHashMap<String, String>()
+            if (referer.isNotBlank()) mergedHeaders["Referer"] = referer
+            mergedHeaders.putAll(headers)
+            return listOf(
+                ExtractorLink(
+                    source = source,
+                    name = name.ifBlank { source },
+                    url = clean,
+                    referer = referer,
+                    quality = quality ?: Qualities.Unknown.value,
+                    type = ExtractorLinkType.M3U8,
+                    headers = mergedHeaders
+                )
+            )
+        }
+    }
+}
+
+/** Pure Kotlin unpacker for Dean Edwards `eval(function(p,a,c,k,e,d)...)` packed JS strings. */
+class JsUnpacker(private val packedJS: String?) {
+    private val packedRegex = Regex(
+        """\}\s*\(\s*'((?:\\'|[^'])*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*'([^']*)'\.split\('\|'\)""",
+        setOf(RegexOption.DOT_MATCHES_ALL)
+    )
+    private val wordRegex = Regex("""\b\w+\b""")
+
+    fun detect(): Boolean = !packedJS.isNullOrBlank() && packedRegex.containsMatchIn(packedJS)
+
+    fun unpack(): String? {
+        val raw = packedJS ?: return null
+        val match = packedRegex.find(raw) ?: return null
+        return runCatching {
+            var payload = match.groupValues[1].replace("\\'", "'").replace("\\\\", "\\")
+            val radix = match.groupValues[2].toInt().coerceIn(2, 62)
+            val count = match.groupValues[3].toInt()
+            val symtab = match.groupValues[4].split('|')
+            if (symtab.size < count) return null
+            payload = wordRegex.replace(payload) { m ->
+                val token = m.value
+                val idx = unbase(token, radix)
+                if (idx != null && idx in symtab.indices && symtab[idx].isNotEmpty()) symtab[idx] else token
+            }
+            payload
+        }.getOrNull()
+    }
+
+    private fun unbase(token: String, radix: Int): Int? {
+        val alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        var value = 0
+        for (ch in token) {
+            val digit = alphabet.indexOf(ch)
+            if (digit < 0 || digit >= radix) return null
+            value = value * radix + digit
+        }
+        return value
+    }
+}
+
 object DataStore {
-    private val memory = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val memory = ConcurrentHashMap<String, Any>()
+
+    fun getSharedPrefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences("cloudstream_plugin_prefs", Context.MODE_PRIVATE)
 
     @Suppress("UNCHECKED_CAST")
     @JvmStatic
@@ -104,4 +242,3 @@ object DataStore {
         memory.remove(path)
     }
 }
-

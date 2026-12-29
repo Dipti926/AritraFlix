@@ -65,6 +65,7 @@ class CloudstreamPluginHost @Inject constructor(
 
     init {
         Requests.defaultSharedClient = okHttpClient
+        com.lagradost.cloudstream3.app.baseClient = okHttpClient
         CloudStreamApp.context = context.applicationContext
     }
 
@@ -205,6 +206,13 @@ class CloudstreamPluginHost @Inject constructor(
                         eps.firstOrNull { it.episode == e }
                     } else null
                     (exact ?: byEp ?: eps.firstOrNull())?.data
+                }
+                is com.lagradost.cloudstream3.AnimeLoadResponse -> {
+                    val eps = loadResponse.episodes[com.lagradost.cloudstream3.DubStatus.Subbed]
+                        ?: loadResponse.episodes.values.flatten()
+                    val e = hint.episodeNumber
+                    val byEp = if (e != null) eps.firstOrNull { it.episode == e } else null
+                    (byEp ?: eps.firstOrNull())?.data
                 }
                 else -> null
             }

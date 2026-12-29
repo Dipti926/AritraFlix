@@ -82,6 +82,8 @@
 -keep class kotlinx.coroutines.Dispatchers { *; }
 
 # kotlinx.serialization
+-keep class kotlinx.serialization.json.Json { *; }
+-keep class kotlinx.serialization.json.Json$Default { *; }
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
 }
