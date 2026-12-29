@@ -3,7 +3,6 @@ package com.lagradost.cloudstream3
 
 import android.app.Activity
 import android.content.Context
-import android.util.Base64
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.json.JsonMapper
 import com.fasterxml.jackson.module.kotlin.KotlinModule
@@ -364,8 +363,21 @@ interface LoadResponse {
         var simklIdPrefix: String = "simkl"
         var isTrailersEnabled: Boolean = true
 
-        fun readIdFromString(idString: String?): Map<SimklSyncServices, String> =
-            AppUtils.tryParseJson<Map<SimklSyncServices, String>>(idString) ?: emptyMap()
+        fun readIdFromString(idString: String?): Map<SimklSyncServices, String> {
+            if (idString.isNullOrBlank()) return emptyMap()
+            val raw = AppUtils.tryParseJson<Map<String, Any?>>(idString) ?: return emptyMap()
+            val result = LinkedHashMap<SimklSyncServices, String>()
+            raw.forEach { (k, v) ->
+                val service = SimklSyncServices.entries.firstOrNull {
+                    it.name.equals(k, ignoreCase = true) || it.originalName.equals(k, ignoreCase = true)
+                }
+                val value = v?.toString()?.takeIf { it.isNotBlank() }
+                if (service != null && value != null) {
+                    result[service] = value
+                }
+            }
+            return result
+        }
 
         fun addIdToString(idString: String?, database: SimklSyncServices, id: String?): String? {
             if (id == null) return idString
@@ -712,13 +724,19 @@ fun MainAPI.fixUrlNull(url: String?): String? {
 }
 
 fun base64DecodeArray(string: String): ByteArray = runCatching {
-    Base64.decode(string.trim(), Base64.DEFAULT)
+    val clean = string.trim().replace('-', '+').replace('_', '/')
+    val padded = when (clean.length % 4) {
+        2 -> "$clean=="
+        3 -> "$clean="
+        else -> clean
+    }
+    java.util.Base64.getMimeDecoder().decode(padded)
 }.getOrDefault(ByteArray(0))
 
 fun base64Decode(string: String): String = String(base64DecodeArray(string), Charsets.UTF_8)
 
 fun base64Encode(array: ByteArray): String = runCatching {
-    Base64.encodeToString(array, Base64.NO_WRAP)
+    java.util.Base64.getEncoder().encodeToString(array)
 }.getOrDefault("")
 
 fun fixTitle(str: String): String {
