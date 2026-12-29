@@ -321,12 +321,18 @@ fun PlayerScreen(
         }
     }
 
-    // Immersive fullscreen + landscape lock + guaranteed system brightness restore on exit
+    // Immersive fullscreen + landscape lock + 60Hz thermal-safe refresh rate + guaranteed restore on exit
     DisposableEffect(Unit) {
         val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val window = activity?.window
+        val prevRefreshRate = window?.attributes?.preferredRefreshRate ?: 0f
         if (window != null) {
+            val lp = window.attributes
+            if (lp.preferredRefreshRate != 60f) {
+                lp.preferredRefreshRate = 60f
+                window.attributes = lp
+            }
             val insetsController = WindowCompat.getInsetsController(window, view)
             insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
@@ -336,6 +342,9 @@ fun PlayerScreen(
             restoreSystemBrightness(activity)
             activity?.requestedOrientation = prevOrientation
             if (window != null) {
+                val lp = window.attributes
+                lp.preferredRefreshRate = prevRefreshRate
+                window.attributes = lp
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars())
             }

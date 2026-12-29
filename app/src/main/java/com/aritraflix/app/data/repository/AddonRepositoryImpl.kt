@@ -68,6 +68,8 @@ class AddonRepositoryImpl @Inject constructor(
     private val watchProgressDaoLazy: Lazy<WatchProgressDao>,
     private val playlistDaoLazy: Lazy<PlaylistDao>,
     private val cloudstreamRepositoryLazy: Lazy<CloudstreamRepository>,
+    private val netMirrorClientLazy: Lazy<com.aritraflix.app.engine.netmirror.NetMirrorClient>,
+    private val netMirrorPreferencesLazy: Lazy<NetMirrorPreferences>,
     private val json: Json
 ) : AddonRepository {
 
@@ -76,6 +78,8 @@ class AddonRepositoryImpl @Inject constructor(
     private val watchProgressDao: WatchProgressDao get() = watchProgressDaoLazy.get()
     private val playlistDao: PlaylistDao get() = playlistDaoLazy.get()
     private val cloudstreamRepository: CloudstreamRepository get() = cloudstreamRepositoryLazy.get()
+    private val netMirrorClient: com.aritraflix.app.engine.netmirror.NetMirrorClient get() = netMirrorClientLazy.get()
+    private val netMirrorPreferences: NetMirrorPreferences get() = netMirrorPreferencesLazy.get()
 
     private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
     private val searchCache = ConcurrentHashMap<String, Pair<List<CatalogItem>, Long>>()
@@ -611,7 +615,19 @@ class AddonRepositoryImpl @Inject constructor(
             emptyList()
         }
 
-        if (enabled.isEmpty() && activeCs3.isEmpty()) {
+        val activeCs3NamesLower = activeCs3.map { it.providerName.lowercase() }.toSet()
+        val activeNetMirror = if (effectiveHint != null && effectiveHint.title.isNotBlank()) {
+            netMirrorPreferences.getEnabledProvidersNow().filter { nm ->
+                // Avoid duplicate rows if the user also has the identical NetMirror CS3 plugin enabled
+                nm.displayName.lowercase() !in activeCs3NamesLower &&
+                    !(nm == com.aritraflix.app.engine.netmirror.NetMirrorProviderType.DISNEY_PLUS &&
+                        "disney plus" in activeCs3NamesLower)
+            }
+        } else {
+            emptyList()
+        }
+
+        if (enabled.isEmpty() && activeCs3.isEmpty() && activeNetMirror.isEmpty()) {
             send(StreamSearchProgress(isAnyLoading = false))
             return@channelFlow
         }
@@ -624,6 +640,9 @@ class AddonRepositoryImpl @Inject constructor(
         }
         activeCs3.forEach {
             statusBySource.add(AddonStreamStatus(addonName = "${it.providerName} (CS3)", isLoading = true))
+        }
+        activeNetMirror.forEach {
+            statusBySource.add(AddonStreamStatus(addonName = "${it.displayName} (NetMirror)", isLoading = true))
         }
 
         send(StreamSearchProgress(streams = emptyList(), statuses = statusBySource.toList(), isAnyLoading = true))
@@ -660,13 +679,44 @@ class AddonRepositoryImpl @Inject constructor(
             }
 
             if (effectiveHint != null) {
-                val baseIdx = enabled.size
+                val cs3BaseIdx = enabled.size
                 activeCs3.forEachIndexed { offset, provider ->
-                    val idx = baseIdx + offset
+                    val idx = cs3BaseIdx + offset
                     launch {
                         val displayName = "${provider.providerName} (CS3)"
                         val result = runCatching {
                             cloudstreamRepository.fetchStreamsFromProvider(provider, type, effectiveHint)
+                        }
+                        val parsed = result.getOrDefault(emptyList())
+                        val err = result.exceptionOrNull()?.message
+
+                        val snapshot = mutex.withLock {
+                            streamsBySource[idx] = parsed
+                            statusBySource[idx] = AddonStreamStatus(
+                                addonName = displayName,
+                                isLoading = false,
+                                streamCount = parsed.size,
+                                errorMessage = err
+                            )
+                            val merged = streamsBySource.entries.sortedBy { it.key }.flatMap { it.value }
+                            val statusesCopy = statusBySource.toList()
+                            StreamSearchProgress(
+                                streams = merged,
+                                statuses = statusesCopy,
+                                isAnyLoading = statusesCopy.any { it.isLoading }
+                            )
+                        }
+                        send(snapshot)
+                    }
+                }
+
+                val nmBaseIdx = enabled.size + activeCs3.size
+                activeNetMirror.forEachIndexed { offset, provider ->
+                    val idx = nmBaseIdx + offset
+                    launch {
+                        val displayName = "${provider.displayName} (NetMirror)"
+                        val result = runCatching {
+                            netMirrorClient.fetchStreams(provider, type, effectiveHint)
                         }
                         val parsed = result.getOrDefault(emptyList())
                         val err = result.exceptionOrNull()?.message

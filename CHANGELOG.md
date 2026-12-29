@@ -2,6 +2,31 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.1] - 2026-12-29
+
+Fixes the **`Failed resolution of: Lkotlin/collections/SetsKt;`** crash when enabling `Netmirror.cs3` (and other Cloudstream3 `.cs3` plugins) under R8, adds a **native built-in NetMirror integration** (Netflix, Prime Video, Hotstar, Disney+ with individual provider toggles & 1080p multi-audio HLS), and adds **60Hz playback refresh-rate thermal hygiene** inspired by [smartworldarafath/Netmirror](https://github.com/smartworldarafath/Netmirror).
+
+### Fixed
+- **Cloudstream `.cs3` R8 Crash (`SetsKt` & `SpillingKt`)**
+  - Added targeted ProGuard `-keep` rules for Kotlin stdlib runtime classes (`CollectionsKt`, `MapsKt`, `SetsKt`, `ArraysKt`, `StringsKt`, `Regex`, `RangesKt`, `SequencesKt`, `CloseableKt`, `Pair`, `Triple`, `TuplesKt`, `ResultKt`, `Intrinsics`, `Reflection`, `Boxing`, `ContinuationImpl`, `SuspendLambda`, etc.) and `okhttp3.*` classes invoked dynamically by `.cs3` bytecode.
+  - Added forward-compatibility shim `kotlin.coroutines.jvm.internal.SpillingKt` so `.cs3` plugins compiled with Kotlin 2.2+ (such as `Netmirror.cs3` v47) execute seamlessly on AritraFlix's `kotlin-stdlib:2.0.21`.
+
+### Added
+- **Built-in Native NetMirror Providers (`NetMirrorClient` / `NetMirrorPreferences`)**
+  - Native, zero-DEX-overhead integration supporting **Netflix**, **Prime Video**, **Hotstar**, and **Disney+** with **individual `Switch` toggles** right inside the **Add-ons** screen (plus master toggle and Enable All / Disable All).
+  - Resolves the live NewTV API host dynamically via `checknewtv.php` discovery endpoints with cached fallback.
+  - Supports movies and multi-season TV series (`search.php` → `post.php` → `episodes.php` → `player.php`), inspects `#EXTM3U` master playlists to surface accurate max resolution (`1080p`/`720p`) and **Multi-Audio / Subs** tags, and avoids duplicate entries when `Netmirror.cs3` is also enabled.
+  - Pure HTTP/JSON client — zero cookie scraping, zero CAPTCHA bypass.
+  - Added `NetMirrorParserTest` covering discovery decoding, search matching, multi-season TV episodes, player links, Disney+ filtering, and HLS master playlist parsing.
+
+### Improved
+- **Battery & Thermal Refresh-Rate Hygiene (Player)**
+  - Requests `60Hz` (`preferredRefreshRate = 60f`) while video playback is active to reduce display/GPU power draw and heat on `90Hz`/`120Hz`/`144Hz` panels, automatically restoring the previous refresh rate on exit (inspired by `smartworldarafath/Netmirror/PERFORMANCE_THERMAL_RULES.md`).
+
+### Changed
+- Bumped `versionCode` to `26`, `versionName` to `1.7.1`.
+- Updated `README.md` and `docs/index.html` references to `v1.7.1`.
+
 ## [v1.7.0] - 2026-12-29
 
 Major release adding **Cloudstream3 repository & `.cs3` plugin support** with **individual per-plugin and per-provider toggles**, **R8 code & resource shrinking** bringing signed APKs well **under 50 MB** (down from `80.8 MB`), and **GPU/battery optimizations** — preserving 100% of every feature from `v1.6.7` (all 7 Material 3 Expressive themes, Morphe display presets, LibVLC `3.7.8`, Nuvio Engine `v0.1.9`, Google Drive Cloud Sync, Trakt/Simkl, TMDB enrichment, and foreground sync).

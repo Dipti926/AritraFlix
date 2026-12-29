@@ -36,6 +36,7 @@ data class AddonsUiState(
 class AddonsViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val cloudstreamRepository: CloudstreamRepository,
+    private val netMirrorPreferences: com.aritraflix.app.data.repository.NetMirrorPreferences,
     private val okHttpClient: OkHttpClient
 ) : ViewModel() {
 
@@ -45,11 +46,29 @@ class AddonsViewModel @Inject constructor(
     val cloudstreamRepos: StateFlow<List<CloudstreamRepoConfig>> = cloudstreamRepository.observeRepos()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val netMirrorSettings: StateFlow<com.aritraflix.app.data.repository.NetMirrorSettings> =
+        netMirrorPreferences.state
+
     private val _uiState = MutableStateFlow(AddonsUiState())
     val uiState: StateFlow<AddonsUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch { addonRepository.ensureDefaultAddonSeeded() }
+    }
+
+    fun toggleNetMirrorMaster(enabled: Boolean) {
+        netMirrorPreferences.setMasterEnabled(enabled)
+        addonRepository.invalidateStreamCache()
+    }
+
+    fun toggleNetMirrorProvider(provider: com.aritraflix.app.engine.netmirror.NetMirrorProviderType, enabled: Boolean) {
+        netMirrorPreferences.setProviderEnabled(provider, enabled)
+        addonRepository.invalidateStreamCache()
+    }
+
+    fun setAllNetMirrorProviders(enabled: Boolean) {
+        netMirrorPreferences.setAllProvidersEnabled(enabled)
+        addonRepository.invalidateStreamCache()
     }
 
     fun onInputChanged(url: String) {
