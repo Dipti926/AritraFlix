@@ -106,9 +106,9 @@
 
 ### Download
 
-1. Grab the signed **v1.7.1 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
-   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v1.7.1-arm64-v8a.apk`
-   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v1.7.1-armeabi-v7a.apk`
+1. Grab the signed **v1.7.2 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
+   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v1.7.2-arm64-v8a.apk`
+   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v1.7.2-armeabi-v7a.apk`
    - **Verify integrity:** `SHA256SUMS.txt` is attached to every release.
 2. Requires **Android 14 (API 34) or Android 15/16+**.
 3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your profile, add-ons, playlists, or watch history.

@@ -66,12 +66,16 @@ class CloudstreamRepository @Inject constructor(
     }
 
     /**
-     * Installs or refreshes a Cloudstream repository manifest URL (`Netflix.json`, `repo.json`),
+     * Installs or refreshes a Cloudstream repository manifest URL (`repo.json`, `Netflix.json`),
      * a direct `plugins.json` list URL, or a direct `.cs3` plugin URL.
+     * Passing [prefetchedBody] avoids a redundant network round-trip (faster & more battery friendly).
      */
-    suspend fun addOrRefreshRepo(rawUrl: String): Result<CloudstreamRepoConfig> = withContext(Dispatchers.IO) {
+    suspend fun addOrRefreshRepo(
+        rawUrl: String,
+        prefetchedBody: String? = null
+    ): Result<CloudstreamRepoConfig> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanUrl = rawUrl.trim().substringBefore('#')
+            val cleanUrl = CloudstreamJsonParser.normalizeInputUrl(rawUrl)
             require(cleanUrl.startsWith("https://", true) || cleanUrl.startsWith("http://", true)) {
                 "Only HTTP/HTTPS Cloudstream repository URLs are supported."
             }
@@ -104,23 +108,24 @@ class CloudstreamRepository @Inject constructor(
                 )
             }
 
-            val body = fetchText(cleanUrl)
+            val body = prefetchedBody ?: fetchText(cleanUrl)
             val fallbackName = cleanUrl.substringAfterLast('/').substringBefore('.').ifBlank { "Cloudstream Repo" }
 
             when {
                 CloudstreamJsonParser.looksLikeRepoManifest(body) -> {
-                    val repoMeta = CloudstreamJsonParser.parseRepoManifest(body, fallbackName)
+                    val repoMeta = CloudstreamJsonParser.parseRepoManifest(body, fallbackName, baseUrl = cleanUrl)
                     val fetchedLists = coroutineScope {
                         repoMeta.pluginLists.map { listUrl ->
                             async {
                                 runCatching { fetchText(listUrl) }
                                     .getOrNull()
-                                    ?.let { CloudstreamJsonParser.parsePluginList(it) }
+                                    ?.let { CloudstreamJsonParser.parsePluginList(it, baseUrl = listUrl) }
                                     .orEmpty()
                             }
-                        }.awaitAll().flatten().distinctBy { it.internalName }
+                        }.awaitAll().flatten()
                     }
-                    if (fetchedLists.isEmpty()) {
+                    val combined = (repoMeta.inlinePlugins + fetchedLists).distinctBy { it.internalName }
+                    if (combined.isEmpty()) {
                         error("Repository '${repoMeta.name}' loaded, but contained no valid .cs3 plugins.")
                     }
                     persistRepoAndPlugins(
@@ -129,12 +134,12 @@ class CloudstreamRepository @Inject constructor(
                         description = repoMeta.description,
                         iconUrl = repoMeta.iconUrl,
                         pluginLists = repoMeta.pluginLists,
-                        parsedPlugins = fetchedLists,
-                        autoEnableIfSmall = fetchedLists.size <= 3
+                        parsedPlugins = combined,
+                        autoEnableIfSmall = combined.size <= 3
                     )
                 }
                 CloudstreamJsonParser.looksLikePluginList(body) -> {
-                    val parsed = CloudstreamJsonParser.parsePluginList(body)
+                    val parsed = CloudstreamJsonParser.parsePluginList(body, baseUrl = cleanUrl)
                     if (parsed.isEmpty()) error("No valid .cs3 plugins found in plugin list.")
                     persistRepoAndPlugins(
                         repoUrl = cleanUrl,
@@ -199,7 +204,7 @@ class CloudstreamRepository @Inject constructor(
             }
         }
 
-    /** Individually toggles a single `MainAPI` provider inside a multi-provider plugin (e.g. NetMirror → HotStar). */
+    /** Individually toggles a single `MainAPI` provider inside a multi-provider plugin. */
     suspend fun setProviderEnabled(pluginId: String, providerClassName: String, enabled: Boolean) =
         withContext(Dispatchers.IO) {
             val entity = dao.getPlugin(pluginId) ?: return@withContext
@@ -351,8 +356,8 @@ class CloudstreamRepository @Inject constructor(
         }
         dao.upsertPlugins(newEntities)
 
-        // For small repos (like NetMirror with 1 plugin), auto-install & discover its providers right away
-        // so the user immediately sees NetflixMirror / PrimeVideo / HotStar / Disney+ toggles!
+        // For small repos (1-3 plugins), auto-install & discover their providers right away
+        // so the user immediately sees individual provider toggles!
         val finalEntities = if (autoEnableIfSmall && existingRepo == null) {
             newEntities.map { entity ->
                 val result = runCatching { pluginHost.installAndDiscover(entity.toDomain()).getOrThrow() }.getOrNull()

@@ -46,6 +46,7 @@
 -keep class kotlin.collections.MapsKt { *; }
 -keep class kotlin.collections.SetsKt { *; }
 -keep class kotlin.collections.ArraysKt { *; }
+-keep class kotlin.comparisons.ComparisonsKt { *; }
 -keep class kotlin.text.StringsKt { *; }
 -keep class kotlin.text.Regex { *; }
 -keep class kotlin.text.MatchResult { *; }

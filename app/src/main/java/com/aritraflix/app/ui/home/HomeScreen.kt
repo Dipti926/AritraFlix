@@ -995,20 +995,21 @@ private fun ExpressiveMetadataChip(
 private fun HomeSkeleton() {
     val transition = rememberInfiniteTransition(label = "skeleton")
     val alpha by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.85f,
+        initialValue = 0.48f,
+        targetValue = 0.86f,
         animationSpec = infiniteRepeatable(
-            animation = tween(900),
+            animation = tween(950),
             repeatMode = RepeatMode.Reverse
         ),
         label = "skeletonAlpha"
     )
-    val shimmer = Color(0xFF1A1A22).copy(alpha = alpha)
+    val shimmer = Color(0xFF1A1A22)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(NetflixBg)
+            .graphicsLayer { this.alpha = alpha }
     ) {
         Box(
             modifier = Modifier
@@ -1034,26 +1035,26 @@ private fun HomeSkeleton() {
                     Modifier
                         .fillMaxWidth(0.62f)
                         .height(34.dp)
-                        .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                 )
                 Box(
                     Modifier
                         .fillMaxWidth(0.84f)
                         .height(14.dp)
-                        .background(Color.White.copy(alpha = 0.06f * alpha), RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(
                         Modifier
                             .weight(1f)
                             .height(50.dp)
-                            .background(Color.White.copy(alpha = 0.12f * alpha), RoundedCornerShape(28.dp))
+                            .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
                     )
                     Box(
                         Modifier
                             .weight(1f)
                             .height(50.dp)
-                            .background(Color.White.copy(alpha = 0.08f * alpha), RoundedCornerShape(28.dp))
+                            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
                     )
                 }
             }

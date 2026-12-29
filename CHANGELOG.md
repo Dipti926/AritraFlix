@@ -2,6 +2,31 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.2] - 2026-12-29
+
+Removes the built-in **NetMirror** provider completely so **zero streaming providers are built into the app**, hardens the universal **Add-ons & Repository** installer for any **Nuvio, Stremio, Cloudstream, GitHub, HTTPS, or bundle add-on/plugin**, and polishes the **GPU-composited, battery-friendly animation engine** — keeping APK size well **under 50 MB** with zero broken features.
+
+### Removed
+- **Built-in NetMirror Provider Removed:** Deleted `NetMirrorClient`, `NetMirrorPreferences`, `NetMirrorParserTest`, and the built-in `NetMirror` card from **Add-ons** so AritraFlix ships with **zero built-in streaming providers**. Install any provider or repository you choose via **Add-ons**.
+
+### Improved
+- **Universal Single-Fetch Add-ons & Repository Installer (`AddonsViewModel` / `CloudstreamJsonParser`)**
+  - Single-fetch auto-detection eliminates redundant double-downloads (faster installation and fewer radio wakeups).
+  - Supports **Nuvio & Stremio** HTTP add-on manifests (`manifest.json`, `stremio://`, base URLs).
+  - Supports **Cloudstream3** repositories (`repo.json`, `pluginLists`, inline `plugins` arrays, relative URL resolution), `plugins.json` arrays, and direct `.cs3` plugin URLs with per-plugin and per-provider `Switch` toggles.
+  - Auto-converts **GitHub `/blob/` links** to `raw.githubusercontent.com` raw URLs.
+  - Supports **multi-add-on repository bundles** (`{"addons": [...]}`) installing up to 25 add-ons in parallel.
+  - Kept Kotlin stdlib (`SetsKt`, `CollectionsKt`, `MapsKt`, `ComparisonsKt`, `StringsKt`, etc.), `SpillingKt`, OkHttp, Jackson, and Jsoup R8 keep rules intact so Cloudstream `.cs3` plugins execute cleanly without crashing.
+- **Battery-Friendly, Smooth Animation Engine**
+  - Moved `HomeSkeleton` shimmer onto a GPU `graphicsLayer` alpha pass (zero per-frame recomposition).
+  - Clipped frosted-glass blur under-layers inside `AritraThemeContainers` to prevent edge bleed and reduce GPU fill-rate waste.
+  - Upgraded `AddonsScreen` expand/collapse transitions to crisp, non-bouncy damped springs (`Spring.DampingRatioNoBouncy`) that settle quickly with zero wasted frames.
+  - Kept `PlayerScreen`'s `60Hz` playback refresh-rate drop (restoring previous refresh rate on exit), tuned Coil `ImageLoader`, and R8 shrinking.
+
+### Changed
+- Bumped `versionCode` to `27`, `versionName` to `1.7.2`.
+- Updated `README.md` and `docs/index.html` references to `v1.7.2`.
+
 ## [v1.7.1] - 2026-12-29
 
 Fixes the **`Failed resolution of: Lkotlin/collections/SetsKt;`** crash when enabling `Netmirror.cs3` (and other Cloudstream3 `.cs3` plugins) under R8, adds a **native built-in NetMirror integration** (Netflix, Prime Video, Hotstar, Disney+ with individual provider toggles & 1080p multi-audio HLS), and adds **60Hz playback refresh-rate thermal hygiene** inspired by [smartworldarafath/Netmirror](https://github.com/smartworldarafath/Netmirror).

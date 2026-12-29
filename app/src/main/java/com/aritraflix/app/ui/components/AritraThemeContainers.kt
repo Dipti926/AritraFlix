@@ -157,9 +157,11 @@ fun AritraSurfaceCard(
         modifier = modifier.then(clickMod)
     ) {
         Box {
-            // Dedicated background layer so blur/sheen NEVER blurs foreground text
+            // Dedicated clipped background layer so blur/sheen NEVER blurs foreground text or wastes fill-rate
             val blurModifier = if (tokens.isFrosted && tokens.blurRadiusDp > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(tokens.blurRadiusDp.dp)
+                Modifier
+                    .clip(shape)
+                    .blur(tokens.blurRadiusDp.dp)
             } else {
                 Modifier
             }

@@ -9,6 +9,9 @@ import com.aritraflix.app.domain.model.CloudstreamRepoConfig
 import com.aritraflix.app.domain.repository.AddonRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +39,6 @@ data class AddonsUiState(
 class AddonsViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val cloudstreamRepository: CloudstreamRepository,
-    private val netMirrorPreferences: com.aritraflix.app.data.repository.NetMirrorPreferences,
     private val okHttpClient: OkHttpClient
 ) : ViewModel() {
 
@@ -46,9 +48,6 @@ class AddonsViewModel @Inject constructor(
     val cloudstreamRepos: StateFlow<List<CloudstreamRepoConfig>> = cloudstreamRepository.observeRepos()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val netMirrorSettings: StateFlow<com.aritraflix.app.data.repository.NetMirrorSettings> =
-        netMirrorPreferences.state
-
     private val _uiState = MutableStateFlow(AddonsUiState())
     val uiState: StateFlow<AddonsUiState> = _uiState.asStateFlow()
 
@@ -56,97 +55,145 @@ class AddonsViewModel @Inject constructor(
         viewModelScope.launch { addonRepository.ensureDefaultAddonSeeded() }
     }
 
-    fun toggleNetMirrorMaster(enabled: Boolean) {
-        netMirrorPreferences.setMasterEnabled(enabled)
-        addonRepository.invalidateStreamCache()
-    }
-
-    fun toggleNetMirrorProvider(provider: com.aritraflix.app.engine.netmirror.NetMirrorProviderType, enabled: Boolean) {
-        netMirrorPreferences.setProviderEnabled(provider, enabled)
-        addonRepository.invalidateStreamCache()
-    }
-
-    fun setAllNetMirrorProviders(enabled: Boolean) {
-        netMirrorPreferences.setAllProvidersEnabled(enabled)
-        addonRepository.invalidateStreamCache()
-    }
-
     fun onInputChanged(url: String) {
         _uiState.value = _uiState.value.copy(inputUrl = url, statusMessage = null, isError = false)
     }
 
+    /**
+     * Universal single-fetch installer accepting:
+     * - Stremio / Nuvio HTTP add-on manifests (`manifest.json`, `stremio://`, or base URL)
+     * - Cloudstream3 repositories (`repo.json`, `Netflix.json`, etc.), `plugins.json`, or direct `.cs3` URLs
+     * - GitHub `/blob/` links (auto-converted to `raw.githubusercontent.com`)
+     * - Multi-add-on JSON bundles (`{"addons": [...]}`)
+     */
     fun addSource() {
-        val url = _uiState.value.inputUrl.trim()
-        if (url.isBlank()) return
+        val rawInput = _uiState.value.inputUrl.trim()
+        if (rawInput.isBlank()) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isInstalling = true, statusMessage = null, isError = false)
 
-            // Auto-detect Cloudstream repo / plugins.json / .cs3 vs Stremio/Nuvio manifest.json
-            val isCs3 = detectCloudstreamUrl(url)
-            if (isCs3) {
-                cloudstreamRepository.addOrRefreshRepo(url)
-                    .onSuccess { repo ->
-                        addonRepository.invalidateStreamCache()
-                        val expanded = _uiState.value.expandedRepoUrls + repo.repoUrl
-                        val expandedPlugins = _uiState.value.expandedPluginIds +
-                            repo.plugins.filter { it.providers.size > 1 }.map { it.pluginId }
-                        _uiState.value = _uiState.value.copy(
-                            inputUrl = "",
-                            isInstalling = false,
-                            isError = false,
-                            expandedRepoUrls = expanded,
-                            expandedPluginIds = expandedPlugins,
-                            statusMessage = "Added Cloudstream repo \"${repo.name}\" (${repo.plugins.size} plugin${if (repo.plugins.size == 1) "" else "s"}, ${repo.enabledProvidersCount} active provider${if (repo.enabledProvidersCount == 1) "" else "s"})."
-                        )
-                    }
-                    .onFailure { err ->
-                        _uiState.value = _uiState.value.copy(
-                            isInstalling = false,
-                            isError = true,
-                            statusMessage = err.message ?: "Failed to add Cloudstream repository."
-                        )
-                    }
-            } else {
-                addonRepository.addAddon(url)
-                    .onSuccess { added ->
-                        _uiState.value = _uiState.value.copy(
-                            inputUrl = "",
-                            isInstalling = false,
-                            isError = false,
-                            statusMessage = "Installed ${added.manifest.name} (${added.manifest.version})"
-                        )
-                    }
-                    .onFailure { err ->
-                        _uiState.value = _uiState.value.copy(
-                            isInstalling = false,
-                            isError = true,
-                            statusMessage = err.message ?: "Failed to install add-on manifest."
-                        )
-                    }
+            val normalized = CloudstreamJsonParser.normalizeInputUrl(rawInput)
+            if (CloudstreamJsonParser.isDirectCs3Url(normalized)) {
+                installCloudstreamRepo(normalized, prefetchedBody = null)
+                return@launch
             }
+
+            if (rawInput.startsWith("stremio://", true) ||
+                normalized.substringBefore('?').endsWith("manifest.json", true)
+            ) {
+                installStremioAddon(normalized)
+                return@launch
+            }
+
+            // Single-fetch peek to avoid redundant radio wakeups / double downloads
+            val fetchedBody = withContext(Dispatchers.IO) {
+                if (!normalized.startsWith("https://", true) && !normalized.startsWith("http://", true)) {
+                    return@withContext null
+                }
+                runCatching {
+                    val req = Request.Builder()
+                        .url(normalized)
+                        .header("User-Agent", "AritraFlix-AddonClient/1.0")
+                        .build()
+                    okHttpClient.newCall(req).execute().use { res ->
+                        if (!res.isSuccessful) null else res.body?.string()
+                    }
+                }.getOrNull()
+            }
+
+            if (fetchedBody != null) {
+                when {
+                    CloudstreamJsonParser.looksLikeRepoManifest(fetchedBody) ||
+                        CloudstreamJsonParser.looksLikePluginList(fetchedBody) -> {
+                        installCloudstreamRepo(normalized, prefetchedBody = fetchedBody)
+                        return@launch
+                    }
+                    CloudstreamJsonParser.looksLikeStremioManifest(fetchedBody) -> {
+                        installStremioAddon(normalized)
+                        return@launch
+                    }
+                    else -> {
+                        val bundleUrls = CloudstreamJsonParser.extractAddonBundleUrls(fetchedBody, baseUrl = normalized)
+                        if (bundleUrls.isNotEmpty()) {
+                            installAddonBundle(bundleUrls)
+                            return@launch
+                        }
+                    }
+                }
+            }
+
+            // Fallback: try as Stremio/Nuvio base URL (appends /manifest.json)
+            installStremioAddon(normalized)
         }
     }
 
-    private suspend fun detectCloudstreamUrl(rawUrl: String): Boolean = withContext(Dispatchers.IO) {
-        val clean = rawUrl.trim().substringBefore('#')
-        if (CloudstreamJsonParser.isDirectCs3Url(clean)) return@withContext true
-        if (clean.startsWith("stremio://", true)) return@withContext false
-        if (clean.substringBefore('?').endsWith("manifest.json", true)) return@withContext false
-        if (!clean.startsWith("https://", true) && !clean.startsWith("http://", true)) return@withContext false
-
-        // Peek JSON payload to distinguish Cloudstream repo / plugins.json from Stremio manifest.json
-        val raw = runCatching {
-            val req = Request.Builder()
-                .url(clean)
-                .header("User-Agent", "AritraFlix-CloudstreamHost/1.0")
-                .build()
-            okHttpClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@runCatching null
-                res.body?.string()
+    private suspend fun installCloudstreamRepo(url: String, prefetchedBody: String?) {
+        cloudstreamRepository.addOrRefreshRepo(url, prefetchedBody = prefetchedBody)
+            .onSuccess { repo ->
+                addonRepository.invalidateStreamCache()
+                val expanded = _uiState.value.expandedRepoUrls + repo.repoUrl
+                val expandedPlugins = _uiState.value.expandedPluginIds +
+                    repo.plugins.filter { it.providers.size > 1 }.map { it.pluginId }
+                _uiState.value = _uiState.value.copy(
+                    inputUrl = "",
+                    isInstalling = false,
+                    isError = false,
+                    expandedRepoUrls = expanded,
+                    expandedPluginIds = expandedPlugins,
+                    statusMessage = "Added repository \"${repo.name}\" (${repo.plugins.size} plugin${if (repo.plugins.size == 1) "" else "s"}, ${repo.enabledProvidersCount} active provider${if (repo.enabledProvidersCount == 1) "" else "s"})."
+                )
             }
-        }.getOrNull() ?: return@withContext false
+            .onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    isInstalling = false,
+                    isError = true,
+                    statusMessage = err.message ?: "Failed to add Cloudstream repository."
+                )
+            }
+    }
 
-        CloudstreamJsonParser.looksLikeRepoManifest(raw) || CloudstreamJsonParser.looksLikePluginList(raw)
+    private suspend fun installStremioAddon(url: String) {
+        addonRepository.addAddon(url)
+            .onSuccess { added ->
+                _uiState.value = _uiState.value.copy(
+                    inputUrl = "",
+                    isInstalling = false,
+                    isError = false,
+                    statusMessage = "Installed ${added.manifest.name} (${added.manifest.version})"
+                )
+            }
+            .onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    isInstalling = false,
+                    isError = true,
+                    statusMessage = err.message ?: "Failed to install add-on manifest or repository."
+                )
+            }
+    }
+
+    private suspend fun installAddonBundle(urls: List<String>) {
+        val results = withContext(Dispatchers.IO) {
+            coroutineScope {
+                urls.take(25).map { u ->
+                    async { addonRepository.addAddon(u) }
+                }.awaitAll()
+            }
+        }
+        val installed = results.count { it.isSuccess }
+        if (installed > 0) {
+            _uiState.value = _uiState.value.copy(
+                inputUrl = "",
+                isInstalling = false,
+                isError = false,
+                statusMessage = "Installed $installed/${urls.take(25).size} add-ons from repository bundle."
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isInstalling = false,
+                isError = true,
+                statusMessage = "Could not install any add-ons from the provided bundle."
+            )
+        }
     }
 
     // --- Stremio / Nuvio add-on actions ---
@@ -228,7 +275,7 @@ class AddonsViewModel @Inject constructor(
             addonRepository.invalidateStreamCache()
             _uiState.value = _uiState.value.copy(
                 expandedRepoUrls = _uiState.value.expandedRepoUrls - repoUrl,
-                statusMessage = "Removed Cloudstream repository.",
+                statusMessage = "Removed repository.",
                 isError = false
             )
         }

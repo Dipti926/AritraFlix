@@ -76,7 +76,6 @@ import com.aritraflix.app.ui.theme.ensureReadableTextColor
 fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
     val addons by viewModel.addons.collectAsStateWithLifecycle()
     val repos by viewModel.cloudstreamRepos.collectAsStateWithLifecycle()
-    val netMirrorSettings by viewModel.netMirrorSettings.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val tokens = LocalAritraTheme.current
     val onPrimary = ensureReadableTextColor(tokens.primary)
@@ -102,7 +101,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                         onValueChange = viewModel::onInputChanged,
                         placeholder = {
                             Text(
-                                "manifest.json or Cloudstream repo URL",
+                                "Add-on, repo, plugin list, or .cs3 URL",
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -147,7 +146,7 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Supports Stremio/Nuvio manifests, built-in NetMirror, and Cloudstream repositories (.json / plugins.json / .cs3) with individual provider toggles.",
+                    text = "Supports any Nuvio, Stremio, Cloudstream (.json / plugins.json / .cs3), GitHub, HTTPS add-on, or multi-add-on repository bundle — with individual provider toggles.",
                     style = MaterialTheme.typography.bodyMedium,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -161,15 +160,6 @@ fun AddonsScreen(viewModel: AddonsViewModel = hiltViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                item(key = "builtin_netmirror", contentType = "netmirror_card") {
-                    BuiltInNetMirrorCard(
-                        settings = netMirrorSettings,
-                        onToggleMaster = viewModel::toggleNetMirrorMaster,
-                        onToggleProvider = viewModel::toggleNetMirrorProvider,
-                        onSetAll = viewModel::setAllNetMirrorProviders
-                    )
-                }
-
                 if (repos.isNotEmpty()) {
                     item(key = "cs3_header", contentType = "section_header") {
                         Text(
@@ -430,8 +420,18 @@ private fun CloudstreamRepoCard(
 
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = expandVertically(
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(160)),
+                exit = shrinkVertically(
+                    animationSpec = androidx.compose.animation.core.spring(
+                        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                    )
+                ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(120))
             ) {
                 Column(modifier = Modifier.padding(top = 8.dp)) {
                     HorizontalDivider(color = tokens.outlineVariant, thickness = 1.dp)
@@ -591,7 +591,7 @@ private fun CloudstreamPluginRow(
                 }
             }
 
-            // Individual provider switches when a plugin exposes multiple providers (e.g. NetMirror: 4 providers)
+            // Individual provider switches when a plugin exposes multiple providers
             if (plugin.providers.size > 1) {
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -619,8 +619,18 @@ private fun CloudstreamPluginRow(
 
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = expandVertically(
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(160)),
+                    exit = shrinkVertically(
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                        )
+                    ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(120))
                 ) {
                     Column(modifier = Modifier.padding(top = 6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -680,131 +690,6 @@ private fun CloudstreamPluginRow(
                                         onCheckedChange = { onToggleProvider(provider.className, it) }
                                     )
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BuiltInNetMirrorCard(
-    settings: com.aritraflix.app.data.repository.NetMirrorSettings,
-    onToggleMaster: (Boolean) -> Unit,
-    onToggleProvider: (com.aritraflix.app.engine.netmirror.NetMirrorProviderType, Boolean) -> Unit,
-    onSetAll: (Boolean) -> Unit
-) {
-    val tokens = LocalAritraTheme.current
-    val activeCount = settings.activeProviders().size
-    val totalCount = com.aritraflix.app.engine.netmirror.NetMirrorProviderType.entries.size
-
-    AritraSurfaceCard(
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "NetMirror",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        AddonBadgePill(
-                            text = "BUILT-IN",
-                            bg = tokens.primary.copy(alpha = 0.2f),
-                            fg = tokens.primary
-                        )
-                        AddonBadgePill(
-                            text = "1080p HLS",
-                            bg = NetflixGreen.copy(alpha = 0.16f),
-                            fg = NetflixGreen
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "$activeCount/$totalCount providers enabled · Multi-audio & subs via NewTV API",
-                        fontSize = 11.sp,
-                        color = if (activeCount > 0) NetflixGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Switch(
-                    checked = settings.masterEnabled,
-                    onCheckedChange = onToggleMaster
-                )
-            }
-
-            AnimatedVisibility(
-                visible = settings.masterEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column(modifier = Modifier.padding(top = 10.dp)) {
-                    HorizontalDivider(color = tokens.outlineVariant, thickness = 1.dp)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Enable all",
-                            fontSize = 11.sp,
-                            color = NetflixGreen,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onSetAll(true) }
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                        Text(
-                            text = "Disable all",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onSetAll(false) }
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        com.aritraflix.app.engine.netmirror.NetMirrorProviderType.entries.forEach { provider ->
-                            val isOn = provider in settings.enabledProviders
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = provider.displayName,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = provider.description,
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Switch(
-                                    checked = isOn,
-                                    onCheckedChange = { onToggleProvider(provider, it) }
-                                )
                             }
                         }
                     }
