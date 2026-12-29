@@ -811,8 +811,8 @@ fun PlayerScreen(
                         )
                     }
 
-                    // Dedicated Picture pill (1-tap Brightness / Contrast / Saturation!)
-                    val pictureActive = !isNeutralPicture
+                    // Dedicated Picture pill (1-tap Morphe presets + Brightness / Contrast / Saturation!)
+                    val pictureActive = !pictureConfig.isNeutral
                     Surface(
                         color = if (pictureActive) Color.White else Color.White.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50),
