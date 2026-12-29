@@ -60,7 +60,7 @@ class NiceResponse(
         parser: ResponseParser = JacksonDefaultParser
     ) : this(
         okhttpResponse = okhttpResponse,
-        text = runCatching { okhttpResponse.body?.string().orEmpty() }.getOrDefault(""),
+        text = readBodySafe(okhttpResponse),
         parser = parser
     )
 
@@ -79,6 +79,12 @@ class NiceResponse(
     override fun toString(): String = text
 
     companion object {
+        private fun readBodySafe(response: Response): String = try {
+            response.body?.string().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+
         private fun parseSetCookies(headers: okhttp3.Headers): Map<String, String> {
             val map = LinkedHashMap<String, String>()
             headers.values("Set-Cookie").forEach { raw ->
