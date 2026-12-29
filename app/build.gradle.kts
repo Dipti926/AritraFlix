@@ -41,8 +41,10 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.6.7"
+        versionCode = 25
+        versionName = "1.7.0"
+
+        resourceConfigurations += setOf("en")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -83,8 +85,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -113,7 +115,14 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/INDEX.LIST",
+                "/DebugProbesKt.bin"
+            )
         }
         jniLibs {
             useLegacyPackaging = true
@@ -189,6 +198,10 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.google.android.gms:play-services-auth:20.7.0")
+
+    // Cloudstream3 .cs3 plugin compatibility runtime (Jackson Kotlin + Jsoup)
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.17.2")
+    implementation("org.jsoup:jsoup:1.18.1")
 
     // Image loading & artwork-driven dynamic color extraction
     implementation("io.coil-kt:coil-compose:2.7.0")

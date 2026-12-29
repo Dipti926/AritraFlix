@@ -101,3 +101,39 @@ data class PlaybackResumeStateEntity(
     val stateJson: String,
     val updatedAtMs: Long
 )
+
+@Entity(tableName = "cloudstream_repos")
+data class CloudstreamRepoEntity(
+    @PrimaryKey val repoUrl: String,
+    val name: String,
+    val description: String = "",
+    val iconUrl: String? = null,
+    val pluginListsJson: String = "[]",
+    val isEnabled: Boolean = true,
+    val sortOrder: Int = 0,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "cloudstream_plugins")
+data class CloudstreamPluginEntity(
+    @PrimaryKey val pluginId: String,
+    val repoUrl: String,
+    val internalName: String,
+    val name: String,
+    val description: String = "",
+    val pluginUrl: String,
+    val iconUrl: String? = null,
+    val authorsCsv: String = "",
+    val tvTypesCsv: String = "",
+    val language: String = "",
+    val version: Int = 1,
+    val status: Int = 1,
+    val fileSize: Long = 0L,
+    val fileHash: String = "",
+    val isInstalled: Boolean = false,
+    val isEnabled: Boolean = false,
+    val localPath: String? = null,
+    val providersJson: String = "[]",
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+

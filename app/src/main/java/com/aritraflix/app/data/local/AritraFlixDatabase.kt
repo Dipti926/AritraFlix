@@ -13,9 +13,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchStatsRecordEntity::class,
         PlaylistEntity::class,
         PlaylistItemEntity::class,
-        PlaybackResumeStateEntity::class
+        PlaybackResumeStateEntity::class,
+        CloudstreamRepoEntity::class,
+        CloudstreamPluginEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AritraFlixDatabase : RoomDatabase() {
@@ -25,6 +27,7 @@ abstract class AritraFlixDatabase : RoomDatabase() {
     abstract fun watchStatsDao(): WatchStatsDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun playbackResumeStateDao(): PlaybackResumeStateDao
+    abstract fun cloudstreamDao(): CloudstreamDao
 
     companion object {
         /** Non-destructive migration preserving all existing add-ons, watch progress, and watched markers. */
@@ -95,6 +98,53 @@ abstract class AritraFlixDatabase : RoomDatabase() {
                         `stateJson` TEXT NOT NULL,
                         `updatedAtMs` INTEGER NOT NULL,
                         PRIMARY KEY(`mediaId`, `episodeKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /** Non-destructive migration adding Cloudstream repository & plugin tables. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cloudstream_repos` (
+                        `repoUrl` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `iconUrl` TEXT,
+                        `pluginListsJson` TEXT NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`repoUrl`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cloudstream_plugins` (
+                        `pluginId` TEXT NOT NULL,
+                        `repoUrl` TEXT NOT NULL,
+                        `internalName` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `pluginUrl` TEXT NOT NULL,
+                        `iconUrl` TEXT,
+                        `authorsCsv` TEXT NOT NULL,
+                        `tvTypesCsv` TEXT NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `version` INTEGER NOT NULL,
+                        `status` INTEGER NOT NULL,
+                        `fileSize` INTEGER NOT NULL,
+                        `fileHash` TEXT NOT NULL,
+                        `isInstalled` INTEGER NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `localPath` TEXT,
+                        `providersJson` TEXT NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`pluginId`)
                     )
                     """.trimIndent()
                 )

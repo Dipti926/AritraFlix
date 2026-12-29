@@ -119,7 +119,11 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AritraFlixDatabase =
         Room.databaseBuilder(context, AritraFlixDatabase::class.java, "aritraflix.db")
-            .addMigrations(AritraFlixDatabase.MIGRATION_1_2, AritraFlixDatabase.MIGRATION_2_3)
+            .addMigrations(
+                AritraFlixDatabase.MIGRATION_1_2,
+                AritraFlixDatabase.MIGRATION_2_3,
+                AritraFlixDatabase.MIGRATION_3_4
+            )
             .fallbackToDestructiveMigration()
             .build()
 
@@ -140,6 +144,9 @@ object AppModule {
 
     @Provides
     fun providePlaybackResumeStateDao(db: AritraFlixDatabase): com.aritraflix.app.data.local.PlaybackResumeStateDao = db.playbackResumeStateDao()
+
+    @Provides
+    fun provideCloudstreamDao(db: AritraFlixDatabase): com.aritraflix.app.data.local.CloudstreamDao = db.cloudstreamDao()
 }
 
 @Module

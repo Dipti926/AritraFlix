@@ -57,7 +57,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1049,17 +1048,16 @@ private fun TraktAccountCard(
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        // Subtle ambient soft blur glow behind Trakt gradient card
+        // Lightweight ambient gradient glow behind Trakt card (no offscreen RenderEffect blur pass)
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .blur(24.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(TraktGradientStart.copy(alpha = 0.4f), TraktGradientEnd.copy(alpha = 0.4f))
+                        colors = listOf(TraktGradientStart.copy(alpha = 0.22f), TraktGradientEnd.copy(alpha = 0.22f))
                     ),
-                    shape = RoundedCornerShape(24.dp)
+                    shape = RoundedCornerShape(26.dp)
                 )
         )
         Box(

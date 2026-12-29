@@ -117,6 +117,14 @@ jobs:
           ls -lh "$OUT_DIR"
           cat "$OUT_DIR/SHA256SUMS.txt"
 
+          for apk in "$ARM64_DST" "$ARMV7_DST"; do
+            SIZE_BYTES="$(stat -c%s "$apk")"
+            echo "$apk size: $SIZE_BYTES bytes ($((SIZE_BYTES / 1024 / 1024)) MiB)"
+            if [ "$SIZE_BYTES" -ge 50000000 ]; then
+              echo "::warning::$apk is $SIZE_BYTES bytes (>= 50 MB decimal)."
+            fi
+          done
+
       - name: Publish APKs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:

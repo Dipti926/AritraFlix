@@ -35,7 +35,13 @@ interface AddonRepository {
     ): MediaDetails?
     fun clearMetadataAndSearchCaches()
     fun getCachedStreams(type: MediaType, id: String): List<StreamSource>?
-    fun observeStreamsProgressive(type: MediaType, id: String, forceRefresh: Boolean = false): Flow<StreamSearchProgress>
+    fun invalidateStreamCache() {}
+    fun observeStreamsProgressive(
+        type: MediaType,
+        id: String,
+        forceRefresh: Boolean = false,
+        mediaHint: com.aritraflix.app.domain.model.StreamMediaHint? = null
+    ): Flow<StreamSearchProgress>
     suspend fun fetchStreams(type: MediaType, id: String): List<StreamSource>
     suspend fun fetchSubtitles(type: MediaType, id: String): List<SubtitleTrack>
 }

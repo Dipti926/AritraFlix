@@ -147,3 +147,46 @@ interface PlaybackResumeStateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PlaybackResumeStateEntity)
 }
+
+@Dao
+interface CloudstreamDao {
+    @Query("SELECT * FROM cloudstream_repos ORDER BY sortOrder ASC, updatedAtMs ASC")
+    fun observeRepos(): Flow<List<CloudstreamRepoEntity>>
+
+    @Query("SELECT * FROM cloudstream_repos ORDER BY sortOrder ASC, updatedAtMs ASC")
+    suspend fun getRepos(): List<CloudstreamRepoEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRepo(entity: CloudstreamRepoEntity)
+
+    @Query("UPDATE cloudstream_repos SET isEnabled = :enabled, updatedAtMs = :now WHERE repoUrl = :repoUrl")
+    suspend fun setRepoEnabled(repoUrl: String, enabled: Boolean, now: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM cloudstream_repos WHERE repoUrl = :repoUrl")
+    suspend fun deleteRepo(repoUrl: String)
+
+    @Query("SELECT * FROM cloudstream_plugins ORDER BY name COLLATE NOCASE ASC")
+    fun observeAllPlugins(): Flow<List<CloudstreamPluginEntity>>
+
+    @Query("SELECT * FROM cloudstream_plugins WHERE repoUrl = :repoUrl ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getPluginsForRepo(repoUrl: String): List<CloudstreamPluginEntity>
+
+    @Query("SELECT * FROM cloudstream_plugins WHERE pluginId = :pluginId LIMIT 1")
+    suspend fun getPlugin(pluginId: String): CloudstreamPluginEntity?
+
+    @Query("SELECT * FROM cloudstream_plugins WHERE isEnabled = 1 ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getEnabledPlugins(): List<CloudstreamPluginEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlugin(entity: CloudstreamPluginEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlugins(entities: List<CloudstreamPluginEntity>)
+
+    @Query("DELETE FROM cloudstream_plugins WHERE repoUrl = :repoUrl")
+    suspend fun deletePluginsForRepo(repoUrl: String)
+
+    @Query("UPDATE cloudstream_plugins SET isEnabled = :enabled, updatedAtMs = :now WHERE repoUrl = :repoUrl")
+    suspend fun setAllPluginsEnabledInRepo(repoUrl: String, enabled: Boolean, now: Long = System.currentTimeMillis())
+}
+

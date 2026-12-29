@@ -67,6 +67,7 @@ class AddonRepositoryImpl @Inject constructor(
     private val mediaDetailsCache: MediaDetailsCache,
     private val watchProgressDaoLazy: Lazy<WatchProgressDao>,
     private val playlistDaoLazy: Lazy<PlaylistDao>,
+    private val cloudstreamRepositoryLazy: Lazy<CloudstreamRepository>,
     private val json: Json
 ) : AddonRepository {
 
@@ -74,6 +75,7 @@ class AddonRepositoryImpl @Inject constructor(
     private val addonApi: AddonApi get() = addonApiLazy.get()
     private val watchProgressDao: WatchProgressDao get() = watchProgressDaoLazy.get()
     private val playlistDao: PlaylistDao get() = playlistDaoLazy.get()
+    private val cloudstreamRepository: CloudstreamRepository get() = cloudstreamRepositoryLazy.get()
 
     private val streamCache = ConcurrentHashMap<String, CachedStreamEntry>()
     private val searchCache = ConcurrentHashMap<String, Pair<List<CatalogItem>, Long>>()
@@ -566,10 +568,15 @@ class AddonRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun invalidateStreamCache() {
+        streamCache.clear()
+    }
+
     override fun observeStreamsProgressive(
         type: MediaType,
         id: String,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        mediaHint: com.aritraflix.app.domain.model.StreamMediaHint?
     ): Flow<StreamSearchProgress> = channelFlow {
         val key = "${type.apiValue}:$id"
         if (!forceRefresh) {
@@ -585,18 +592,41 @@ class AddonRepositoryImpl @Inject constructor(
             .mapNotNull { it.toDomainOrNull() }
             .filter { it.manifest.supportsStream }
 
-        if (enabled.isEmpty()) {
+        val effectiveHint = mediaHint ?: metaCache["${type.apiValue}:${id.substringBefore(':')}"]?.details?.let { m ->
+            val parts = id.split(':')
+            val s = if (type == MediaType.SERIES && parts.size >= 3) parts[parts.size - 2].toIntOrNull() else null
+            val e = if (type == MediaType.SERIES && parts.size >= 3) parts.last().toIntOrNull() else null
+            com.aritraflix.app.domain.model.StreamMediaHint(
+                title = m.title,
+                year = m.year,
+                seasonNumber = s,
+                episodeNumber = e,
+                imdbId = m.imdbId
+            )
+        }
+
+        val activeCs3 = if (effectiveHint != null && effectiveHint.title.isNotBlank()) {
+            runCatching { cloudstreamRepository.getActiveProviders() }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        if (enabled.isEmpty() && activeCs3.isEmpty()) {
             send(StreamSearchProgress(isAnyLoading = false))
             return@channelFlow
         }
 
         val mutex = Mutex()
-        val streamsByAddon = LinkedHashMap<Int, List<StreamSource>>()
-        val statusByAddon = ArrayList<AddonStreamStatus>(enabled.map {
-            AddonStreamStatus(addonName = it.manifest.name, isLoading = true)
-        })
+        val streamsBySource = LinkedHashMap<Int, List<StreamSource>>()
+        val statusBySource = ArrayList<AddonStreamStatus>()
+        enabled.forEach {
+            statusBySource.add(AddonStreamStatus(addonName = it.manifest.name, isLoading = true))
+        }
+        activeCs3.forEach {
+            statusBySource.add(AddonStreamStatus(addonName = "${it.providerName} (CS3)", isLoading = true))
+        }
 
-        send(StreamSearchProgress(streams = emptyList(), statuses = statusByAddon.toList(), isAnyLoading = true))
+        send(StreamSearchProgress(streams = emptyList(), statuses = statusBySource.toList(), isAnyLoading = true))
 
         coroutineScope {
             enabled.forEachIndexed { idx, addon ->
@@ -610,15 +640,15 @@ class AddonRepositoryImpl @Inject constructor(
                     val err = result.exceptionOrNull()?.message
 
                     val snapshot = mutex.withLock {
-                        streamsByAddon[idx] = parsed
-                        statusByAddon[idx] = AddonStreamStatus(
+                        streamsBySource[idx] = parsed
+                        statusBySource[idx] = AddonStreamStatus(
                             addonName = addon.manifest.name,
                             isLoading = false,
                             streamCount = parsed.size,
                             errorMessage = err
                         )
-                        val merged = streamsByAddon.entries.sortedBy { it.key }.flatMap { it.value }
-                        val statusesCopy = statusByAddon.toList()
+                        val merged = streamsBySource.entries.sortedBy { it.key }.flatMap { it.value }
+                        val statusesCopy = statusBySource.toList()
                         StreamSearchProgress(
                             streams = merged,
                             statuses = statusesCopy,
@@ -628,12 +658,45 @@ class AddonRepositoryImpl @Inject constructor(
                     send(snapshot)
                 }
             }
+
+            if (effectiveHint != null) {
+                val baseIdx = enabled.size
+                activeCs3.forEachIndexed { offset, provider ->
+                    val idx = baseIdx + offset
+                    launch {
+                        val displayName = "${provider.providerName} (CS3)"
+                        val result = runCatching {
+                            cloudstreamRepository.fetchStreamsFromProvider(provider, type, effectiveHint)
+                        }
+                        val parsed = result.getOrDefault(emptyList())
+                        val err = result.exceptionOrNull()?.message
+
+                        val snapshot = mutex.withLock {
+                            streamsBySource[idx] = parsed
+                            statusBySource[idx] = AddonStreamStatus(
+                                addonName = displayName,
+                                isLoading = false,
+                                streamCount = parsed.size,
+                                errorMessage = err
+                            )
+                            val merged = streamsBySource.entries.sortedBy { it.key }.flatMap { it.value }
+                            val statusesCopy = statusBySource.toList()
+                            StreamSearchProgress(
+                                streams = merged,
+                                statuses = statusesCopy,
+                                isAnyLoading = statusesCopy.any { it.isLoading }
+                            )
+                        }
+                        send(snapshot)
+                    }
+                }
+            }
         }
 
         val finalEntry = mutex.withLock {
             CachedStreamEntry(
-                streams = streamsByAddon.entries.sortedBy { it.key }.flatMap { it.value },
-                statuses = statusByAddon.toList(),
+                streams = streamsBySource.entries.sortedBy { it.key }.flatMap { it.value },
+                statuses = statusBySource.toList(),
                 timestampMs = System.currentTimeMillis()
             )
         }

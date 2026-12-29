@@ -152,10 +152,17 @@ class DetailViewModel @Inject constructor(
 
         // 2. Start speculative movie stream discovery IMMEDIATELY in parallel with meta fetch when IMDb ID is known
         if (type == MediaType.MOVIE && id.startsWith("tt", ignoreCase = true)) {
+            val prewarmHint = preview?.let {
+                com.aritraflix.app.domain.model.StreamMediaHint(
+                    title = it.title,
+                    year = it.year,
+                    imdbId = it.id.takeIf { idStr -> idStr.startsWith("tt", ignoreCase = true) }
+                )
+            }
             prewarmJob?.cancel()
             prewarmJob = viewModelScope.launch(Dispatchers.IO) {
                 runCatching {
-                    addonRepository.observeStreamsProgressive(type, id).collect { }
+                    addonRepository.observeStreamsProgressive(type, id, mediaHint = prewarmHint).collect { }
                 }
             }
         }
@@ -251,10 +258,19 @@ class DetailViewModel @Inject constructor(
             if (type == MediaType.MOVIE && !id.startsWith("tt", ignoreCase = true)) {
                 val discoveredImdb = details.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
                 if (discoveredImdb != null) {
+                    val discoveredHint = com.aritraflix.app.domain.model.StreamMediaHint(
+                        title = details.title,
+                        year = details.year,
+                        imdbId = discoveredImdb
+                    )
                     prewarmJob?.cancel()
                     prewarmJob = viewModelScope.launch(Dispatchers.IO) {
                         runCatching {
-                            addonRepository.observeStreamsProgressive(type, discoveredImdb).collect { }
+                            addonRepository.observeStreamsProgressive(
+                                type = type,
+                                id = discoveredImdb,
+                                mediaHint = discoveredHint
+                            ).collect { }
                         }
                     }
                 }
@@ -363,8 +379,20 @@ class DetailViewModel @Inject constructor(
             var latestRaw: List<StreamSource> = cached.orEmpty()
             var launchedAuto = false
 
+            val mediaHint = com.aritraflix.app.domain.model.StreamMediaHint(
+                title = details.title,
+                year = details.year,
+                seasonNumber = episode?.seasonNumber,
+                episodeNumber = episode?.episodeNumber,
+                imdbId = details.imdbId
+            )
+
             runCatching {
-                addonRepository.observeStreamsProgressive(details.type, targetStreamId).collect { progress ->
+                addonRepository.observeStreamsProgressive(
+                    type = details.type,
+                    id = targetStreamId,
+                    mediaHint = mediaHint
+                ).collect { progress ->
                     latestRaw = progress.streams
                     val sortedManual = StreamRanker.sortForManualPicker(progress.streams, allowP2p)
 

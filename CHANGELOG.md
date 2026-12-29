@@ -2,6 +2,37 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.0] - 2026-12-29
+
+Major release adding **Cloudstream3 repository & `.cs3` plugin support** with **individual per-plugin and per-provider toggles**, **R8 code & resource shrinking** bringing signed APKs well **under 50 MB** (down from `80.8 MB`), and **GPU/battery optimizations** — preserving 100% of every feature from `v1.6.7` (all 7 Material 3 Expressive themes, Morphe display presets, LibVLC `3.7.8`, Nuvio Engine `v0.1.9`, Google Drive Cloud Sync, Trakt/Simkl, TMDB enrichment, and foreground sync).
+
+### Added
+- **Cloudstream Repositories & `.cs3` Plugin Support (Add-ons Section)**
+  - Unified Add-ons input bar auto-detects **Stremio/Nuvio manifests**, **Cloudstream repository manifests** (e.g. `https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/builds/Netflix.json`), direct `plugins.json` lists, and direct `.cs3` plugin URLs.
+  - Lightweight, binary-compatible **Cloudstream3 host runtime** (`com.lagradost.cloudstream3.*`, `MainAPIKt`, `ExtractorApiKt`, `NiceHttp`, `Log`) backed by AritraFlix's shared `OkHttpClient`, Jackson Kotlin, and Jsoup.
+  - Android 14+ (API 34+) W^X compliant `.cs3` downloader & `DexClassLoader` (`setReadOnly()`, ZIP structure & SHA-256 `fileHash` verification, collision-safe hashed filenames).
+  - Non-destructive Room v4 migration (`MIGRATION_3_4`) adding `cloudstream_repos` and `cloudstream_plugins` tables while preserving all existing add-ons, watchlists, playlists, resume states, watch stats, and profile data.
+  - **Individual Plugin & Provider Toggles:**
+    - Search/filter plugins inside large repositories, plus **Enable All / Disable All** controls.
+    - Multi-provider plugins (e.g. `NetMirror` registering 4 providers) expose **individual `Switch` toggles** for every provider, plus **Enable all / Disable all** quick controls.
+    - Enabled Cloudstream providers run in parallel (`14s` per-provider timeout) alongside Stremio/Nuvio add-ons during title & episode stream discovery, surfacing per-provider status chips and feeding both **Manual Picker** and **Auto (Best Seed)** modes.
+  - Theme-native Cloudstream cards adapting cleanly to all 7 `AppThemeMode`s.
+  - Added `CloudstreamJsonParserTest` covering repo manifests, `plugins.json`, and direct `.cs3` URL detection.
+
+### Improved
+- **APK Size Reduced Under 50 MB** (was `77.0 MiB` / `80.8 MB` `arm64-v8a`, `72.6 MiB` / `76.1 MB` `armeabi-v7a`)
+  - Enabled **R8 minification & code shrinking** (`isMinifyEnabled = true`) and **resource shrinking** (`isShrinkResources = true`) on release builds.
+  - Trimmed unused non-English library locales via `resourceConfigurations += setOf("en")` and excluded unnecessary `META-INF` artifacts (keeping `META-INF/*.kotlin_module` for Jackson Kotlin reflection).
+  - Added targeted ProGuard keep rules preserving 100% of LibVLC `3.7.8`, Nuvio Engine `v0.1.9`, Cloudstream `.cs3` host runtime, Jackson, Jsoup, OkHttp, Room, kotlinx.serialization, Google Sign-In/Drive Cloud Sync, and domain models.
+- **Smooth Animations & Battery Efficiency**
+  - Replaced the unconditional offscreen `RenderEffect` `.blur(24.dp)` pass behind the Trakt card in `SettingsScreen` with a lightweight gradient glow, and cleaned unused blur imports in `AritraFlixNavHost` and `SettingsScreen`.
+  - Kept Morphe zero-overhead GPU preset pipeline, `ForegroundSyncManager`, and tuned Coil `ImageLoader` intact.
+
+### Changed
+- Bumped `versionCode` to `25`, `versionName` to `1.7.0`.
+- Added automated APK size reporting & check in GitHub Actions release workflow.
+- Updated `README.md` and `docs/index.html` references to `v1.7.0`.
+
 ## [v1.6.7] - 2026-12-29
 
 Reboot-safe persistent picture quality settings, battery-friendly **Morphe YouTube (`v2.9.0-dev.6`)** inspired display presets inside the player, and a sleek redesigned right-side **Audio & Display** tune menu.
