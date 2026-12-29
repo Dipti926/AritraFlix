@@ -433,14 +433,17 @@ class AritraVideoGlView(
     prefer10BitHdr: Boolean,
     onSurfaceReady: (Surface, Int, Int) -> Unit,
     onSurfaceDestroyed: () -> Unit,
-    onShaderError: (String) -> Unit
+    onShaderError: (String) -> Unit,
+    onEglUnavailable: (String) -> Unit = onShaderError
 ) : GLSurfaceView(context) {
 
     val renderer: AritraVideoGlRenderer
 
     init {
         setEGLContextClientVersion(3)
-        setEGLConfigChooser(HdrAwareEglConfigChooser(prefer10BitHdr))
+        setEGLConfigChooser(HdrAwareEglConfigChooser(prefer10BitHdr) { reason ->
+            post { onEglUnavailable(reason) }
+        })
         preserveEGLContextOnPause = true
         renderer = AritraVideoGlRenderer(
             requestRenderCallback = { post { requestRender() } },
@@ -458,7 +461,8 @@ class AritraVideoGlView(
     }
 
     private class HdrAwareEglConfigChooser(
-        private val prefer10Bit: Boolean
+        private val prefer10Bit: Boolean,
+        private val onConfigFallbackError: (String) -> Unit
     ) : EGLConfigChooser {
         override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
             if (prefer10Bit) {
@@ -481,8 +485,24 @@ class AritraVideoGlView(
                 EGL10.EGL_ALPHA_SIZE, 8,
                 EGL10.EGL_NONE
             )
-            return findConfig(egl, display, fallbackAttribs)
-                ?: throw IllegalStateException("No compatible OpenGL ES 3.0 EGLConfig found")
+            findConfig(egl, display, fallbackAttribs)?.let { return it }
+            // Last-resort RGB888 without alpha bit before signaling SurfaceView fallback
+            val rgbAttribs = intArrayOf(
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_NONE
+            )
+            findConfig(egl, display, rgbAttribs)?.let {
+                onConfigFallbackError("Limited EGL ES 3.0 config; switching to compatible SurfaceView playback")
+                return it
+            }
+            onConfigFallbackError("No compatible OpenGL ES 3.0 EGLConfig found")
+            val anyConfig = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            egl.eglGetConfigs(display, anyConfig, 1, count)
+            return anyConfig.firstOrNull()
+                ?: throw IllegalStateException("No EGLConfig available")
         }
 
         private fun findConfig(egl: EGL10, display: EGLDisplay, attribs: IntArray): EGLConfig? {

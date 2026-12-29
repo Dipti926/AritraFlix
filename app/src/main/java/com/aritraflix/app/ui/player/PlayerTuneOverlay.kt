@@ -72,7 +72,9 @@ import androidx.compose.ui.unit.sp
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.VideoPictureConfig
+import com.aritraflix.app.domain.model.IemStereoMode
 import com.aritraflix.app.domain.model.VideoPicturePreset
+import com.aritraflix.app.engine.player.AudiophileAudioStatus
 import com.aritraflix.app.engine.player.VlcOptionsBuilder
 import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.ensureReadableTextColor
@@ -101,6 +103,10 @@ internal fun PlayerTuneOverlay(
     amplificationDb: Int,
     keepAmplification: Boolean,
     nightMode: NightMode,
+    audioStatus: AudiophileAudioStatus,
+    bitPerfectUsbEnabled: Boolean,
+    iemStereoMode: IemStereoMode,
+    allowVolumeBoost: Boolean,
     pictureConfig: VideoPictureConfig,
     onOpenAudioTracks: () -> Unit,
     onAudioDelayChange: (Long) -> Unit,
@@ -108,6 +114,9 @@ internal fun PlayerTuneOverlay(
     onAmplificationChange: (Int) -> Unit,
     onToggleKeepAmplification: () -> Unit,
     onNightModeSelect: (NightMode) -> Unit,
+    onToggleBitPerfectUsb: () -> Unit,
+    onIemStereoModeSelect: (IemStereoMode) -> Unit,
+    onToggleAllowVolumeBoost: () -> Unit,
     onSelectPicturePreset: (VideoPicturePreset) -> Unit,
     onPictureSlidersChange: (Float, Float, Float) -> Unit,
     onResetPicture: () -> Unit,
@@ -292,6 +301,10 @@ internal fun PlayerTuneOverlay(
                                 amplificationDb = amplificationDb,
                                 keepAmplification = keepAmplification,
                                 nightMode = nightMode,
+                                audioStatus = audioStatus,
+                                bitPerfectUsbEnabled = bitPerfectUsbEnabled,
+                                iemStereoMode = iemStereoMode,
+                                allowVolumeBoost = allowVolumeBoost,
                                 contentFg = contentFg,
                                 mutedFg = mutedFg,
                                 accent = tokens.primary,
@@ -299,7 +312,10 @@ internal fun PlayerTuneOverlay(
                                 onOpenAudioTracks = onOpenAudioTracks,
                                 onAmplificationChange = onAmplificationChange,
                                 onToggleKeepAmplification = onToggleKeepAmplification,
-                                onNightModeSelect = onNightModeSelect
+                                onNightModeSelect = onNightModeSelect,
+                                onToggleBitPerfectUsb = onToggleBitPerfectUsb,
+                                onIemStereoModeSelect = onIemStereoModeSelect,
+                                onToggleAllowVolumeBoost = onToggleAllowVolumeBoost
                             )
 
                             PanelTab.SYNC -> {
@@ -351,6 +367,10 @@ private fun AudioTabContent(
     amplificationDb: Int,
     keepAmplification: Boolean,
     nightMode: NightMode,
+    audioStatus: AudiophileAudioStatus,
+    bitPerfectUsbEnabled: Boolean,
+    iemStereoMode: IemStereoMode,
+    allowVolumeBoost: Boolean,
     contentFg: Color,
     mutedFg: Color,
     accent: Color,
@@ -358,8 +378,113 @@ private fun AudioTabContent(
     onOpenAudioTracks: () -> Unit,
     onAmplificationChange: (Int) -> Unit,
     onToggleKeepAmplification: () -> Unit,
-    onNightModeSelect: (NightMode) -> Unit
+    onNightModeSelect: (NightMode) -> Unit,
+    onToggleBitPerfectUsb: () -> Unit,
+    onIemStereoModeSelect: (IemStereoMode) -> Unit,
+    onToggleAllowVolumeBoost: () -> Unit
 ) {
+    val boostCapped = bitPerfectUsbEnabled && !allowVolumeBoost
+    val effAmpDb = VlcOptionsBuilder.computeEffectiveAmplificationDb(
+        requestedDb = amplificationDb,
+        bitPerfectMode = bitPerfectUsbEnabled,
+        allowVolumeBoost = allowVolumeBoost
+    )
+
+    // Live Output Route Status & Audiophile Badge
+    TuneSectionCard(contentFg = contentFg) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("OUTPUT MODE", color = mutedFg, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = audioStatus.deviceName,
+                    color = contentFg,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            val badgeBg = if (audioStatus.bitPerfectUsbActive) Color(0x3322C55E) else accent.copy(alpha = 0.18f)
+            val badgeFg = if (audioStatus.bitPerfectUsbActive) Color(0xFF4ADE80) else accent
+            Surface(color = badgeBg, shape = RoundedCornerShape(50)) {
+                Text(
+                    text = audioStatus.badgeLabel,
+                    color = badgeFg,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+        }
+        if (audioStatus.activeSampleRateHz > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Direct DAC clock: ${String.format("%.1f kHz", audioStatus.activeSampleRateHz / 1000f)} · System resampler bypassed",
+                color = Color(0xFF4ADE80),
+                fontSize = 10.sp
+            )
+        }
+        if (audioStatus.passthroughSuppressedForSafety) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "HDMI passthrough auto-paused while headphones/DAC are connected to protect your ears.",
+                color = Color(0xFFFBBF24),
+                fontSize = 10.sp
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                color = if (bitPerfectUsbEnabled) accent else contentFg.copy(alpha = 0.08f),
+                contentColor = if (bitPerfectUsbEnabled) onAccent else contentFg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleBitPerfectUsb)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (bitPerfectUsbEnabled) "Bit-Perfect ON" else "Bit-Perfect OFF",
+                        color = if (bitPerfectUsbEnabled) onAccent else contentFg,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+            Surface(
+                color = if (allowVolumeBoost) Color(0xFFF59E0B) else contentFg.copy(alpha = 0.08f),
+                contentColor = if (allowVolumeBoost) Color.Black else contentFg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleAllowVolumeBoost)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (allowVolumeBoost) "Boost 200% ON" else "Safe 100% Cap",
+                        color = if (allowVolumeBoost) Color.Black else contentFg,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
     // Active Audio Track Selector
     TuneSectionCard(contentFg = contentFg) {
         Row(
@@ -399,14 +524,57 @@ private fun AudioTabContent(
         }
     }
 
-    // Dialogue Amplification
+    // Headphone / IEM Stereo Mode
+    TuneSectionCard(contentFg = contentFg) {
+        Text("Headphone / IEM Stereo Mode", color = contentFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(iemStereoMode.description, color = mutedFg, fontSize = 11.sp, maxLines = 2)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            IemStereoMode.entries.forEach { mode ->
+                val selected = iemStereoMode == mode
+                Surface(
+                    color = if (selected) accent else contentFg.copy(alpha = 0.08f),
+                    contentColor = if (selected) onAccent else contentFg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (selected) accent else contentFg.copy(alpha = 0.10f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onIemStereoModeSelect(mode) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = mode.shortLabel,
+                            color = if (selected) onAccent else contentFg,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Dialogue Amplification (capped safely at 0 dB in Bit-Perfect mode when Vol Boost is off)
     TuneSectionCard(contentFg = contentFg) {
         Text("Amplification", color = contentFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = if (boostCapped) "Capped at 0 dB (Safe 100% Cap) to prevent digital clipping" else "Preamp headroom boost",
+            color = mutedFg,
+            fontSize = 10.sp
+        )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OverlayStepButton(Icons.Rounded.Remove, "Decrease boost", contentFg) { onAmplificationChange(amplificationDb - 1) }
-            OverlayReadoutPill(VlcOptionsBuilder.formatAmplificationDb(amplificationDb), contentFg, modifier = Modifier.weight(1f))
-            OverlayStepButton(Icons.Rounded.Add, "Increase boost", contentFg) { onAmplificationChange(amplificationDb + 1) }
+            OverlayStepButton(Icons.Rounded.Remove, "Decrease boost", contentFg) { onAmplificationChange(effAmpDb - 1) }
+            OverlayReadoutPill(VlcOptionsBuilder.formatAmplificationDb(effAmpDb), contentFg, modifier = Modifier.weight(1f))
+            OverlayStepButton(Icons.Rounded.Add, "Increase boost", contentFg) {
+                if (!boostCapped || effAmpDb < 0) onAmplificationChange(effAmpDb + 1)
+            }
             Surface(
                 color = if (keepAmplification) accent else contentFg.copy(alpha = 0.08f),
                 contentColor = if (keepAmplification) onAccent else contentFg,

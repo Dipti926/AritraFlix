@@ -78,6 +78,9 @@ class PreferencesStore @Inject constructor(
     private val videoBufferSizeMbKey = intPreferencesKey("video_buffer_size_mb")
     private val smartStreamFailoverKey = booleanPreferencesKey("smart_stream_failover")
     private val audioPassthroughKey = booleanPreferencesKey("audio_passthrough")
+    private val bitPerfectUsbEnabledKey = booleanPreferencesKey("bit_perfect_usb_enabled")
+    private val iemStereoModeKey = stringPreferencesKey("iem_stereo_mode")
+    private val allowVolumeBoostKey = booleanPreferencesKey("allow_volume_boost")
     private val audioDecoderModeKey = stringPreferencesKey("audio_decoder_mode")
     private val preferredAudioLanguageKey = stringPreferencesKey("preferred_audio_language")
     private val preferredSubtitleLanguageKey = stringPreferencesKey("preferred_subtitle_language")
@@ -244,6 +247,13 @@ class PreferencesStore @Inject constructor(
             videoBufferSizeMb = (prefs[videoBufferSizeMbKey] ?: 50).coerceIn(25, 100),
             smartStreamFailover = prefs[smartStreamFailoverKey] ?: true,
             audioPassthrough = prefs[audioPassthroughKey] ?: false,
+            bitPerfectUsbEnabled = prefs[bitPerfectUsbEnabledKey] ?: true,
+            iemStereoMode = runCatching {
+                com.aritraflix.app.domain.model.IemStereoMode.valueOf(
+                    prefs[iemStereoModeKey] ?: com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO.name
+                )
+            }.getOrDefault(com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO),
+            allowVolumeBoost = prefs[allowVolumeBoostKey] ?: false,
             audioDecoderMode = audioDecoder,
             preferredAudioLanguage = prefs[preferredAudioLanguageKey] ?: "auto",
             preferredSubtitleLanguage = prefs[preferredSubtitleLanguageKey] ?: "en",
@@ -428,6 +438,18 @@ class PreferencesStore @Inject constructor(
         context.aritraSettingsStore.edit { it[audioPassthroughKey] = enabled }
     }
 
+    suspend fun setBitPerfectUsbEnabled(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[bitPerfectUsbEnabledKey] = enabled }
+    }
+
+    suspend fun setIemStereoMode(mode: com.aritraflix.app.domain.model.IemStereoMode) {
+        context.aritraSettingsStore.edit { it[iemStereoModeKey] = mode.name }
+    }
+
+    suspend fun setAllowVolumeBoost(enabled: Boolean) {
+        context.aritraSettingsStore.edit { it[allowVolumeBoostKey] = enabled }
+    }
+
     suspend fun setAudioDecoderMode(mode: AudioDecoderMode) {
         context.aritraSettingsStore.edit { it[audioDecoderModeKey] = mode.name }
     }
@@ -518,6 +540,9 @@ class PreferencesStore @Inject constructor(
             it[smartStreamFailoverKey] = defaults.smartStreamFailover
             it[p2pEnabledKey] = defaults.p2pEnabled
             it[audioPassthroughKey] = defaults.audioPassthrough
+            it[bitPerfectUsbEnabledKey] = defaults.bitPerfectUsbEnabled
+            it[iemStereoModeKey] = defaults.iemStereoMode.name
+            it[allowVolumeBoostKey] = defaults.allowVolumeBoost
             it[audioDecoderModeKey] = defaults.audioDecoderMode.name
             it[preferredAudioLanguageKey] = defaults.preferredAudioLanguage
             it[preferredSubtitleLanguageKey] = defaults.preferredSubtitleLanguage

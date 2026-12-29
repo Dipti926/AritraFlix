@@ -27,9 +27,10 @@ class VlcAudioAndOptionsTest {
 
         assertTrue(loopbackOpts.contains("--network-caching=${Constants.LOOPBACK_NETWORK_CACHING_MS}"))
         assertTrue(loopbackOpts.contains("--file-caching=${Constants.LOOPBACK_FILE_CACHING_MS}"))
-        assertTrue(remoteOpts.contains("--network-caching=${Constants.DEFAULT_NETWORK_CACHING_MS}"))
-        assertTrue(remoteOpts.contains("--file-caching=${Constants.DEFAULT_FILE_CACHING_MS}"))
-        assertTrue(Constants.LOOPBACK_NETWORK_CACHING_MS < Constants.DEFAULT_NETWORK_CACHING_MS)
+        assertTrue(remoteOpts.contains("--network-caching=1500"))
+        assertTrue(remoteOpts.contains("--file-caching=1000"))
+        assertTrue(remoteOpts.contains("--live-caching=1000"))
+        assertTrue(Constants.LOOPBACK_NETWORK_CACHING_MS < 1500)
     }
 
     @Test
@@ -146,29 +147,36 @@ class VlcAudioAndOptionsTest {
     }
 
     @Test
-    fun `subtitle options always disable shadow and background box for plain Nuvio-style rendering`() {
-        val defaultOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle())
-        assertTrue(defaultOpts.contains("--freetype-shadow-opacity=0"))
-        assertTrue(defaultOpts.contains("--freetype-shadow-distance=0"))
-        assertTrue(defaultOpts.contains("--freetype-shadow-color=0"))
-        assertTrue(defaultOpts.contains("--freetype-background-opacity=0"))
-        assertTrue(defaultOpts.contains("--freetype-outline-color=0"))
-        assertTrue(defaultOpts.contains("--freetype-outline-opacity=255"))
-        assertFalse(defaultOpts.contains("--freetype-bold"))
+    fun `libvlc options contain only verified 3x flags and omit invalid desktop or freetype args`() {
+        val pureOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle(), bitPerfectMode = true, playbackSpeed = 1.0f)
+        assertTrue(pureOpts.contains("--network-caching=1500"))
+        assertTrue(pureOpts.contains("--file-caching=1000"))
+        assertTrue(pureOpts.contains("--live-caching=1000"))
+        assertTrue(pureOpts.contains("--drop-late-frames"))
+        assertTrue(pureOpts.contains("--skip-frames"))
+        assertTrue(pureOpts.contains("--no-stats"))
+        assertTrue(pureOpts.contains("--aout=android_audiotrack"))
+        assertTrue(pureOpts.contains("--no-a52-dynrng"))
+        assertTrue(pureOpts.contains("--audio-replay-gain-mode=none"))
 
-        val styled = SubtitleStyle(
-            fontFamily = com.aritraflix.app.domain.model.SubtitleFont.SERIF,
-            fontColorHex = "#FFE066",
-            isBold = true,
-            outlineThickness = 3
-        )
-        val opts = VlcOptionsBuilder.buildLibVlcOptions(styled)
-        assertTrue(opts.contains("--freetype-font=serif"))
-        assertTrue(opts.contains("--freetype-bold"))
-        assertTrue(opts.contains("--freetype-outline-thickness=3"))
-        assertTrue(opts.contains("--freetype-shadow-opacity=0"))
-        assertTrue(opts.contains("--freetype-shadow-distance=0"))
-        assertTrue(opts.contains("--freetype-background-opacity=0"))
+        // Pure 1.0x Bit-Perfect path disables --audio-time-stretch
+        assertFalse(pureOpts.contains("--audio-time-stretch"))
+        // Unsupported/invalid flags must NEVER appear
+        assertFalse(pureOpts.any { it.startsWith("--freetype") })
+        assertFalse(pureOpts.any { it.startsWith("--gl-tone-mapping") })
+        assertFalse(pureOpts.any { it.startsWith("--vout=") })
+        assertFalse(pureOpts.any { it == "--aout=audiotrack" || it == "--aout=audiotrack,opensles" })
+        assertFalse(pureOpts.contains("--clock-jitter=0"))
+        assertFalse(pureOpts.contains("--avcodec-fast"))
+        assertFalse(pureOpts.contains("--avcodec-hw=any"))
+        assertFalse(pureOpts.contains("--spdif"))
+
+        // Speed != 1.0x re-enables time-stretch
+        val speedOpts = VlcOptionsBuilder.buildLibVlcOptions(SubtitleStyle(), bitPerfectMode = true, playbackSpeed = 1.5f)
+        assertTrue(speedOpts.contains("--audio-time-stretch"))
+
+        // Per-media HW/SW decoder uses media.setHWDecoderEnabled exclusively (no CLI :codec= strings)
+        assertTrue(VlcOptionsBuilder.buildMediaDecoderOptions(com.aritraflix.app.domain.model.DecoderMode.HARDWARE, true).isEmpty())
     }
 
     @Test

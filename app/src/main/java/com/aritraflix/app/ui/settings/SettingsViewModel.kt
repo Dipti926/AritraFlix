@@ -216,6 +216,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setAudioPassthrough(enabled) }
     }
 
+    fun setBitPerfectUsbEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setBitPerfectUsbEnabled(enabled) }
+    }
+
+    fun setIemStereoMode(mode: com.aritraflix.app.domain.model.IemStereoMode) {
+        viewModelScope.launch { preferencesStore.setIemStereoMode(mode) }
+    }
+
+    fun setAllowVolumeBoost(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAllowVolumeBoost(enabled) }
+    }
+
     fun setAudioDecoderMode(mode: AudioDecoderMode) {
         viewModelScope.launch { preferencesStore.setAudioDecoderMode(mode) }
     }

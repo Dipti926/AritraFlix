@@ -57,61 +57,66 @@ object VlcOptionsBuilder {
     fun resolveFileCachingMs(bufferSizeMb: Int, isLoopbackStream: Boolean): Int =
         (resolveNetworkCachingMs(bufferSizeMb, isLoopbackStream) / 2).coerceIn(200, 1500)
 
-    fun buildLibVlcOptions(
-        subtitleStyle: SubtitleStyle,
+    /**
+     * Core verified LibVLC 3.x Android options used as the Tier-2 fallback in [SafeLibVlcFactory]
+     * and the base for [buildLibVlcOptions]. Never passes LibVLC 4.0-only, desktop, or invalid flags.
+     */
+    fun buildCoreLibVlcOptions(
         isLoopbackStream: Boolean = false,
-        networkCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else Constants.DEFAULT_NETWORK_CACHING_MS,
-        fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS,
-        audioPassthrough: Boolean = false,
-        audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
-        enableGlToneMapping: Boolean = true
+        networkCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else 1500,
+        fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else 1000,
+        liveCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else 1000,
+        enableTimeStretch: Boolean = false
     ): ArrayList<String> {
-        val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
-        val relFontSize = when {
-            subtitleStyle.fontSizeSp <= 14 -> 22
-            subtitleStyle.fontSizeSp <= 18 -> 18
-            subtitleStyle.fontSizeSp <= 22 -> 16
-            subtitleStyle.fontSizeSp <= 26 -> 14
-            else -> 12
-        }
-        val outlineThickness = subtitleStyle.outlineThickness.coerceIn(1, 3)
-        val aoutArg = when (audioDecoderMode) {
-            AudioDecoderMode.SYSTEM -> "--aout=audiotrack"
-            AudioDecoderMode.FFMPEG -> "--aout=opensles,audiotrack"
-            AudioDecoderMode.AUTO -> "--aout=audiotrack,opensles"
-        }
-
         val options = arrayListOf(
-            "--clock-jitter=0",
-            "--avcodec-fast",
-            "--avcodec-hw=any",
-            "--audio-time-stretch",
-            "--drop-late-frames",
-            "--skip-frames",
-            "--no-stats",
             "--network-caching=$networkCachingMs",
             "--file-caching=$fileCachingMs",
-            "--live-caching=$networkCachingMs",
-            aoutArg,
-            "--freetype-font=${subtitleStyle.fontFamily.vlcFont}",
-            "--freetype-rel-fontsize=$relFontSize",
-            "--freetype-color=$colorInt",
-            "--freetype-background-opacity=0",
-            "--freetype-background-color=0",
-            "--freetype-outline-thickness=$outlineThickness",
-            "--freetype-outline-color=0",
-            "--freetype-outline-opacity=255",
-            "--freetype-shadow-opacity=0",
-            "--freetype-shadow-distance=0",
-            "--freetype-shadow-color=0",
-            "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
+            "--live-caching=$liveCachingMs",
+            "--drop-late-frames",
+            "--skip-frames",
+            "--no-stats"
         )
-        if (enableGlToneMapping) {
-            options.add("--gl-tone-mapping=hable")
+        if (enableTimeStretch) {
+            options.add("--audio-time-stretch")
         }
-        if (subtitleStyle.isBold) {
-            options.add("--freetype-bold")
-        }
+        return options
+    }
+
+    /**
+     * Tier-1 verified LibVLC 3.x Android options tuned for smooth video playback and
+     * lossless, full-dynamic-range playback on wired IEMs & USB DACs.
+     *
+     * HDR-to-SDR filmic tone mapping is handled directly inside `VideoEffectShaderCompiler`'s
+     * GLSL fragment shader (`applyAcesToneMap`) so LibVLC 3.x never fails on unsupported flags.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun buildLibVlcOptions(
+        subtitleStyle: SubtitleStyle = SubtitleStyle(),
+        isLoopbackStream: Boolean = false,
+        networkCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else 1500,
+        fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else 1000,
+        audioPassthrough: Boolean = false,
+        audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
+        bitPerfectMode: Boolean = true,
+        playbackSpeed: Float = 1.0f,
+        enableGlToneMapping: Boolean = true
+    ): ArrayList<String> {
+        val isUnitySpeed = abs(playbackSpeed - 1.0f) < 0.01f
+        // Pure 1.0x path disables time-stretch resampling in Bit-Perfect mode to protect vocal/treble clarity
+        val enableTimeStretch = !isUnitySpeed || !bitPerfectMode
+        val liveCachingMs = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else 1000
+        val options = buildCoreLibVlcOptions(
+            isLoopbackStream = isLoopbackStream,
+            networkCachingMs = networkCachingMs,
+            fileCachingMs = fileCachingMs,
+            liveCachingMs = liveCachingMs,
+            enableTimeStretch = enableTimeStretch
+        )
+        // Verified Android AudioTrack module name in LibVLC 3.x
+        options.add("--aout=android_audiotrack")
+        // Preserve full Blu-ray/4K dynamic range (disable DRC & ReplayGain normalization)
+        options.add("--no-a52-dynrng")
+        options.add("--audio-replay-gain-mode=none")
         if (audioPassthrough) {
             options.add("--spdif")
         }
@@ -340,14 +345,32 @@ object VlcOptionsBuilder {
         return if (m > 0L) "$sign${m}m ${s.toString().padStart(2, '0')}s" else "$sign${s}s"
     }
 
-    fun buildMediaDecoderOptions(mode: DecoderMode, useHardwareNow: Boolean): List<String> = when (mode) {
-        DecoderMode.HARDWARE -> listOf(":codec=mediacodec_ndk,mediacodec_jni,all", ":mediacodec-dr")
-        DecoderMode.SOFTWARE -> listOf(":codec=avcodec,all", ":no-mediacodec-dr")
-        DecoderMode.AUTO -> if (useHardwareNow) {
-            listOf(":codec=mediacodec_ndk,mediacodec_jni,all", ":mediacodec-dr")
-        } else {
-            listOf(":codec=avcodec,all", ":no-mediacodec-dr")
-        }
+    /**
+     * Hardware/software decoding is configured cleanly per-media via
+     * `media.setHWDecoderEnabled(hwEnabled, false)` instead of unstable CLI `:codec=` strings.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun buildMediaDecoderOptions(mode: DecoderMode, useHardwareNow: Boolean): List<String> = emptyList()
+
+    fun iemStereoProfile(mode: com.aritraflix.app.domain.model.IemStereoMode): NightModeEqProfile = when (mode) {
+        com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO ->
+            NightModeEqProfile(0f, List(10) { 0f })
+        // Gentle sub-bass warmth + crisp vocal clarity with -2.5 dB headroom so zero clipping occurs
+        com.aritraflix.app.domain.model.IemStereoMode.RICH_CINEMA_IEM ->
+            NightModeEqProfile(-2.5f, listOf(2.0f, 1.5f, 0.5f, 0.0f, 1.0f, 2.0f, 1.5f, 1.0f, 0.5f, 0.5f))
+        // Subtle open soundstage staging with safe negative headroom
+        com.aritraflix.app.domain.model.IemStereoMode.BINAURAL_SPATIAL ->
+            NightModeEqProfile(-2.0f, listOf(1.0f, 0.5f, -0.5f, -1.0f, 0.5f, 1.5f, 2.0f, 1.5f, 1.0f, 1.0f))
+    }
+
+    /** Caps positive amplification at 0 dB when Bit-Perfect mode is active and Volume Boost is off. */
+    fun computeEffectiveAmplificationDb(
+        requestedDb: Int,
+        bitPerfectMode: Boolean,
+        allowVolumeBoost: Boolean
+    ): Int {
+        val clamped = requestedDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        return if (bitPerfectMode && !allowVolumeBoost) clamped.coerceAtMost(0) else clamped
     }
 
     fun nightModeProfile(mode: NightMode): NightModeEqProfile = when (mode) {
@@ -357,16 +380,33 @@ object VlcOptionsBuilder {
         NightMode.STRONG -> NightModeEqProfile(5f, listOf(-7f, -4.5f, -1f, 3.5f, 7f, 7f, 3f, -3.5f, -5.5f, -7f))
     }
 
-    fun computeCombinedPreAmpDb(nightMode: NightMode, amplificationDb: Int): Float {
+    fun computeCombinedPreAmpDb(
+        nightMode: NightMode,
+        amplificationDb: Int,
+        iemStereoMode: com.aritraflix.app.domain.model.IemStereoMode = com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO
+    ): Float {
         val clampedAmp = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
-        val base = nightModeProfile(nightMode).preAmpBoostDb
+        val base = nightModeProfile(nightMode).preAmpBoostDb + iemStereoProfile(iemStereoMode).preAmpBoostDb
         return (base + clampedAmp.toFloat()).coerceIn(-20f, 20f)
     }
 
-    fun computeVolumePercentForDb(amplificationDb: Int): Int {
-        val clamped = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
-        if (clamped >= 0) return 100
-        return (100.0 * 10.0.pow(clamped / 20.0)).roundToInt().coerceIn(40, 100)
+    fun computeCombinedBandGainsDb(
+        nightMode: NightMode,
+        iemStereoMode: com.aritraflix.app.domain.model.IemStereoMode
+    ): List<Float> {
+        val night = nightModeProfile(nightMode).bandGainsDb
+        val iem = iemStereoProfile(iemStereoMode).bandGainsDb
+        return List(10) { i -> (night[i] + iem[i]).coerceIn(-12f, 12f) }
+    }
+
+    fun computeVolumePercentForDb(
+        amplificationDb: Int,
+        bitPerfectMode: Boolean = false,
+        allowVolumeBoost: Boolean = true
+    ): Int {
+        val effective = computeEffectiveAmplificationDb(amplificationDb, bitPerfectMode, allowVolumeBoost)
+        if (effective >= 0) return 100
+        return (100.0 * 10.0.pow(effective / 20.0)).roundToInt().coerceIn(40, 100)
     }
 
     fun formatAudioDelaySeconds(delayMs: Long): String {

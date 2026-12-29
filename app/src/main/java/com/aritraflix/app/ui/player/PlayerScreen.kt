@@ -173,6 +173,11 @@ fun PlayerScreen(
         viewModel.loadResumeStateFor(req)
     }
 
+    val audiophileAudio = remember {
+        com.aritraflix.app.engine.player.AudiophileAudioEngine(context)
+    }
+    val audioStatus by audiophileAudio.status.collectAsStateWithLifecycle()
+
     val controller = remember {
         VlcPlayerController(
             context = context,
@@ -184,10 +189,28 @@ fun PlayerScreen(
             audioPassthrough = settings.audioPassthrough,
             audioDecoderMode = settings.audioDecoderMode,
             preferredAudioLanguage = settings.preferredAudioLanguage,
-            preferredSubtitleLanguage = settings.preferredSubtitleLanguage
+            preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
+            initialIemStereoMode = settings.iemStereoMode,
+            initialBitPerfectMode = settings.bitPerfectUsbEnabled,
+            initialAllowVolumeBoost = settings.allowVolumeBoost
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(settings.bitPerfectUsbEnabled, settings.audioPassthrough, settings.iemStereoMode, settings.allowVolumeBoost) {
+        audiophileAudio.start(
+            bitPerfectUsbEnabled = settings.bitPerfectUsbEnabled,
+            audioPassthroughRequested = settings.audioPassthrough,
+            iemStereoMode = settings.iemStereoMode
+        )
+        controller.setBitPerfectMode(settings.bitPerfectUsbEnabled)
+        controller.setIemStereoMode(settings.iemStereoMode)
+        controller.setAllowVolumeBoost(settings.allowVolumeBoost)
+    }
+
+    LaunchedEffect(audioStatus.passthroughEffective) {
+        controller.setPassthroughEffective(audioStatus.passthroughEffective)
+    }
     val seekStepMs = (settings.seekIntervalSeconds.coerceIn(5, 30) * 1000L)
     var hasAutoSkippedIntro by remember(req.mediaId, req.episodeId) { mutableStateOf(false) }
 
@@ -344,6 +367,7 @@ fun PlayerScreen(
         }
         onDispose {
             controller.release()
+            audiophileAudio.dispose()
             restoreSystemBrightness(activity)
             activity?.requestedOrientation = prevOrientation
             if (window != null) {
@@ -579,6 +603,12 @@ fun PlayerScreen(
                 onShaderError = { msg ->
                     gestureHudText = "Shader error: fallback active"
                     android.util.Log.w("PlayerScreen", "GL shader error: $msg")
+                },
+                onEglUnavailable = { reason ->
+                    android.util.Log.w("PlayerScreen", "Falling back from GL to VLCVideoLayout: $reason")
+                    attachedUrl = null
+                    glSurfaceRef = null
+                    glFallbackToLegacy = true
                 }
             )
         } else {
@@ -1127,6 +1157,10 @@ fun PlayerScreen(
                     amplificationDb = playerState.audioAmplificationDb,
                     keepAmplification = settings.keepAudioAmplification,
                     nightMode = playerState.nightMode,
+                    audioStatus = audioStatus,
+                    bitPerfectUsbEnabled = settings.bitPerfectUsbEnabled,
+                    iemStereoMode = settings.iemStereoMode,
+                    allowVolumeBoost = settings.allowVolumeBoost,
                     pictureConfig = pictureConfig,
                     onOpenAudioTracks = {
                         showAudioPanel = false
@@ -1143,7 +1177,11 @@ fun PlayerScreen(
                     },
                     onAmplificationChange = { newDb ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val clamped = newDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+                        val clamped = VlcOptionsBuilder.computeEffectiveAmplificationDb(
+                            requestedDb = newDb,
+                            bitPerfectMode = settings.bitPerfectUsbEnabled,
+                            allowVolumeBoost = settings.allowVolumeBoost
+                        )
                         controller.setAudioAmplificationDb(clamped)
                         viewModel.onAudioAmplificationChanged(clamped)
                     },
@@ -1156,6 +1194,19 @@ fun PlayerScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         controller.setNightMode(mode)
                         viewModel.onNightModeChanged(mode)
+                    },
+                    onToggleBitPerfectUsb = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setBitPerfectUsbEnabled(!settings.bitPerfectUsbEnabled)
+                    },
+                    onIemStereoModeSelect = { mode ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        controller.setIemStereoMode(mode)
+                        viewModel.setIemStereoMode(mode)
+                    },
+                    onToggleAllowVolumeBoost = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setAllowVolumeBoost(!settings.allowVolumeBoost)
                     },
                     onSelectPicturePreset = { preset ->
                         viewModel.setVideoPicturePreset(preset)
@@ -1217,6 +1268,7 @@ fun PlayerScreen(
                     InfoRow("Channels", info.audioChannelsLabel)
                     InfoRow("Sample Rate", info.audioSampleRateLabel)
                     InfoRow("Audio Bitrate", info.audioBitrateLabel)
+                    InfoRow("Audio Output", "${audioStatus.badgeLabel} (${audioStatus.deviceName})")
                     HorizontalDivider(color = tokens.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
                     InfoRow("Stream Size", info.streamSizeLabel)
                     InfoRow("Decoder", info.decoderLabel)
@@ -1669,7 +1721,8 @@ private fun AritraVideoGlContainer(
     onViewCreated: (AritraVideoGlView) -> Unit,
     onSurfaceReady: (android.view.Surface, Int, Int) -> Unit,
     onSurfaceDestroyed: () -> Unit,
-    onShaderError: (String) -> Unit
+    onShaderError: (String) -> Unit,
+    onEglUnavailable: (String) -> Unit
 ) {
     AndroidView(
         factory = { ctx ->
@@ -1678,7 +1731,8 @@ private fun AritraVideoGlContainer(
                 prefer10BitHdr = prefer10BitHdr,
                 onSurfaceReady = onSurfaceReady,
                 onSurfaceDestroyed = onSurfaceDestroyed,
-                onShaderError = onShaderError
+                onShaderError = onShaderError,
+                onEglUnavailable = onEglUnavailable
             ).also(onViewCreated)
         },
         modifier = Modifier.fillMaxSize()

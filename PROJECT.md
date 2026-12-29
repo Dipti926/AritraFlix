@@ -1,6 +1,6 @@
 # AritraFlix - Project Rules
-- Stack: Kotlin, Jetpack Compose, Material 3 Expressive, LibVLC, P2P local HTTP proxy (Nuvio Engine v0.1.9)
-- Catalog/Metadata: Nuvio default catalog, Stremio add-ons, Trakt, Simkl, optional TMDB API
+- Stack: Kotlin, Jetpack Compose, Material 3 Expressive, LibVLC 3.x (`SafeLibVlcFactory` + GLES 3.0 `AritraVideoGlRenderer` + `AudiophileAudioEngine`), P2P local HTTP proxy (Nuvio Engine v0.1.9)
+- Catalog/Metadata: Zero built-in add-ons or plugins (user-added Stremio, Nuvio, and Cloudstream3 `.cs3` repos only), Trakt, Simkl, optional TMDB API
 - Design: Netflix-inspired UI, animated crimson ribbon "A" logo, 2s intro sound, haptic feedback, soft color glow
 - Themes: M3 Expressive, dynamic wallpaper/screen-context, glass, frosted glass, soft blur, pitch-black AMOLED
 - Rules:
@@ -8,4 +8,5 @@
   - Read only the files needed for the current task.
   - Do NOT rewrite unchanged files or strip existing features.
   - Ensure high contrast (legible text on dark backgrounds/stream links).
+  - Never pass unsupported/LibVLC-4.0 CLI flags to `LibVLC(context, options)`; handle HDR tone mapping inside GLSL and HW decode via `media.setHWDecoderEnabled`.
   - Keep responses brief; output only changed code or diffs.

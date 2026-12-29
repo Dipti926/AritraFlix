@@ -371,12 +371,63 @@ fun PlaybackSettingsScreen(
                     RowDivider()
 
                     PlaybackToggleRow(
-                        title = "Audio passthrough",
-                        subtitle = "Send Dolby & DTS direct to receiver",
+                        title = "Digital Audio Passthrough (HDMI / AVR)",
+                        subtitle = "Enable for HDMI/AVR receivers supporting AC3/EAC3/DTS/TrueHD. Keep OFF for wired IEMs/headphones to use Bit-Perfect PCM.",
                         checked = settings.audioPassthrough,
                         onCheckedChange = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.setAudioPassthrough(it)
+                        }
+                    )
+
+                    RowDivider()
+
+                    PlaybackToggleRow(
+                        title = "Bit-Perfect USB-DAC Mode",
+                        subtitle = "Bypasses Android's system resampler on Android 14+ when a USB-C DAC is attached",
+                        checked = settings.bitPerfectUsbEnabled,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setBitPerfectUsbEnabled(it)
+                        }
+                    )
+
+                    RowDivider()
+
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp)) {
+                        Text(
+                            text = "Headphone / IEM Stereo Mode",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = settings.iemStereoMode.description,
+                            color = NetflixTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        MonochromeSegmentedControl(
+                            options = com.aritraflix.app.domain.model.IemStereoMode.entries,
+                            selected = settings.iemStereoMode,
+                            labelFor = { it.shortLabel },
+                            onSelect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.setIemStereoMode(it)
+                            }
+                        )
+                    }
+
+                    RowDivider()
+
+                    PlaybackToggleRow(
+                        title = "Volume Boost (up to 200%)",
+                        subtitle = "Off by default in Bit-Perfect mode to prevent digital clipping on IEMs",
+                        checked = settings.allowVolumeBoost,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setAllowVolumeBoost(it)
                         }
                     )
 
@@ -391,7 +442,7 @@ fun PlaybackSettingsScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "FFmpeg handles AC3, DTS & TrueHD",
+                            text = "LibVLC AudioTrack with DRC disabled preserves full dynamic range",
                             color = NetflixTextSecondary,
                             fontSize = 12.sp
                         )

@@ -2,6 +2,30 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.8.1] - 2026-12-29
+
+Fixes the critical **`Failed to initialize LibVLC GL player: can't create LibVLC instance`** playback crash introduced in `v1.8.0` while keeping the entire live **GLES 3.0 Video Effect Shader Engine** intact, and adds a **Bit-Perfect / Audiophile IEM Audio & Digital Passthrough Pipeline**.
+
+### Fixed
+- **`can't create LibVLC instance` Playback Crash (`VlcOptionsBuilder`, `SafeLibVlcFactory`, `VlcPlayerController`):**
+  - Stripped unsupported / LibVLC-4.0-only CLI flags rejected by LibVLC 3.x on Android (`--gl-tone-mapping=hable`, `--avcodec-hw=any`, `--aout=audiotrack` / `opensles,audiotrack`, `--clock-jitter=0`, `--avcodec-fast`, `--freetype-*`, `--sub-margin=*`, and per-media `:codec=` / `:mediacodec-dr` strings).
+  - Kept HDR-to-SDR filmic tone mapping cleanly inside `VideoEffectShaderCompiler`'s GLSL ES 3.0 fragment shader (`uIsHdr` + `applyAcesToneMap`).
+  - Configured hardware/software decoding cleanly per-media via `media.setHWDecoderEnabled(hwEnabled, false)`.
+  - Added 3-tier `SafeLibVlcFactory.create(...)`: Tier 1 (verified 3.x + safe AudioTrack/DRC flags) → Tier 2 (`buildCoreLibVlcOptions`) → Tier 3 (bare `ArrayList<String>()`), so playback never dead-ends on an initialization error.
+  - Added `surface.isValid` guard before `vlcVout.setVideoSurface`, `OnLayoutChangeListener` window-size updates, safe `TextureView` → `SurfaceView` fallback in `attachViewsSafely`, and automatic `AritraVideoGlView` (`onEglUnavailable`) → `VLCVideoLayout` fallback when an OpenGL ES 3.0 EGLConfig is unavailable on a device.
+
+### Added
+- **Bit-Perfect / Audiophile IEM Audio & Digital Passthrough Pipeline (`AudiophileAudioEngine`, `PlayerTuneOverlay`, `PlaybackSettingsScreen`):**
+  - **Bit-Perfect USB-DAC Mode (Android 14+ / API 34+):** Detects attached USB audio devices (`TYPE_USB_DEVICE` / `TYPE_USB_HEADSET`) and requests `AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT` with `USAGE_MEDIA` + `CONTENT_TYPE_MOVIE` to bypass Android's system resampler/mixer, restoring defaults cleanly on disconnect or player exit.
+  - **Lossless Wired IEM & Headphone Sound:** Verified `--aout=android_audiotrack` output with DRC & ReplayGain disabled (`--no-a52-dynrng`, `--audio-replay-gain-mode=none`), pure `1.0x` playback speed path omitting `--audio-time-stretch` in Bit-Perfect mode, and zero-clipping `100%` max cap (`Volume Boost (up to 200%)` OFF by default).
+  - **Headphone / IEM Stereo Mode:** Choose between `Pure Stereo (Bit-Perfect)` (uncolored bypass), `Rich Cinema IEM` (native LibVLC `Equalizer` with `-2.5 dB` preamp headroom), and `Binaural / Headphone Spatial` (Android `Spatializer` when supported or gentle stereo staging with `-2.0 dB` headroom).
+  - **Digital Audio Passthrough (HDMI / AVR) with Wired-IEM Safety:** Explicit toggle with helper guidance; auto-suppresses raw IEC61937 bitstream passthrough whenever wired headphones, Bluetooth, or USB DACs are connected so users never hear static bursts, and supports hot-switching in both GL and legacy player paths.
+  - **Live Status Badges & Quick Controls:** Added Output Mode card (`Bit-Perfect USB Active`, `Hi-Res PCM Direct`, `Hi-Res PCM`, `HDMI Passthrough`, `Bluetooth Stereo`), safety-override banner, `Bit-Perfect ON/OFF`, and `Safe 100% Cap / Boost 200% ON` pills in the in-player Audio sheet and `Audio Output` row in `Stream Info`.
+- Added `AudiophileAudioEngineTest` and updated `VlcAudioAndOptionsTest`, `PlaybackSettingsAndLanguageTest`, and `VideoEffectShaderCompilerTest` for verified LibVLC 3.x flags while preserving all 21 GL shader presets.
+
+### Changed
+- Bumped `versionCode` to `33`, `versionName` to `1.8.1`.
+
 ## [v1.8.0] - 2026-12-29
 
 Adds a **GPU-accelerated OpenGL ES 3.0 Video Effect Shader Engine**, **Cinema-Grade HDR / ACES Filmic Tone-Mapping**, and **Frame-Rate Matching** for stutter-free playback — all running live without reloading LibVLC or distorting subtitles.

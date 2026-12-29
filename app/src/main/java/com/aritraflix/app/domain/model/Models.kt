@@ -390,6 +390,41 @@ enum class VideoPicturePreset(
     CUSTOM("Custom Shader", "User-defined GLSL effect", VideoEffectCategory.CUSTOM, usesTime = false)
 }
 
+@Serializable
+enum class IemStereoMode(
+    val label: String,
+    val shortLabel: String,
+    val description: String
+) {
+    PURE_STEREO(
+        label = "Pure Stereo (Bit-Perfect)",
+        shortLabel = "Pure Stereo",
+        description = "Clean uncolored downmix preserving full dynamic range and center dialogue balance."
+    ),
+    RICH_CINEMA_IEM(
+        label = "Rich Cinema IEM",
+        shortLabel = "Cinema IEM",
+        description = "Subtle sub-bass warmth and crisp vocal clarity with headroom to prevent clipping."
+    ),
+    BINAURAL_SPATIAL(
+        label = "Binaural / Headphone Spatial",
+        shortLabel = "Spatial",
+        description = "Enables Android Spatializer when supported or gentle stereo staging for movies."
+    )
+}
+
+enum class AudioOutputRoute(
+    val badgeLabel: String,
+    val isHeadphonesOrIem: Boolean
+) {
+    USB_DAC_BIT_PERFECT("Bit-Perfect USB Active", true),
+    USB_DAC_PCM("Hi-Res PCM Direct", true),
+    WIRED_IEM_PCM("Hi-Res PCM", true),
+    BLUETOOTH_PCM("Bluetooth Stereo", true),
+    HDMI_PASSTHROUGH("HDMI Passthrough", false),
+    SPEAKER_PCM("Device Speakers", false)
+}
+
 @androidx.compose.runtime.Immutable
 @Serializable
 data class VideoPictureConfig(
@@ -457,6 +492,9 @@ data class AppSettings(
     val videoBufferSizeMb: Int = 50,
     val smartStreamFailover: Boolean = true,
     val audioPassthrough: Boolean = false,
+    val bitPerfectUsbEnabled: Boolean = true,
+    val iemStereoMode: IemStereoMode = IemStereoMode.PURE_STEREO,
+    val allowVolumeBoost: Boolean = false,
     val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
     val preferredAudioLanguage: String = "auto",
     val preferredSubtitleLanguage: String = "en",

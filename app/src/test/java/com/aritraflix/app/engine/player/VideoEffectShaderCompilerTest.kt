@@ -90,16 +90,22 @@ class VideoEffectShaderCompilerTest {
     }
 
     @Test
-    fun buildLibVlcOptionsIncludesHdrToneMapAndSmoothnessFlags() {
+    fun buildLibVlcOptionsUsesVerified3xFlagsWithoutCrashingArgs() {
         val opts = VlcOptionsBuilder.buildLibVlcOptions(
             subtitleStyle = SubtitleStyle(),
             isLoopbackStream = false,
+            bitPerfectMode = false,
             enableGlToneMapping = true
         )
-        assertTrue(opts.contains("--avcodec-hw=any"))
+        assertTrue(opts.contains("--network-caching=1500"))
+        assertTrue(opts.contains("--file-caching=1000"))
+        assertTrue(opts.contains("--live-caching=1000"))
         assertTrue(opts.contains("--audio-time-stretch"))
         assertTrue(opts.contains("--drop-late-frames"))
         assertTrue(opts.contains("--skip-frames"))
-        assertTrue(opts.contains("--gl-tone-mapping=hable"))
+        assertTrue(opts.contains("--no-stats"))
+        assertTrue(opts.contains("--aout=android_audiotrack"))
+        assertFalse(opts.contains("--avcodec-hw=any"))
+        assertFalse(opts.contains("--gl-tone-mapping=hable"))
     }
 }

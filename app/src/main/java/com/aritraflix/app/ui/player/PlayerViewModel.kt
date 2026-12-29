@@ -481,6 +481,22 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun setBitPerfectUsbEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setBitPerfectUsbEnabled(enabled) }
+    }
+
+    fun setIemStereoMode(mode: com.aritraflix.app.domain.model.IemStereoMode) {
+        viewModelScope.launch { preferencesStore.setIemStereoMode(mode) }
+    }
+
+    fun setAllowVolumeBoost(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAllowVolumeBoost(enabled) }
+    }
+
+    fun setAudioPassthrough(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setAudioPassthrough(enabled) }
+    }
+
     fun onVideoScaleModeChanged(mode: com.aritraflix.app.domain.model.VideoScaleMode) {
         viewModelScope.launch { preferencesStore.setVideoScaleMode(mode) }
     }

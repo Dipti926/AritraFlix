@@ -68,10 +68,9 @@ class PlaybackSettingsAndLanguageTest {
             audioDecoderMode = AudioDecoderMode.SYSTEM
         )
         assertTrue(opts.contains("--spdif"))
-        assertTrue(opts.contains("--aout=audiotrack"))
-        assertTrue(opts.contains("--freetype-background-opacity=0"))
-        assertTrue(opts.contains("--freetype-shadow-opacity=0"))
-        assertTrue(opts.contains("--freetype-shadow-distance=0"))
+        assertTrue(opts.contains("--aout=android_audiotrack"))
+        assertTrue(opts.contains("--no-a52-dynrng"))
+        assertTrue(opts.contains("--audio-replay-gain-mode=none"))
         assertEquals(0, SubtitleStyle().horizontalOffsetDp)
     }
 

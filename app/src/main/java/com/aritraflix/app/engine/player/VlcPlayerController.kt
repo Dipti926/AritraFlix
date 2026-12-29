@@ -75,12 +75,16 @@ class VlcPlayerController(
     private val audioPassthrough: Boolean = false,
     private val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
     private val preferredAudioLanguage: String = "auto",
-    private val preferredSubtitleLanguage: String = "en"
+    private val preferredSubtitleLanguage: String = "en",
+    initialIemStereoMode: com.aritraflix.app.domain.model.IemStereoMode = com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO,
+    initialBitPerfectMode: Boolean = true,
+    initialAllowVolumeBoost: Boolean = false
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var libVlc: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private var attachedLayout: VLCVideoLayout? = null
+    private var layoutChangeListener: android.view.View.OnLayoutChangeListener? = null
     private var attachedSurface: Surface? = null
     private var attachedSurfaceWidth: Int = 0
     private var attachedSurfaceHeight: Int = 0
@@ -143,6 +147,11 @@ class VlcPlayerController(
     private var audioAmplificationDb: Int = initialAmplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
     private var nightMode: NightMode = initialNightMode
     private var videoScaleMode: VideoScaleMode = initialVideoScaleMode
+    private var iemStereoMode: com.aritraflix.app.domain.model.IemStereoMode = initialIemStereoMode
+    private var bitPerfectMode: Boolean = initialBitPerfectMode
+    private var allowVolumeBoost: Boolean = initialAllowVolumeBoost
+    private var activePassthroughEffective: Boolean = audioPassthrough
+    private var playbackSpeed: Float = 1.0f
 
     @Volatile
     private var isReleased: Boolean = false
@@ -188,6 +197,7 @@ class VlcPlayerController(
             return
         }
         isReleased = false
+        attachedSurface = null
         attachedLayout = layout
         currentUrl = url
         currentHeaders = headers
@@ -217,10 +227,7 @@ class VlcPlayerController(
                 attachedLayout = layout
             }
             initPlayerIfNeeded(wantsLoopback)
-            runCatching {
-                // useTextureView = true enables instant Fit/Fill/Zoom & live GPU ColorMatrix (brightness/contrast/saturation)
-                mediaPlayer?.attachViews(layout, null, true, true)
-            }
+            attachViewsSafely(layout)
             loadMedia(url, headers, decoderMode, usingHardwareNow, pendingSeekMs, externalSubtitles)
         } catch (t: Throwable) {
             _state.value = _state.value.copy(
@@ -229,6 +236,33 @@ class VlcPlayerController(
                 errorMessage = "Failed to initialize LibVLC player: ${t.message ?: "unexpected error"}"
             )
         }
+    }
+
+    private fun attachViewsSafely(layout: VLCVideoLayout) {
+        val mp = mediaPlayer ?: return
+        val textureOk = runCatching {
+            mp.attachViews(layout, null, true, true)
+            true
+        }.getOrDefault(false)
+        if (!textureOk) {
+            // Fall back to SurfaceView attachment if TextureView/EGL fails on this device
+            runCatching { mp.attachViews(layout, null, true, false) }
+        }
+        if (layout.width > 0 && layout.height > 0) {
+            runCatching { mp.vlcVout.setWindowSize(layout.width, layout.height) }
+        }
+        layoutChangeListener?.let { old -> runCatching { layout.removeOnLayoutChangeListener(old) } }
+        val listener = android.view.View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            val w = r - l
+            val h = b - t
+            val oldW = oldR - oldL
+            val oldH = oldB - oldT
+            if (w > 0 && h > 0 && (w != oldW || h != oldH) && !isReleased) {
+                runCatching { mediaPlayer?.vlcVout?.setWindowSize(w, h) }
+            }
+        }
+        layout.addOnLayoutChangeListener(listener)
+        layoutChangeListener = listener
     }
 
     fun setOnVideoLayoutCallback(
@@ -330,6 +364,7 @@ class VlcPlayerController(
     }
 
     private fun bindVoutToSurface(surface: Surface, width: Int, height: Int) {
+        if (!surface.isValid) return
         val vout = mediaPlayer?.vlcVout ?: return
         runCatching {
             if (vout.areViewsAttached()) vout.detachViews()
@@ -423,6 +458,9 @@ class VlcPlayerController(
         if (needsRecreate && reloadStream && currentUrl != null) {
             val (resumeAt, _) = captureActiveTracksAndPauseState()
             val layout = attachedLayout
+            val surface = attachedSurface
+            val surfW = attachedSurfaceWidth
+            val surfH = attachedSurfaceHeight
             val savedUrl = currentUrl ?: return
             val savedHeaders = currentHeaders
             val savedSubs = lastExternalSubtitles
@@ -431,9 +469,16 @@ class VlcPlayerController(
 
             releaseInternal(markReleased = false)
             attachedLayout = layout
+            attachedSurface = surface
+            attachedSurfaceWidth = surfW
+            attachedSurfaceHeight = surfH
             try {
                 initPlayerIfNeeded(VlcOptionsBuilder.isLoopbackUrl(savedUrl))
-                layout?.let { runCatching { mediaPlayer?.attachViews(it, null, true, true) } }
+                if (surface != null && surface.isValid) {
+                    bindVoutToSurface(surface, surfW.coerceAtLeast(1), surfH.coerceAtLeast(1))
+                } else {
+                    layout?.let { attachViewsSafely(it) }
+                }
                 loadMedia(savedUrl, savedHeaders, savedMode, savedHw, resumeAt, savedSubs)
             } catch (t: Throwable) {
                 _state.value = _state.value.copy(
@@ -586,15 +631,31 @@ class VlcPlayerController(
     private fun initPlayerIfNeeded(loopback: Boolean) {
         if (mediaPlayer != null && libVlc != null) return
         isLoopbackInstance = loopback
-        val options = VlcOptionsBuilder.buildLibVlcOptions(
+        val netCacheMs = VlcOptionsBuilder.resolveNetworkCachingMs(videoBufferSizeMb, loopback)
+        val fileCacheMs = VlcOptionsBuilder.resolveFileCachingMs(videoBufferSizeMb, loopback)
+        val liveCacheMs = if (loopback) Constants.LOOPBACK_NETWORK_CACHING_MS else 1000
+        val coreOptions = VlcOptionsBuilder.buildCoreLibVlcOptions(
+            isLoopbackStream = loopback,
+            networkCachingMs = netCacheMs,
+            fileCachingMs = fileCacheMs,
+            liveCachingMs = liveCacheMs,
+            enableTimeStretch = kotlin.math.abs(playbackSpeed - 1.0f) >= 0.01f || !bitPerfectMode
+        )
+        val primaryOptions = VlcOptionsBuilder.buildLibVlcOptions(
             subtitleStyle = subtitleStyle,
             isLoopbackStream = loopback,
-            networkCachingMs = VlcOptionsBuilder.resolveNetworkCachingMs(videoBufferSizeMb, loopback),
-            fileCachingMs = VlcOptionsBuilder.resolveFileCachingMs(videoBufferSizeMb, loopback),
-            audioPassthrough = audioPassthrough,
-            audioDecoderMode = audioDecoderMode
+            networkCachingMs = netCacheMs,
+            fileCachingMs = fileCacheMs,
+            audioPassthrough = activePassthroughEffective,
+            audioDecoderMode = audioDecoderMode,
+            bitPerfectMode = bitPerfectMode,
+            playbackSpeed = playbackSpeed
         )
-        val vlc = LibVLC(context.applicationContext, options)
+        val vlc = SafeLibVlcFactory.create(
+            context = context.applicationContext,
+            primaryOptions = primaryOptions,
+            coreOptions = coreOptions
+        ).libVlc
         val mp = MediaPlayer(vlc)
         mp.setEventListener { event ->
             if (isReleased) return@setEventListener
@@ -756,8 +817,7 @@ class VlcPlayerController(
             val media = Media(vlc, uri)
 
             val hwEnabled = decoderMode == DecoderMode.HARDWARE || (decoderMode == DecoderMode.AUTO && useHw)
-            media.setHWDecoderEnabled(hwEnabled, !hwEnabled)
-            VlcOptionsBuilder.buildMediaDecoderOptions(decoderMode, useHw).forEach { media.addOption(it) }
+            media.setHWDecoderEnabled(hwEnabled, false)
 
             if (VlcOptionsBuilder.isLoopbackUrl(url)) {
                 media.addOption(":network-caching=${Constants.LOOPBACK_NETWORK_CACHING_MS}")
@@ -896,6 +956,61 @@ class VlcPlayerController(
         nightMode = mode
         mediaPlayer?.let { applyAudioProcessingLocked(it) }
         _state.value = _state.value.copy(nightMode = mode)
+    }
+
+    fun setIemStereoMode(mode: com.aritraflix.app.domain.model.IemStereoMode) {
+        if (isReleased) return
+        iemStereoMode = mode
+        mediaPlayer?.let { applyAudioProcessingLocked(it) }
+    }
+
+    fun setBitPerfectMode(enabled: Boolean) {
+        if (isReleased) return
+        bitPerfectMode = enabled
+        mediaPlayer?.let { applyAudioProcessingLocked(it) }
+    }
+
+    fun setAllowVolumeBoost(allowed: Boolean) {
+        if (isReleased) return
+        allowVolumeBoost = allowed
+        mediaPlayer?.let { applyAudioProcessingLocked(it) }
+    }
+
+    fun setPassthroughEffective(effective: Boolean) {
+        if (isReleased || activePassthroughEffective == effective) return
+        activePassthroughEffective = effective
+        val url = currentUrl ?: return
+        val layout = attachedLayout
+        val surface = attachedSurface
+        val surfW = attachedSurfaceWidth
+        val surfH = attachedSurfaceHeight
+        if (layout == null && (surface == null || !surface.isValid)) return
+        val (resumeAt, _) = captureActiveTracksAndPauseState()
+        val savedHeaders = currentHeaders
+        val savedSubs = lastExternalSubtitles
+        val savedMode = currentDecoderMode
+        val savedHw = usingHardwareNow
+        releaseInternal(markReleased = false)
+        attachedLayout = layout
+        attachedSurface = surface
+        attachedSurfaceWidth = surfW
+        attachedSurfaceHeight = surfH
+        runCatching {
+            initPlayerIfNeeded(VlcOptionsBuilder.isLoopbackUrl(url))
+            if (surface != null && surface.isValid) {
+                bindVoutToSurface(surface, surfW.coerceAtLeast(1), surfH.coerceAtLeast(1))
+            } else if (layout != null) {
+                attachViewsSafely(layout)
+            }
+            loadMedia(url, savedHeaders, savedMode, savedHw, resumeAt, savedSubs)
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        if (isReleased) return
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        playbackSpeed = clamped
+        runCatching { mediaPlayer?.rate = clamped }
     }
 
     fun setVideoScaleMode(mode: VideoScaleMode) {
@@ -1062,18 +1177,42 @@ class VlcPlayerController(
 
     private fun applyAudioProcessingLocked(mp: MediaPlayer) {
         runCatching {
-            val volPct = VlcOptionsBuilder.computeVolumePercentForDb(audioAmplificationDb)
+            // Never alter volume or apply EQ when sending raw IEC61937 bitstream over HDMI
+            if (activePassthroughEffective) {
+                mp.volume = 100
+                mp.setEqualizer(null)
+                return@runCatching
+            }
+
+            val effAmpDb = VlcOptionsBuilder.computeEffectiveAmplificationDb(
+                requestedDb = audioAmplificationDb,
+                bitPerfectMode = bitPerfectMode,
+                allowVolumeBoost = allowVolumeBoost
+            )
+            val volPct = VlcOptionsBuilder.computeVolumePercentForDb(
+                amplificationDb = effAmpDb,
+                bitPerfectMode = bitPerfectMode,
+                allowVolumeBoost = allowVolumeBoost
+            )
             mp.volume = volPct
 
-            if (nightMode == NightMode.OFF && audioAmplificationDb <= 0) {
+            val pureBypass = nightMode == NightMode.OFF &&
+                iemStereoMode == com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO &&
+                effAmpDb <= 0
+
+            if (pureBypass) {
                 mp.setEqualizer(null)
             } else {
                 val eq = MediaPlayer.Equalizer.create()
-                val profile = VlcOptionsBuilder.nightModeProfile(nightMode)
-                eq.preAmp = VlcOptionsBuilder.computeCombinedPreAmpDb(nightMode, audioAmplificationDb)
+                eq.preAmp = VlcOptionsBuilder.computeCombinedPreAmpDb(
+                    nightMode = nightMode,
+                    amplificationDb = effAmpDb,
+                    iemStereoMode = iemStereoMode
+                )
+                val bandGains = VlcOptionsBuilder.computeCombinedBandGainsDb(nightMode, iemStereoMode)
                 val bandCount = MediaPlayer.Equalizer.getBandCount()
-                for (i in 0 until minOf(bandCount, profile.bandGainsDb.size)) {
-                    eq.setAmp(i, profile.bandGainsDb[i])
+                for (i in 0 until minOf(bandCount, bandGains.size)) {
+                    eq.setAmp(i, bandGains[i])
                 }
                 mp.setEqualizer(eq)
             }
@@ -1147,6 +1286,10 @@ class VlcPlayerController(
             composeOverlayActive = false
         }
         mainHandler.removeCallbacksAndMessages(null)
+        layoutChangeListener?.let { listener ->
+            runCatching { attachedLayout?.removeOnLayoutChangeListener(listener) }
+        }
+        layoutChangeListener = null
         val mp = mediaPlayer
         val vlc = libVlc
         mediaPlayer = null
