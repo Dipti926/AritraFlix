@@ -139,15 +139,24 @@ class PlayerViewModel @Inject constructor(
                 _subtitleStyle.value = initialSettings.subtitleStyle
             }
             if (!hasUserEditedPicture) {
+                val customEffect = if (initialSettings.videoPicturePreset == VideoPicturePreset.CUSTOM && !initialSettings.customEffectId.isNullOrBlank()) {
+                    initialSettings.customVideoEffects.firstOrNull { it.id == initialSettings.customEffectId }
+                } else {
+                    null
+                }
                 val dsPic = VideoPictureConfig(
                     preset = initialSettings.videoPicturePreset,
                     brightness = initialSettings.videoBrightness,
                     contrast = initialSettings.videoContrast,
-                    saturation = initialSettings.videoSaturation
+                    saturation = initialSettings.videoSaturation,
+                    intensity = initialSettings.videoEffectIntensity,
+                    customEffectId = initialSettings.customEffectId,
+                    customShaderBody = customEffect?.glslBody,
+                    customEffectUsesTime = customEffect?.usesTime == true
                 ).clamped()
                 val cached = _pictureConfig.value
-                // If DataStore holds migrated non-neutral settings while fast cache is still neutral, sync & mirror it
-                if (!dsPic.isNeutral && cached.isNeutral) {
+                // If DataStore holds migrated non-neutral settings or custom shader body, sync it
+                if (!dsPic.isNeutral || customEffect != null) {
                     _pictureConfig.value = dsPic
                     preferencesStore.writePictureCacheImmediate(dsPic, commitSync = false)
                 } else if (dsPic.isNeutral && !cached.isNeutral) {
@@ -172,6 +181,14 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val saved = resumeStore.get(request.mediaId, request.episodeId)
             val globalSettings = preferencesStore.settingsFlow.first()
+            if (!globalSettings.rememberLastVideoEffect && !hasUserEditedPicture) {
+                _pictureConfig.value = _pictureConfig.value.copy(
+                    preset = VideoPicturePreset.OFF,
+                    customEffectId = null,
+                    customShaderBody = null,
+                    customEffectUsesTime = false
+                )
+            }
             val knownSubs = (request.externalSubtitles + saved?.externalSubtitles.orEmpty()).distinctBy { it.url }
             val effectiveStyle = if (hasUserEditedSubtitleStyle) {
                 _subtitleStyle.value
@@ -484,7 +501,31 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setVideoPicturePreset(preset: VideoPicturePreset) {
-        updateVideoPicture(immediateDiskCommit = true) { it.copy(preset = preset) }
+        updateVideoPicture(immediateDiskCommit = true) {
+            it.copy(
+                preset = preset,
+                customEffectId = if (preset == VideoPicturePreset.CUSTOM) it.customEffectId else null,
+                customShaderBody = if (preset == VideoPicturePreset.CUSTOM) it.customShaderBody else null,
+                customEffectUsesTime = if (preset == VideoPicturePreset.CUSTOM) it.customEffectUsesTime else false
+            )
+        }
+    }
+
+    fun selectCustomVideoEffect(effect: com.aritraflix.app.domain.model.CustomVideoEffect) {
+        updateVideoPicture(immediateDiskCommit = true) {
+            it.copy(
+                preset = VideoPicturePreset.CUSTOM,
+                customEffectId = effect.id,
+                customShaderBody = effect.glslBody,
+                customEffectUsesTime = effect.usesTime
+            )
+        }
+    }
+
+    fun setVideoEffectIntensity(intensity: Float) {
+        updateVideoPicture(immediateDiskCommit = false) {
+            it.copy(intensity = intensity.coerceIn(0f, 1f))
+        }
     }
 
     fun resetVideoPicture() {
@@ -522,9 +563,12 @@ class PlayerViewModel @Inject constructor(
         subtitleLoadGeneration.incrementAndGet()
         val styleToPersist = _subtitleStyle.value
         val pictureToPersist = _pictureConfig.value
+        val shouldPersistPicture = settings.value.rememberLastVideoEffect || hasUserEditedPicture
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             persistSubtitleStyleNow(styleToPersist, request)
-            preferencesStore.setVideoPictureConfig(pictureToPersist, commitCacheSync = true)
+            if (shouldPersistPicture && settings.value.rememberLastVideoEffect) {
+                preferencesStore.setVideoPictureConfig(pictureToPersist, commitCacheSync = true)
+            }
         }
         if (request != null && durationMs > 0L) {
             saveProgress(request, positionMs, durationMs)

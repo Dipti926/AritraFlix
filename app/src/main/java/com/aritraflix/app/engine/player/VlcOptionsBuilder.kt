@@ -63,7 +63,8 @@ object VlcOptionsBuilder {
         networkCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_NETWORK_CACHING_MS else Constants.DEFAULT_NETWORK_CACHING_MS,
         fileCachingMs: Int = if (isLoopbackStream) Constants.LOOPBACK_FILE_CACHING_MS else Constants.DEFAULT_FILE_CACHING_MS,
         audioPassthrough: Boolean = false,
-        audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO
+        audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
+        enableGlToneMapping: Boolean = true
     ): ArrayList<String> {
         val colorInt = parseHexColorRgb(subtitleStyle.fontColorHex)
         val relFontSize = when {
@@ -83,6 +84,10 @@ object VlcOptionsBuilder {
         val options = arrayListOf(
             "--clock-jitter=0",
             "--avcodec-fast",
+            "--avcodec-hw=any",
+            "--audio-time-stretch",
+            "--drop-late-frames",
+            "--skip-frames",
             "--no-stats",
             "--network-caching=$networkCachingMs",
             "--file-caching=$fileCachingMs",
@@ -101,6 +106,9 @@ object VlcOptionsBuilder {
             "--freetype-shadow-color=0",
             "--sub-margin=${subtitleStyle.verticalOffsetPx.coerceIn(0, 260)}"
         )
+        if (enableGlToneMapping) {
+            options.add("--gl-tone-mapping=hable")
+        }
         if (subtitleStyle.isBold) {
             options.add("--freetype-bold")
         }
@@ -108,6 +116,102 @@ object VlcOptionsBuilder {
             options.add("--spdif")
         }
         return options
+    }
+
+    /**
+     * Heuristic HDR detection from LibVLC codec/profile strings and optional title/filename tags.
+     */
+    fun isHdrStreamMetadata(
+        codec: String?,
+        profileOrTitle: String?,
+        colorTransferHint: String? = null
+    ): Boolean {
+        val combined = listOfNotNull(codec, profileOrTitle, colorTransferHint)
+            .joinToString(" ")
+            .lowercase()
+        if (combined.isBlank()) return false
+        return combined.contains("hdr10") ||
+            combined.contains("hdr10+") ||
+            combined.contains("hdr") ||
+            combined.contains("hlg") ||
+            combined.contains("dolby vision") ||
+            combined.contains("dovi") ||
+            combined.contains("dv.") ||
+            combined.contains("main 10") ||
+            combined.contains("main10") ||
+            combined.contains("smpte2084") ||
+            combined.contains("arib-std-b67") ||
+            combined.contains("pq") ||
+            combined.contains("10bit") ||
+            combined.contains("10-bit")
+    }
+
+    /**
+     * Computes GL vertex scale factors (scaleX, scaleY) in clip space [-1, 1] for zero-flicker
+     * aspect ratio control using exact visible video dimensions and sample aspect ratio (SAR).
+     */
+    fun computeGlVertexScale(
+        requested: VideoScaleMode,
+        visibleWidth: Int,
+        visibleHeight: Int,
+        sarNum: Int,
+        sarDen: Int,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        zoomExtra: Float = 1.20f
+    ): Pair<Float, Float> {
+        if (visibleWidth <= 0 || visibleHeight <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
+            return 1f to 1f
+        }
+        val sar = if (sarNum > 0 && sarDen > 0) sarNum.toFloat() / sarDen.toFloat() else 1f
+        val videoAspect = when (requested) {
+            VideoScaleMode.RATIO_16_9 -> 16f / 9f
+            else -> (visibleWidth.toFloat() * sar) / visibleHeight.toFloat()
+        }
+        val surfaceAspect = surfaceWidth.toFloat() / surfaceHeight.toFloat()
+        val effective = when (requested) {
+            VideoScaleMode.AUTO -> {
+                val relDiff = abs(videoAspect - surfaceAspect) / surfaceAspect
+                if (relDiff <= 0.14f) VideoScaleMode.FILL else VideoScaleMode.FIT
+            }
+            VideoScaleMode.ORIGINAL, VideoScaleMode.RATIO_16_9 -> VideoScaleMode.FIT
+            else -> requested
+        }
+
+        // Base FIT scales inside the surface without distortion
+        var scaleX = 1f
+        var scaleY = 1f
+        if (videoAspect > surfaceAspect) {
+            // Video is wider than surface -> letterbox top/bottom
+            scaleY = surfaceAspect / videoAspect
+        } else {
+            // Video is taller than surface -> pillarbox left/right
+            scaleX = videoAspect / surfaceAspect
+        }
+
+        return when (effective) {
+            VideoScaleMode.FIT, VideoScaleMode.ORIGINAL, VideoScaleMode.RATIO_16_9 -> {
+                scaleX.coerceIn(0.1f, 4f) to scaleY.coerceIn(0.1f, 4f)
+            }
+            VideoScaleMode.FILL -> {
+                val fillFactor = if (videoAspect > surfaceAspect) {
+                    videoAspect / surfaceAspect
+                } else {
+                    surfaceAspect / videoAspect
+                }.coerceIn(1f, 2.6f)
+                (scaleX * fillFactor) to (scaleY * fillFactor)
+            }
+            VideoScaleMode.ZOOM -> {
+                val fillFactor = if (videoAspect > surfaceAspect) {
+                    videoAspect / surfaceAspect
+                } else {
+                    surfaceAspect / videoAspect
+                }.coerceIn(1f, 2.6f)
+                val mult = (fillFactor * zoomExtra).coerceIn(1.18f, 3.0f)
+                (scaleX * mult) to (scaleY * mult)
+            }
+            VideoScaleMode.AUTO -> scaleX to scaleY
+        }
     }
 
     /**
@@ -147,7 +251,9 @@ object VlcOptionsBuilder {
         zoomExtra: Float = 1.20f
     ): Float {
         val effective = resolveEffectiveScaleMode(requested, videoWidth, videoHeight, screenWidth, screenHeight)
-        if (effective == VideoScaleMode.FIT) return 1.0f
+        if (effective == VideoScaleMode.FIT || effective == VideoScaleMode.ORIGINAL || effective == VideoScaleMode.RATIO_16_9) {
+            return 1.0f
+        }
 
         val fillMultiplier = if (videoWidth > 0 && videoHeight > 0 && screenWidth > 0 && screenHeight > 0) {
             val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()

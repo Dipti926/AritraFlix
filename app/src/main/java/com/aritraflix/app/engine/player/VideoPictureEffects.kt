@@ -35,13 +35,21 @@ object VideoPictureEffects {
         VideoPicturePreset.COLOR_BLIND_DEUTERANOPIA,
         VideoPicturePreset.COLOR_BLIND_PROTANOPIA,
         VideoPicturePreset.COLOR_BLIND_TRITANOPIA -> false
+        VideoPicturePreset.CINEMA_HDR_PUNCH,
         VideoPicturePreset.ENHANCE_LOW,
         VideoPicturePreset.ENHANCE_MEDIUM,
         VideoPicturePreset.ENHANCE_HIGH,
         VideoPicturePreset.VIVID_COLORS,
         VideoPicturePreset.MORE_CONTRAST,
         VideoPicturePreset.SHARPEN,
-        VideoPicturePreset.BRIGHTEN_DARK_SCENES -> true
+        VideoPicturePreset.BRIGHTEN_DARK_SCENES,
+        VideoPicturePreset.HORIZONTAL_MIRROR,
+        VideoPicturePreset.OLD_FILM,
+        VideoPicturePreset.VHS_TAPE,
+        VideoPicturePreset.CRT_TV,
+        VideoPicturePreset.NIGHT_VISION,
+        VideoPicturePreset.THERMAL_CAMERA,
+        VideoPicturePreset.CUSTOM -> true
     }
 
     /**
@@ -121,7 +129,11 @@ object VideoPictureEffects {
      * for AGSL presets in case a GPU driver rejects shader compilation.
      */
     fun buildPresetMatrix4x5(preset: VideoPicturePreset): FloatArray = when (preset) {
-        VideoPicturePreset.OFF -> IDENTITY_4X5.copyOf()
+        VideoPicturePreset.OFF,
+        VideoPicturePreset.HORIZONTAL_MIRROR,
+        VideoPicturePreset.CRT_TV,
+        VideoPicturePreset.CUSTOM -> IDENTITY_4X5.copyOf()
+        VideoPicturePreset.CINEMA_HDR_PUNCH -> VlcOptionsBuilder.buildVideoColorMatrix(1.01f, 1.12f, 1.14f)
         VideoPicturePreset.WARM_COLORS -> floatArrayOf(
             1.00f, 0f, 0f, 0f, 0f,
             0f, 0.86f, 0f, 0f, 0f,
@@ -134,6 +146,20 @@ object VideoPictureEffects {
             0.2126f, 0.7152f, 0.0722f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f
         )
+        VideoPicturePreset.OLD_FILM -> floatArrayOf(
+            0.393f, 0.769f, 0.189f, 0f, 0f,
+            0.349f, 0.686f, 0.168f, 0f, 0f,
+            0.272f, 0.534f, 0.131f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        VideoPicturePreset.VHS_TAPE -> VlcOptionsBuilder.buildVideoColorMatrix(1.02f, 0.96f, 1.10f)
+        VideoPicturePreset.NIGHT_VISION -> floatArrayOf(
+            0.05f, 0.18f, 0.03f, 0f, 0f,
+            0.30f, 0.95f, 0.12f, 0f, 0f,
+            0.05f, 0.18f, 0.03f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        VideoPicturePreset.THERMAL_CAMERA -> VlcOptionsBuilder.buildVideoColorMatrix(1.05f, 1.30f, 1.40f)
         VideoPicturePreset.COLOR_BLIND_DEUTERANOPIA -> buildDaltonizationMatrix(
             sim = floatArrayOf(
                 0.367322f, 0.860646f, -0.227968f,

@@ -13,7 +13,9 @@ import com.aritraflix.app.core.Constants
 import com.aritraflix.app.domain.model.AppSettings
 import com.aritraflix.app.domain.model.AppThemeMode
 import com.aritraflix.app.domain.model.AudioDecoderMode
+import com.aritraflix.app.domain.model.CustomVideoEffect
 import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.HdrHandlingMode
 import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.StreamSelectionMode
 import com.aritraflix.app.domain.model.SubtitleStyle
@@ -64,6 +66,11 @@ class PreferencesStore @Inject constructor(
     private val videoBrightnessKey = floatPreferencesKey("video_brightness")
     private val videoContrastKey = floatPreferencesKey("video_contrast")
     private val videoSaturationKey = floatPreferencesKey("video_saturation")
+    private val videoEffectIntensityKey = floatPreferencesKey("video_effect_intensity")
+    private val customEffectIdKey = stringPreferencesKey("video_custom_effect_id")
+    private val hdrHandlingModeKey = stringPreferencesKey("hdr_handling_mode")
+    private val rememberLastVideoEffectKey = booleanPreferencesKey("remember_last_video_effect")
+    private val customVideoEffectsKey = stringPreferencesKey("custom_video_effects_json")
     private val profileNameKey = stringPreferencesKey("profile_display_name")
     private val profileAvatarIdKey = stringPreferencesKey("profile_avatar_id")
     private val profileUpdatedAtKey = androidx.datastore.preferences.core.longPreferencesKey("profile_updated_at_ms")
@@ -87,12 +94,28 @@ class PreferencesStore @Inject constructor(
         val preset = runCatching {
             VideoPicturePreset.valueOf(prefs[videoPicturePresetKey] ?: VideoPicturePreset.OFF.name)
         }.getOrDefault(VideoPicturePreset.OFF)
+        val customId = prefs[customEffectIdKey]?.takeIf { it.isNotBlank() }
+        val customEffects = decodeCustomEffects(prefs[customVideoEffectsKey])
+        val customEffect = if (preset == VideoPicturePreset.CUSTOM && customId != null) {
+            customEffects.firstOrNull { it.id == customId }
+        } else {
+            null
+        }
         VideoPictureConfig(
             preset = preset,
             brightness = (prefs[videoBrightnessKey] ?: 1.0f).coerceIn(0.5f, 1.5f),
             contrast = (prefs[videoContrastKey] ?: 1.0f).coerceIn(0.5f, 1.8f),
-            saturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f)
+            saturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f),
+            intensity = (prefs[videoEffectIntensityKey] ?: 1.0f).coerceIn(0.0f, 1.0f),
+            customEffectId = customId,
+            customShaderBody = customEffect?.glslBody,
+            customEffectUsesTime = customEffect?.usesTime == true
         )
+    }
+
+    private fun decodeCustomEffects(raw: String?): List<CustomVideoEffect> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<CustomVideoEffect>>(raw) }.getOrDefault(emptyList())
     }
 
     fun getCachedVideoPictureConfig(): VideoPictureConfig {
@@ -103,7 +126,9 @@ class PreferencesStore @Inject constructor(
             preset = preset,
             brightness = picturePrefs.getFloat("brightness", 1.0f),
             contrast = picturePrefs.getFloat("contrast", 1.0f),
-            saturation = picturePrefs.getFloat("saturation", 1.0f)
+            saturation = picturePrefs.getFloat("saturation", 1.0f),
+            intensity = picturePrefs.getFloat("intensity", 1.0f),
+            customEffectId = picturePrefs.getString("custom_effect_id", null)?.takeIf { it.isNotBlank() }
         ).clamped()
     }
 
@@ -114,6 +139,8 @@ class PreferencesStore @Inject constructor(
             .putFloat("brightness", clamped.brightness)
             .putFloat("contrast", clamped.contrast)
             .putFloat("saturation", clamped.saturation)
+            .putFloat("intensity", clamped.intensity)
+            .putString("custom_effect_id", clamped.customEffectId ?: "")
         if (commitSync) editor.commit() else editor.apply()
     }
 
@@ -168,6 +195,10 @@ class PreferencesStore @Inject constructor(
             VideoScaleMode.valueOf(prefs[videoScaleModeKey] ?: VideoScaleMode.AUTO.name)
         }.getOrDefault(VideoScaleMode.AUTO)
 
+        val hdrMode = runCatching {
+            HdrHandlingMode.valueOf(prefs[hdrHandlingModeKey] ?: HdrHandlingMode.AUTO.name)
+        }.getOrDefault(HdrHandlingMode.AUTO)
+
         val audioDecoder = runCatching {
             AudioDecoderMode.valueOf(prefs[audioDecoderModeKey] ?: AudioDecoderMode.AUTO.name)
         }.getOrDefault(AudioDecoderMode.AUTO)
@@ -204,6 +235,11 @@ class PreferencesStore @Inject constructor(
             videoBrightness = (prefs[videoBrightnessKey] ?: 1.0f).coerceIn(0.5f, 1.5f),
             videoContrast = (prefs[videoContrastKey] ?: 1.0f).coerceIn(0.5f, 1.8f),
             videoSaturation = (prefs[videoSaturationKey] ?: 1.0f).coerceIn(0.0f, 2.0f),
+            videoEffectIntensity = (prefs[videoEffectIntensityKey] ?: 1.0f).coerceIn(0.0f, 1.0f),
+            customEffectId = prefs[customEffectIdKey]?.takeIf { it.isNotBlank() },
+            hdrHandlingMode = hdrMode,
+            rememberLastVideoEffect = prefs[rememberLastVideoEffectKey] ?: true,
+            customVideoEffects = decodeCustomEffects(prefs[customVideoEffectsKey]),
             defaultStreamQuality = prefs[defaultStreamQualityKey] ?: "Auto",
             videoBufferSizeMb = (prefs[videoBufferSizeMbKey] ?: 50).coerceIn(25, 100),
             smartStreamFailover = prefs[smartStreamFailoverKey] ?: true,
@@ -330,15 +366,37 @@ class PreferencesStore @Inject constructor(
             it[videoBrightnessKey] = clamped.brightness
             it[videoContrastKey] = clamped.contrast
             it[videoSaturationKey] = clamped.saturation
+            it[videoEffectIntensityKey] = clamped.intensity
+            it[customEffectIdKey] = clamped.customEffectId ?: ""
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setHdrHandlingMode(mode: HdrHandlingMode) {
+        context.aritraSettingsStore.edit {
+            it[hdrHandlingModeKey] = mode.name
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setRememberLastVideoEffect(remember: Boolean) {
+        context.aritraSettingsStore.edit {
+            it[rememberLastVideoEffectKey] = remember
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setCustomVideoEffects(effects: List<CustomVideoEffect>) {
+        context.aritraSettingsStore.edit {
+            it[customVideoEffectsKey] = json.encodeToString(effects)
             it[settingsUpdatedAtKey] = System.currentTimeMillis()
         }
     }
 
     suspend fun setVideoPicture(brightness: Float, contrast: Float, saturation: Float) {
-        val currentPreset = getCachedVideoPictureConfig().preset
+        val cached = getCachedVideoPictureConfig()
         setVideoPictureConfig(
-            VideoPictureConfig(
-                preset = currentPreset,
+            cached.copy(
                 brightness = brightness,
                 contrast = contrast,
                 saturation = saturation

@@ -16,6 +16,7 @@ import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.model.TorrentStats
 import com.aritraflix.app.domain.model.VideoScaleMode
+import android.view.Surface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,7 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
+import org.videolan.libvlc.interfaces.IVLCVout
 import org.videolan.libvlc.util.VLCVideoLayout
 
 data class TrackOption(
@@ -50,16 +52,18 @@ data class PlayerRuntimeState(
     val effectiveScaleMode: VideoScaleMode = VideoScaleMode.FIT,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
+    val visibleWidth: Int = 0,
+    val visibleHeight: Int = 0,
+    val sarNum: Int = 1,
+    val sarDen: Int = 1,
+    val videoFps: Float = 0f,
+    val isHdrContent: Boolean = false,
     val hasEnded: Boolean = false
 )
 
 /**
- * Lifecycle-safe, crash-resilient wrapper around [LibVLC], [MediaPlayer], and [VLCVideoLayout].
- *
- * Uses `TextureView` (`useTextureView = true`) so:
- * - Aspect ratio modes (`Auto`/`Fit`/`Fill`/`Zoom`) respond instantaneously with zero stretch.
- * - Real-time GPU `ColorMatrix` adjustments (brightness, contrast, saturation) apply at 60fps
- *   without reloading the stream or falling back to software decoding.
+ * Lifecycle-safe, crash-resilient wrapper around [LibVLC], [MediaPlayer], and either
+ * an OpenGL ES 3.0 [Surface] (`SurfaceTexture`) or fallback [VLCVideoLayout].
  */
 class VlcPlayerController(
     private val context: Context,
@@ -77,7 +81,43 @@ class VlcPlayerController(
     private var libVlc: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private var attachedLayout: VLCVideoLayout? = null
+    private var attachedSurface: Surface? = null
+    private var attachedSurfaceWidth: Int = 0
+    private var attachedSurfaceHeight: Int = 0
     private var isLoopbackInstance: Boolean = false
+    private var mediaTitleHint: String? = null
+    private var onVideoLayoutCallback: ((visibleW: Int, visibleH: Int, sarNum: Int, sarDen: Int, fps: Float) -> Unit)? = null
+
+    private val videoLayoutListener = IVLCVout.OnNewVideoLayoutListener { _, width, height, visibleWidth, visibleHeight, sarNum, sarDen ->
+        val vw = if (visibleWidth > 0) visibleWidth else width
+        val vh = if (visibleHeight > 0) visibleHeight else height
+        val sNum = if (sarNum > 0) sarNum else 1
+        val sDen = if (sarDen > 0) sarDen else 1
+        mainHandler.post {
+            val vt = runCatching { mediaPlayer?.currentVideoTrack }.getOrNull()
+            val fps = if (vt != null && vt.frameRateNum > 0 && vt.frameRateDen > 0) {
+                vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
+            } else {
+                _state.value.videoFps
+            }
+            val isHdr = VlcOptionsBuilder.isHdrStreamMetadata(
+                codec = vt?.codec,
+                profileOrTitle = listOfNotNull(vt?.description, mediaTitleHint).joinToString(" "),
+                colorTransferHint = vt?.profile?.toString()
+            )
+            _state.value = _state.value.copy(
+                videoWidth = if (width > 0) width else _state.value.videoWidth,
+                videoHeight = if (height > 0) height else _state.value.videoHeight,
+                visibleWidth = if (vw > 0) vw else _state.value.visibleWidth,
+                visibleHeight = if (vh > 0) vh else _state.value.visibleHeight,
+                sarNum = sNum,
+                sarDen = sDen,
+                videoFps = fps,
+                isHdrContent = isHdr || _state.value.isHdrContent
+            )
+            onVideoLayoutCallback?.invoke(vw, vh, sNum, sDen, fps)
+        }
+    }
 
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -188,6 +228,136 @@ class VlcPlayerController(
                 isBuffering = false,
                 errorMessage = "Failed to initialize LibVLC player: ${t.message ?: "unexpected error"}"
             )
+        }
+    }
+
+    fun setOnVideoLayoutCallback(
+        callback: ((visibleW: Int, visibleH: Int, sarNum: Int, sarDen: Int, fps: Float) -> Unit)?
+    ) {
+        onVideoLayoutCallback = callback
+    }
+
+    fun setMediaTitleHint(titleHint: String?) {
+        mediaTitleHint = titleHint
+        if (!titleHint.isNullOrBlank() && VlcOptionsBuilder.isHdrStreamMetadata(null, titleHint, null)) {
+            _state.value = _state.value.copy(isHdrContent = true)
+        }
+    }
+
+    /**
+     * Attaches LibVLC directly to an OpenGL ES 3.0 `Surface` (`SurfaceTexture`) so real-time
+     * GLSL fragment shaders, HDR tone-mapping, and vertex-shader aspect scaling run cleanly
+     * without affecting Compose subtitle overlays layered above the GL view.
+     */
+    fun attachAndPrepareWithSurface(
+        surface: Surface,
+        width: Int,
+        height: Int,
+        url: String,
+        headers: Map<String, String>,
+        decoderMode: DecoderMode,
+        startPositionMs: Long,
+        externalSubtitles: List<SubtitleTrack>,
+        initialAudioTrackId: Int? = null,
+        initialAudioTrackName: String? = null,
+        initialSubtitleTrackId: Int? = null,
+        initialSubtitleTrackName: String? = null,
+        initialAudioDelayMs: Long = 0L,
+        titleHint: String? = null
+    ) {
+        if (url.isBlank()) {
+            _state.value = _state.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                errorMessage = "Invalid playback URL."
+            )
+            return
+        }
+        if (attachedSurface === surface && currentUrl == url && mediaPlayer != null && !isReleased) {
+            updateSurfaceSize(width, height)
+            return
+        }
+        isReleased = false
+        attachedLayout = null
+        attachedSurface = surface
+        attachedSurfaceWidth = width.coerceAtLeast(1)
+        attachedSurfaceHeight = height.coerceAtLeast(1)
+        mediaTitleHint = titleHint
+        currentUrl = url
+        currentHeaders = headers
+        lastExternalSubtitles = externalSubtitles
+        currentDecoderMode = decoderMode
+        pendingSeekMs = startPositionMs.coerceAtLeast(0L)
+        lastKnownPositionMs = pendingSeekMs
+        pendingSeekAttempts = if (pendingSeekMs > 1_000L) 8 else 0
+        shouldPauseAfterReload = false
+        selectedAudioTrackId = initialAudioTrackId
+        selectedAudioTrackName = initialAudioTrackName
+        selectedSubtitleTrackId = initialSubtitleTrackId
+        selectedSubtitleTrackName = initialSubtitleTrackName
+        pendingRestoreAudio = initialAudioTrackId != null || !initialAudioTrackName.isNullOrBlank()
+        pendingRestoreSubtitle = initialSubtitleTrackId != null || !initialSubtitleTrackName.isNullOrBlank()
+        appliedInitialAudioPref = pendingRestoreAudio
+        appliedInitialSubtitlePref = pendingRestoreSubtitle
+        audioDelayMs = initialAudioDelayMs.coerceIn(Constants.AUDIO_DELAY_MIN_MS, Constants.AUDIO_DELAY_MAX_MS)
+        addedExternalSubtitleUris.clear()
+        hasAttemptedAutoSwFallback = false
+        usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
+
+        val hdrFromHint = VlcOptionsBuilder.isHdrStreamMetadata(null, listOfNotNull(titleHint, url).joinToString(" "), null)
+        if (hdrFromHint) {
+            _state.value = _state.value.copy(isHdrContent = true)
+        }
+
+        val wantsLoopback = VlcOptionsBuilder.isLoopbackUrl(url)
+        try {
+            if (libVlc != null && isLoopbackInstance != wantsLoopback) {
+                releaseInternal(markReleased = false)
+                attachedSurface = surface
+                attachedSurfaceWidth = width.coerceAtLeast(1)
+                attachedSurfaceHeight = height.coerceAtLeast(1)
+            }
+            initPlayerIfNeeded(wantsLoopback)
+            bindVoutToSurface(surface, attachedSurfaceWidth, attachedSurfaceHeight)
+            loadMedia(url, headers, decoderMode, usingHardwareNow, pendingSeekMs, externalSubtitles)
+        } catch (t: Throwable) {
+            _state.value = _state.value.copy(
+                isPlaying = false,
+                isBuffering = false,
+                errorMessage = "Failed to initialize LibVLC GL player: ${t.message ?: "unexpected error"}"
+            )
+        }
+    }
+
+    private fun bindVoutToSurface(surface: Surface, width: Int, height: Int) {
+        val vout = mediaPlayer?.vlcVout ?: return
+        runCatching {
+            if (vout.areViewsAttached()) vout.detachViews()
+            vout.setVideoSurface(surface, null)
+            vout.setWindowSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
+            vout.attachViews(videoLayoutListener)
+        }
+    }
+
+    fun updateSurfaceSize(width: Int, height: Int) {
+        if (isReleased) return
+        attachedSurfaceWidth = width.coerceAtLeast(1)
+        attachedSurfaceHeight = height.coerceAtLeast(1)
+        val vout = mediaPlayer?.vlcVout ?: return
+        if (attachedSurface != null) {
+            runCatching {
+                vout.setWindowSize(attachedSurfaceWidth, attachedSurfaceHeight)
+            }
+        }
+    }
+
+    fun detachSurface() {
+        attachedSurface = null
+        runCatching {
+            val vout = mediaPlayer?.vlcVout
+            if (vout != null && vout.areViewsAttached()) {
+                vout.detachViews()
+            }
         }
     }
 
@@ -739,7 +909,9 @@ class VlcPlayerController(
             VideoScaleMode.AUTO -> VideoScaleMode.FIT
             VideoScaleMode.FIT -> VideoScaleMode.FILL
             VideoScaleMode.FILL -> VideoScaleMode.ZOOM
-            VideoScaleMode.ZOOM -> VideoScaleMode.AUTO
+            VideoScaleMode.ZOOM -> VideoScaleMode.RATIO_16_9
+            VideoScaleMode.RATIO_16_9 -> VideoScaleMode.ORIGINAL
+            VideoScaleMode.ORIGINAL -> VideoScaleMode.AUTO
         }
         setVideoScaleMode(next)
         return next
@@ -748,19 +920,38 @@ class VlcPlayerController(
     private fun updateVideoMetadataLocked(mp: MediaPlayer) {
         runCatching {
             val dm = context.resources.displayMetrics
-            val screenW = attachedLayout?.width?.takeIf { it > 0 } ?: dm.widthPixels
-            val screenH = attachedLayout?.height?.takeIf { it > 0 } ?: dm.heightPixels
+            val screenW = attachedSurfaceWidth.takeIf { it > 0 }
+                ?: attachedLayout?.width?.takeIf { it > 0 } ?: dm.widthPixels
+            val screenH = attachedSurfaceHeight.takeIf { it > 0 }
+                ?: attachedLayout?.height?.takeIf { it > 0 } ?: dm.heightPixels
             val vt = runCatching { mp.currentVideoTrack }.getOrNull()
             val vw = vt?.width ?: _state.value.videoWidth
             val vh = vt?.height ?: _state.value.videoHeight
+            val sarNum = vt?.sarNum?.takeIf { it > 0 } ?: _state.value.sarNum
+            val sarDen = vt?.sarDen?.takeIf { it > 0 } ?: _state.value.sarDen
+            val fps = if (vt != null && vt.frameRateNum > 0 && vt.frameRateDen > 0) {
+                vt.frameRateNum.toFloat() / vt.frameRateDen.toFloat()
+            } else {
+                _state.value.videoFps
+            }
+            val isHdr = VlcOptionsBuilder.isHdrStreamMetadata(
+                codec = vt?.codec,
+                profileOrTitle = listOfNotNull(vt?.description, mediaTitleHint, currentUrl).joinToString(" "),
+                colorTransferHint = vt?.profile?.toString()
+            )
 
             // Keep LibVLC on clean native BEST_FIT with no aspect override so visual scaling
-            // is handled deterministically and proportionally on the clipped TextureView layer.
+            // is handled deterministically and proportionally on the GL vertex shader or TextureView.
             mp.aspectRatio = null
             mp.scale = 0f
             mp.videoScale = MediaPlayer.ScaleType.SURFACE_BEST_FIT
-            mp.updateVideoSurfaces()
-            attachedLayout?.requestLayout()
+            if (attachedSurface != null) {
+                runCatching { mp.vlcVout.setWindowSize(screenW.coerceAtLeast(1), screenH.coerceAtLeast(1)) }
+                onVideoLayoutCallback?.invoke(vw, vh, sarNum, sarDen, fps)
+            } else {
+                mp.updateVideoSurfaces()
+                attachedLayout?.requestLayout()
+            }
 
             val effective = VlcOptionsBuilder.resolveEffectiveScaleMode(
                 requested = videoScaleMode,
@@ -773,7 +964,13 @@ class VlcPlayerController(
                 videoScaleMode = videoScaleMode,
                 effectiveScaleMode = effective,
                 videoWidth = vw,
-                videoHeight = vh
+                videoHeight = vh,
+                visibleWidth = if (_state.value.visibleWidth > 0) _state.value.visibleWidth else vw,
+                visibleHeight = if (_state.value.visibleHeight > 0) _state.value.visibleHeight else vh,
+                sarNum = sarNum,
+                sarDen = sarDen,
+                videoFps = fps,
+                isHdrContent = isHdr || _state.value.isHdrContent
             )
         }
     }

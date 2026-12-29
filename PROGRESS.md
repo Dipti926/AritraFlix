@@ -1,6 +1,6 @@
 # AritraFlix - Progress Log
 
-**Latest Release:** `v1.7.6` (`versionCode = 31`)
+**Latest Release:** `v1.8.0` (`versionCode = 32`)
 
 ## Done
 - LibVLC playback with hardware/software decoding, smooth brightness gesture + exit restore, and real-time Netflix-style subtitle customization
@@ -11,8 +11,9 @@
 - Reboot-safe persistent picture settings (`SharedPreferences` mirror + `DataStore` flush), battery-friendly Morphe `v2.9.0-dev.6` display presets (linear `ColorMatrix` + cached single-pass AGSL shaders), and sleek right-side **Audio & Display** player tune menu (`v1.6.7`)
 - Cloudstream3 repo/plugin manager, R8 shrinking under 50MB, zero built-in add-ons, and `MainAPIKt`/`NiceHttp` compatibility host (`v1.7.0`–`v1.7.5`)
 - Full 104-plugin audited Cloudstream3 `.cs3` runtime upgrade: AGP ASM bytecode bridge for `BuildersKt.runBlockingK`/`runBlockingK$default`, `Job.cancel$default`, and `SendChannel.close$default`; typed `Plugin.registerExtractorAPI(ExtractorApi)`; upstream-aligned `MainAPIKt`/`LoadResponse`/`Episode`/`SearchResponse`/`NiceHttp`/`ExtractorApiKt`/`Coroutines`/`AtomicList`; 23 extractor shims + `AesHelper` + `TmdbProvider`/`TraktProvider` + sync/subtitle shims; `gson:2.11.0`, `io.ktor.http`, and `com.fleeksoft.ksoup` shims; comprehensive R8 keep rules (`v1.7.6`)
+- GPU-accelerated OpenGL ES 3.0 Video Effect Shader Engine (`AritraVideoGlRenderer` + `VideoEffectShaderCompiler`), 20 built-in presets with HDR oversaturation guard, ACES filmic tone-mapping, `Surface.setFrameRate` matching, in-player frosted `VideoEffectSheet` with Hold-to-Compare-Original & intensity slider, HDR Handling Mode, Remember Last Effect, and Custom GLSL Shader Editor with AI Prompt copy + syntax validation (`v1.8.0`)
 
 ## Open / Next
+- Device QA pass on `v1.8.0` testing rapid GLSL effect switching, HDR10 filmic tone-mapping, Hold-to-Compare-Original, and subtitle isolation
 - Device QA pass on `v1.7.6` enabling/disabling `phisher98` Cloudstream providers (`VegaMovies`, `AllMovieLandProvider`, `BanglaPlex`, `Bollyflix`, `Cinefreak`, `Zinkmovies`, etc.)
-- (Optional) Re-introduce animated crimson ribbon "A" splash logo & 2s intro sound if desired (previously reverted)
 - Future housekeeping: bump GitHub Actions Node 20 actions (`checkout`, `setup-java`) to latest versions

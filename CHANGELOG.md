@@ -2,6 +2,40 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.8.0] - 2026-12-29
+
+Adds a **GPU-accelerated OpenGL ES 3.0 Video Effect Shader Engine**, **Cinema-Grade HDR / ACES Filmic Tone-Mapping**, and **Frame-Rate Matching** for stutter-free playback — all running live without reloading LibVLC or distorting subtitles.
+
+### Added
+- **OpenGL ES 3.0 Video Renderer (`AritraVideoGlRenderer` / `AritraVideoGlView`):**
+  - Renders LibVLC frames through `GL_TEXTURE_EXTERNAL_OES` → `SurfaceTexture` → `Surface` with lazy on-demand rendering (`RENDERMODE_WHEN_DIRTY`) driven by `setOnFrameAvailableListener` (continuous ticks only when playing an animated `uTime` effect).
+  - Prefers 10-bit `RGBA1010102` EGL config on HDR-capable displays with automatic `RGBA8888` fallback.
+  - Handles `Fit`, `Fill`, `Zoom`, `16:9`, `Original`, and `Auto` aspect ratios directly in the GL vertex shader using exact `visibleWidth`, `visibleHeight`, and SAR dimensions.
+  - Keeps Compose Apple Glass subtitles layered cleanly above the GL surface so effects never tint, sharpen, or mirror subtitles.
+- **Modular GLSL ES 3.0 Shader Engine (`VideoEffectShaderCompiler`):**
+  - Exposes Morphe-compatible uniforms (`uTex`, `uResolution`, `uTexelSize`, `uTime`, `uIntensity`, `uIsHdr`) and built-in helpers (`pick`, `luma`, `centered`, `uncentered`, `rotate`, skin-tone-safe `applyVibrance`, `applyFilmicContrast`, 5-tap FidelityFX-style `applyCAS`, and linear-light `applyAcesToneMap` with `0.008` OLED toe).
+  - Automatic **HDR Oversaturation Guard** attenuating saturation/vibrance & contrast gain by 40% on HDR streams.
+  - 20 built-in presets grouped into **Picture Enhancement** (`None`, `Cinema HDR Punch`, `Enhance (low/medium/high)`, `Vivid colors`, `More contrast`, `Sharpen`, `Brighten dark scenes`, `Warm colors`), **Accessibility & Utility** (`Black and white`, `Horizontal mirror`, `Deuteranopia`, `Protanopia`, `Tritanopia`), and **Creative / Fun** (`Old film`, `VHS tape`, `CRT TV`, `Night vision`, `Thermal camera`).
+  - Atomic hot-swap program compilation & caching on the GL thread with automatic safe fallback to `None` on compile errors.
+- **In-Player "Video effect" Sheet (`VideoEffectSheet`):**
+  - Sparkle/auto-fix button in the player bottom bar with active accent dot.
+  - Right-side frosted Material 3 Expressive sheet (adapting to all 7 app themes) with **Hold to Preview Original** comparison button, live **Intensity (`0%–100%`)** pill slider, collapsible Creative section, custom shader list, checkmarks, and haptic feedback.
+- **HDR & Custom Shader Settings (`Settings → Playback`):**
+  - **HDR Handling Mode** (`Auto`, `Filmic Tone-Map (OLED Punch)`, `Native HDR Passthrough`).
+  - **Remember Last Video Effect** toggle.
+  - **Edit Video Effects** dialog (`CustomVideoEffectsDialog`) to add, edit, rename, and delete custom `vec3 customEffect(vec2 uv)` GLSL shaders with live syntax validation and one-tap **Copy AI Prompt Template**.
+
+### Improved
+- **Stutter-Free Playback & HDR Pipeline (`VlcOptionsBuilder`, `VlcPlayerController`):**
+  - Automatic HDR stream detection (`isHdrContent`) from LibVLC video track metadata and filename hints.
+  - Requests native `ActivityInfo.COLOR_MODE_HDR` window color mode on supported displays when HDR mode permits.
+  - Frame-rate matching via `Surface.setFrameRate(fps, FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)` on Android 11+.
+  - Added `--avcodec-hw=any`, `--audio-time-stretch`, `--drop-late-frames`, `--skip-frames`, and `--gl-tone-mapping=hable` LibVLC flags.
+- Added unit tests in `VideoEffectShaderCompilerTest`.
+
+### Changed
+- Bumped `versionCode` to `32`, `versionName` to `1.8.0`.
+
 ## [v1.7.6] - 2026-12-29
 
 Replaces piecemeal Cloudstream3 `.cs3` patching with a **comprehensive JVM bytecode-verified runtime upgrade** audited directly against all **104 plugins** in `phisher98/cloudstream-extensions-phisher` (while keeping **zero built-in add-ons or plugins**).

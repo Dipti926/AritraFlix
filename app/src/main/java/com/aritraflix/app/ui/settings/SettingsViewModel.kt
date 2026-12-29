@@ -151,6 +151,46 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setVideoScaleMode(mode) }
     }
 
+    fun setHdrHandlingMode(mode: com.aritraflix.app.domain.model.HdrHandlingMode) {
+        viewModelScope.launch { preferencesStore.setHdrHandlingMode(mode) }
+    }
+
+    fun setRememberLastVideoEffect(remember: Boolean) {
+        viewModelScope.launch { preferencesStore.setRememberLastVideoEffect(remember) }
+    }
+
+    fun saveCustomVideoEffect(effect: com.aritraflix.app.domain.model.CustomVideoEffect) {
+        viewModelScope.launch {
+            val current = settings.value.customVideoEffects.toMutableList()
+            val idx = current.indexOfFirst { it.id == effect.id }
+            if (idx >= 0) current[idx] = effect else current.add(effect)
+            preferencesStore.setCustomVideoEffects(current)
+            _uiState.value = _uiState.value.copy(
+                statusMessage = "Saved custom video effect \"${effect.name}\".",
+                isErrorStatus = false
+            )
+        }
+    }
+
+    fun deleteCustomVideoEffect(effectId: String) {
+        viewModelScope.launch {
+            val current = settings.value.customVideoEffects.filterNot { it.id == effectId }
+            preferencesStore.setCustomVideoEffects(current)
+            val pic = preferencesStore.getCachedVideoPictureConfig()
+            if (pic.customEffectId == effectId) {
+                preferencesStore.setVideoPictureConfig(
+                    pic.copy(
+                        preset = com.aritraflix.app.domain.model.VideoPicturePreset.OFF,
+                        customEffectId = null,
+                        customShaderBody = null,
+                        customEffectUsesTime = false
+                    ),
+                    commitCacheSync = true
+                )
+            }
+        }
+    }
+
     fun setP2pEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setP2pEnabled(enabled) }
     }

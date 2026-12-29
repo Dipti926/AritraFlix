@@ -258,7 +258,16 @@ enum class VideoScaleMode(val label: String, val description: String) {
     AUTO("Auto", "Smartly opens in Fit or Fill based on the video ratio without stretching."),
     FIT("Fit", "Shows the entire frame without cropping or stretching."),
     FILL("Fill", "Fills the screen proportionally without stretching."),
-    ZOOM("Zoom", "Slightly zooms in proportionally to remove thin black bars.")
+    ZOOM("Zoom", "Slightly zooms in proportionally to remove thin black bars."),
+    RATIO_16_9("16:9", "Displays the video inside a 16:9 viewport without distortion."),
+    ORIGINAL("Original", "Displays the video at its original aspect ratio.")
+}
+
+@Serializable
+enum class HdrHandlingMode(val label: String, val description: String) {
+    AUTO("Auto", "Native HDR when supported, filmic tone-mapping on SDR or shader effects."),
+    FILMIC_TONE_MAP("Filmic Tone-Map (OLED Punch)", "Applies ACES filmic tone-mapping with deep OLED blacks."),
+    NATIVE_HDR_PASSTHROUGH("Native HDR Passthrough", "Requests HDR window color mode and bypasses shader tone-mapping.")
 }
 
 enum class WatchProgressSource(val label: String, val description: String) {
@@ -334,25 +343,51 @@ enum class AppThemeMode(
     )
 }
 
+enum class VideoEffectCategory(val title: String) {
+    PICTURE("Picture Enhancement"),
+    ACCESSIBILITY("Accessibility & Utility"),
+    CREATIVE("Creative / Fun"),
+    CUSTOM("Custom Effects")
+}
+
+@androidx.compose.runtime.Immutable
+@Serializable
+data class CustomVideoEffect(
+    val id: String,
+    val name: String,
+    val glslBody: String,
+    val usesTime: Boolean = false
+)
+
 @Serializable
 enum class VideoPicturePreset(
     val label: String,
     val description: String,
-    val isAccessibility: Boolean = false
+    val category: VideoEffectCategory = VideoEffectCategory.PICTURE,
+    val isAccessibility: Boolean = false,
+    val usesTime: Boolean = false
 ) {
-    OFF("Off", "Original unprocessed picture"),
-    ENHANCE_LOW("Enhance (low)", "Subtle sharpening, smart vibrance & contrast"),
-    ENHANCE_MEDIUM("Enhance (medium)", "Balanced clarity, richer color & contrast"),
-    ENHANCE_HIGH("Enhance (high)", "Maximum sharpening, vivid pop & contrast"),
-    VIVID_COLORS("Vivid colors", "Lifts muted colors without clipping skin tones"),
-    MORE_CONTRAST("More contrast", "Smooth S-curve for deeper blacks & highlights"),
-    SHARPEN("Sharpen", "Crisp detail boost for softer streams"),
-    BRIGHTEN_DARK_SCENES("Brighten dark scenes", "Lifts shadow detail while protecting highlights"),
-    WARM_COLORS("Warm colors", "Reduces blue light for late-night viewing"),
-    BLACK_AND_WHITE("Black & white", "Classic Rec.709 cinema monochrome"),
-    COLOR_BLIND_DEUTERANOPIA("Deuteranopia", "Red-green assist (green cone)", isAccessibility = true),
-    COLOR_BLIND_PROTANOPIA("Protanopia", "Red-green assist (red cone)", isAccessibility = true),
-    COLOR_BLIND_TRITANOPIA("Tritanopia", "Blue-yellow assist (blue cone)", isAccessibility = true)
+    OFF("None", "Original untouched picture", VideoEffectCategory.PICTURE),
+    CINEMA_HDR_PUNCH("Cinema HDR Punch", "Filmic OLED black toe, gentle roll-off & micro-CAS", VideoEffectCategory.PICTURE),
+    ENHANCE_LOW("Enhance (low)", "Light CAS sharpening, smart vibrance & contrast", VideoEffectCategory.PICTURE),
+    ENHANCE_MEDIUM("Enhance (medium)", "Balanced CAS clarity, richer color & contrast", VideoEffectCategory.PICTURE),
+    ENHANCE_HIGH("Enhance (high)", "Strong CAS sharpening, vivid pop & filmic contrast", VideoEffectCategory.PICTURE),
+    VIVID_COLORS("Vivid colors", "Skin-tone-safe vibrance & deep-black lift", VideoEffectCategory.PICTURE),
+    MORE_CONTRAST("More contrast", "Smooth S-curve for deep OLED blacks & highlights", VideoEffectCategory.PICTURE),
+    SHARPEN("Sharpen", "Pure 5-tap CAS detail sharpening", VideoEffectCategory.PICTURE),
+    BRIGHTEN_DARK_SCENES("Brighten dark scenes", "Shadow-selective gamma lift for dim scenes", VideoEffectCategory.PICTURE),
+    WARM_COLORS("Warm colors", "Eye-comfort night filter reducing harsh blue light", VideoEffectCategory.PICTURE),
+    BLACK_AND_WHITE("Black and white", "High-contrast cinematic BT.709 monochrome", VideoEffectCategory.ACCESSIBILITY, isAccessibility = true),
+    HORIZONTAL_MIRROR("Horizontal mirror", "Flips video horizontally (subtitles stay normal)", VideoEffectCategory.ACCESSIBILITY, isAccessibility = true),
+    COLOR_BLIND_DEUTERANOPIA("Deuteranopia", "Red-green assist (green cone)", VideoEffectCategory.ACCESSIBILITY, isAccessibility = true),
+    COLOR_BLIND_PROTANOPIA("Protanopia", "Red-green assist (red cone)", VideoEffectCategory.ACCESSIBILITY, isAccessibility = true),
+    COLOR_BLIND_TRITANOPIA("Tritanopia", "Blue-yellow assist (blue cone)", VideoEffectCategory.ACCESSIBILITY, isAccessibility = true),
+    OLD_FILM("Old film", "Warm sepia tone, subtle flicker, grain & vignette", VideoEffectCategory.CREATIVE, usesTime = true),
+    VHS_TAPE("VHS tape", "Subtle chroma bleed, tracking noise & analog feel", VideoEffectCategory.CREATIVE, usesTime = true),
+    CRT_TV("CRT TV", "Classic scanlines, soft phosphor glow & corner vignette", VideoEffectCategory.CREATIVE, usesTime = false),
+    NIGHT_VISION("Night vision", "Phosphor green intensification with subtle grain", VideoEffectCategory.CREATIVE, usesTime = true),
+    THERMAL_CAMERA("Thermal camera", "False-color heat map from BT.709 luminance", VideoEffectCategory.CREATIVE, usesTime = false),
+    CUSTOM("Custom Shader", "User-defined GLSL effect", VideoEffectCategory.CUSTOM, usesTime = false)
 }
 
 @androidx.compose.runtime.Immutable
@@ -361,7 +396,11 @@ data class VideoPictureConfig(
     val preset: VideoPicturePreset = VideoPicturePreset.OFF,
     val brightness: Float = 1.0f,
     val contrast: Float = 1.0f,
-    val saturation: Float = 1.0f
+    val saturation: Float = 1.0f,
+    val intensity: Float = 1.0f,
+    val customEffectId: String? = null,
+    val customShaderBody: String? = null,
+    val customEffectUsesTime: Boolean = false
 ) {
     val isNeutralSliders: Boolean
         get() = kotlin.math.abs(brightness - 1f) < 0.005f &&
@@ -369,12 +408,17 @@ data class VideoPictureConfig(
             kotlin.math.abs(saturation - 1f) < 0.005f
 
     val isNeutral: Boolean
-        get() = preset == VideoPicturePreset.OFF && isNeutralSliders
+        get() = (preset == VideoPicturePreset.OFF || (preset == VideoPicturePreset.CUSTOM && customShaderBody.isNullOrBlank())) &&
+            isNeutralSliders
+
+    val activeUsesTime: Boolean
+        get() = if (preset == VideoPicturePreset.CUSTOM) customEffectUsesTime else preset.usesTime
 
     fun clamped(): VideoPictureConfig = copy(
         brightness = brightness.coerceIn(0.5f, 1.5f),
         contrast = contrast.coerceIn(0.5f, 1.8f),
-        saturation = saturation.coerceIn(0.0f, 2.0f)
+        saturation = saturation.coerceIn(0.0f, 2.0f),
+        intensity = intensity.coerceIn(0.0f, 1.0f)
     )
 }
 
@@ -403,6 +447,11 @@ data class AppSettings(
     val videoBrightness: Float = 1.0f,
     val videoContrast: Float = 1.0f,
     val videoSaturation: Float = 1.0f,
+    val videoEffectIntensity: Float = 1.0f,
+    val customEffectId: String? = null,
+    val hdrHandlingMode: HdrHandlingMode = HdrHandlingMode.AUTO,
+    val rememberLastVideoEffect: Boolean = true,
+    val customVideoEffects: List<CustomVideoEffect> = emptyList(),
     // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
     val defaultStreamQuality: String = "Auto",
     val videoBufferSizeMb: Int = 50,

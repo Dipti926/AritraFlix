@@ -118,6 +118,7 @@ fun PlaybackSettingsScreen(
     var showAudioLangSheet by remember { mutableStateOf(false) }
     var showSubtitleLangSheet by remember { mutableStateOf(false) }
     var showSubtitleStudio by remember { mutableStateOf(false) }
+    var showCustomEffectsDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
 
     val qualityOptions = remember { listOf("Auto", "1080p", "720p", "480p") }
@@ -283,6 +284,69 @@ fun PlaybackSettingsScreen(
                         onCheckedChange = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             viewModel.setHardwareAcceleration(it)
+                        }
+                    )
+                }
+            }
+
+            // Section 1b: HDR & Video Effects
+            item(key = "section_hdr_effects_header") {
+                PlaybackSectionHeader("HDR & Video Effects")
+            }
+
+            item(key = "section_hdr_effects_card") {
+                PlaybackGroupCard {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp)) {
+                        Text(
+                            text = "HDR handling mode",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = settings.hdrHandlingMode.description,
+                            color = NetflixTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        MonochromeSegmentedControl(
+                            options = com.aritraflix.app.domain.model.HdrHandlingMode.entries,
+                            selected = settings.hdrHandlingMode,
+                            labelFor = { mode ->
+                                when (mode) {
+                                    com.aritraflix.app.domain.model.HdrHandlingMode.AUTO -> "Auto"
+                                    com.aritraflix.app.domain.model.HdrHandlingMode.FILMIC_TONE_MAP -> "Tone-Map"
+                                    com.aritraflix.app.domain.model.HdrHandlingMode.NATIVE_HDR_PASSTHROUGH -> "Native HDR"
+                                }
+                            },
+                            onSelect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.setHdrHandlingMode(it)
+                            }
+                        )
+                    }
+
+                    RowDivider()
+
+                    PlaybackToggleRow(
+                        title = "Remember last video effect",
+                        subtitle = "Keep the selected shader effect across videos",
+                        checked = settings.rememberLastVideoEffect,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setRememberLastVideoEffect(it)
+                        }
+                    )
+
+                    RowDivider()
+
+                    PlaybackNavigationRow(
+                        title = "Edit video effects",
+                        value = if (settings.customVideoEffects.isEmpty()) "Add custom" else "${settings.customVideoEffects.size} custom",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showCustomEffectsDialog = true
                         }
                     )
                 }
@@ -707,6 +771,15 @@ fun PlaybackSettingsScreen(
                 showSubtitleLangSheet = false
             },
             onDismiss = { showSubtitleLangSheet = false }
+        )
+    }
+
+    if (showCustomEffectsDialog) {
+        CustomVideoEffectsDialog(
+            effects = settings.customVideoEffects,
+            onSaveEffect = { viewModel.saveCustomVideoEffect(it) },
+            onDeleteEffect = { viewModel.deleteCustomVideoEffect(it) },
+            onDismiss = { showCustomEffectsDialog = false }
         )
     }
 
