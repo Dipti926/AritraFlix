@@ -50,3 +50,13 @@ open class VidhideExtractor : ExtractorApi() {
     override val name: String = "Vidhide"
     override val mainUrl: String = ""
 }
+
+open class StreamTape : ExtractorApi() {
+    override val name: String = "StreamTape"
+    override val mainUrl: String = "https://streamtape.com"
+}
+
+open class Vtbe : ExtractorApi() {
+    override val name: String = "Vtbe"
+    override val mainUrl: String = "https://vtbe.to"
+}

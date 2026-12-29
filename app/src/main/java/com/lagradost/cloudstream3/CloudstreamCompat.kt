@@ -194,6 +194,23 @@ enum class ShowStatus {
     Ongoing
 }
 
+data class SeasonData @JvmOverloads constructor(
+    val season: Int,
+    val name: String? = null,
+    val displaySeason: Int? = null
+)
+
+data class EpisodeResponse @JvmOverloads constructor(
+    val name: String,
+    val url: String,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val posterUrl: String? = null,
+    val rating: Int? = null,
+    val description: String? = null,
+    val data: String = url
+)
+
 class CloudStreamApp {
     companion object {
         @Volatile

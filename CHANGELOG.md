@@ -2,6 +2,22 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.7.5] - 2026-12-29
+
+Fixes **`No field Companion of type Lkotlin/Result$Companion;`** when enabling plugins from the **phisher98 Cloudstream repository** (`BanglaPlex`, `Bollyflix`, `Cinefreak`, `Zinkmovies`, and other `.cs3` extensions) in R8-shrunk release builds.
+
+### Fixed
+- **R8 stripping `kotlin.Result$Companion` and dynamic `.cs3` runtime APIs (`app/proguard-rules.pro`):**
+  - Added `-keep class kotlin.Result$Companion { *; }` so R8 retains the `public static final Companion` field on `kotlin.Result`.
+  - Audited 7 real `phisher98` `.cs3` DEX archives (`BanglaPlex`, `BapPhim`, `Bollyflix`, `Cinefreak`, `Cinemacity`, `ZDKSerials`, `Zinkmovies`) and added keep rules for all referenced `kotlin.*` (`Lazy`, `LazyKt`, `NoWhenBranchMatchedException`, `IntIterator`, `HashMap`, `CharsKt`, `Regex$Companion`, `RegexOption`, `ranges.**`, `enums.**`, `time.**`, `MathKt`, `reflect.**`, `coroutines.**`, `StringCompanionObject`, `MagicApiIntrinsics`), `kotlinx.coroutines.*` (`AwaitKt`, `CoroutineScopeKt`, `TimeoutKt`, `channels.**`, `flow.*`, `sync.**`, `GlobalScope`, `SupervisorKt`, etc.), `kotlinx.serialization.*`, and `okhttp3.*` (`CookieJar`, `MultipartBody`, `Response$Builder`, `ResponseBody$Companion`) classes/interfaces.
+- **Missing Cloudstream3 host shims:** Added `StreamTape` and `Vtbe` extractor shims (`CommonExtractors.kt`), `WebViewResolver` pass-through interceptor (`network/WebViewResolver.kt`), and `SeasonData` / `EpisodeResponse` models (`CloudstreamCompat.kt`).
+
+### Added
+- `CloudstreamProguardRulesTest` unit test asserting critical dynamic `.cs3` R8 keep rules stay present.
+
+### Changed
+- Bumped `versionCode` to `30`, `versionName` to `1.7.5`.
+
 ## [v1.7.4] - 2026-12-29
 
 Fixes **`No static method mainPageOf(...)`** and completes **36 missing Cloudstream3 host API signatures** discovered by cross-checking `AritraFlix-v1.7.3` bytecode directly against real `.cs3` plugins (`AllMovieLandProvider`, `Anichi`, `Bollyflix`, `MultiMoviesProvider`, `SuperStream`, `VegaMovies`).
