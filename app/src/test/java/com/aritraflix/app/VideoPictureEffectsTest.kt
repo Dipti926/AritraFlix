@@ -24,7 +24,7 @@ class VideoPictureEffectsTest {
 
     @Test
     fun allPresetsHaveMetadataAndExpectedShaderRouting() {
-        assertEquals(13, VideoPicturePreset.entries.size)
+        assertEquals(21, VideoPicturePreset.entries.size)
         VideoPicturePreset.entries.forEach { preset ->
             assertTrue(preset.label.isNotBlank())
             assertTrue(preset.description.isNotBlank())
@@ -36,7 +36,8 @@ class VideoPictureEffectsTest {
         assertFalse(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.COLOR_BLIND_DEUTERANOPIA))
         assertFalse(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.COLOR_BLIND_PROTANOPIA))
         assertFalse(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.COLOR_BLIND_TRITANOPIA))
-        // Spatial / non-linear AGSL single-pass path
+        // Spatial / non-linear shader path
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.CINEMA_HDR_PUNCH))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.ENHANCE_LOW))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.ENHANCE_MEDIUM))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.ENHANCE_HIGH))
@@ -44,6 +45,13 @@ class VideoPictureEffectsTest {
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.MORE_CONTRAST))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.SHARPEN))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.BRIGHTEN_DARK_SCENES))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.HORIZONTAL_MIRROR))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.OLD_FILM))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.VHS_TAPE))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.CRT_TV))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.NIGHT_VISION))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.THERMAL_CAMERA))
+        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.CUSTOM))
     }
 
     @Test
