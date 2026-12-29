@@ -486,6 +486,7 @@ data class AppSettings(
     val customEffectId: String? = null,
     val hdrHandlingMode: HdrHandlingMode = HdrHandlingMode.AUTO,
     val rememberLastVideoEffect: Boolean = true,
+    val hardwareSurfaceViewMode: Boolean = false,
     val customVideoEffects: List<CustomVideoEffect> = emptyList(),
     // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
     val defaultStreamQuality: String = "Auto",

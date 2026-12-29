@@ -86,8 +86,9 @@ object VlcOptionsBuilder {
      * Tier-1 verified LibVLC 3.x Android options tuned for smooth video playback and
      * lossless, full-dynamic-range playback on wired IEMs & USB DACs.
      *
-     * HDR-to-SDR filmic tone mapping is handled directly inside `VideoEffectShaderCompiler`'s
-     * GLSL fragment shader (`applyAcesToneMap`) so LibVLC 3.x never fails on unsupported flags.
+     * HDR-to-SDR filmic tone mapping is handled directly inside `VideoPictureEffects`'s
+     * AGSL `RuntimeShader` / `RenderEffect` on `VLCVideoLayout` (`TextureView`) so LibVLC 3.x
+     * never fails on unsupported flags or unstable custom EGL surfaces.
      */
     @Suppress("UNUSED_PARAMETER")
     fun buildLibVlcOptions(

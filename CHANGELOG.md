@@ -2,6 +2,31 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v1.8.2] - 2026-12-29
+
+Fixes the **black screen / flashing video playback regression** (audio and subtitles playing without video picture) by removing the unstable custom `GLSurfaceView` / `SurfaceTexture` renderer and restoring LibVLC's official **`VLCVideoLayout`** pipeline, powered by zero-conflict native HWUI **AGSL `RuntimeShader` / `RenderEffect`** video effects.
+
+### Fixed
+- **Black Screen / Flashing Frames (`VlcPlayerController`, `PlayerScreen`):**
+  - Deleted `AritraVideoGlRenderer.kt`, custom `GLSurfaceView` / `AritraVideoGlContainer`, manual `GL_TEXTURE_EXTERNAL_OES` / `SurfaceTexture` creation, and manual `vlcVout.setVideoSurface(...)` calls.
+  - Restored LibVLC's official `VLCVideoLayout` (`MATCH_PARENT`, `#000000` background) attached via `mediaPlayer.attachViews(layout, null, true, useTextureView = true)` with clean `detachViews()` on dispose and synced `MediaPlayer.ScaleType` (`Fit`, `Fill`, `16:9`, `Original`, `Zoom`, `Auto`).
+  - Kept `SafeLibVlcFactory`, verified LibVLC 3.x flags (`--network-caching=1500`, `--file-caching=1000`, `--live-caching=1000`, `--drop-late-frames`, `--skip-frames`, `--no-stats`), per-media `media.setHWDecoderEnabled(hwEnabled, false)`, `Window.colorMode = COLOR_MODE_HDR`, Apple Glass subtitles, and the entire Bit-Perfect IEM / HDMI passthrough audio pipeline intact.
+- **Unreachable `VideoEffectSheet` Fix (`PlayerScreen`):**
+  - Moved `VideoEffectSheet` outside `AnimatedVisibility(visible = showAudioPanel)` and added a dedicated **`FX`** pill right next to **`Picture`** in the player top bar so users can directly open Intensity (`0%–100%`), Hold-to-Compare-Original, and Creative/Accessibility presets.
+
+### Added
+- **Native HWUI AGSL `RuntimeShader` / `RenderEffect` Video Effects (`VideoPictureEffects`):**
+  - Targets `VLCVideoLayout`'s child `TextureView` directly via `RenderEffect.createRuntimeShaderEffect(shader, "inputShader")` on Android 13+ (API 33+), with automatic `try/catch (Throwable)` fallback to `ColorMatrixColorFilter` (API 31–32) and `Paint` hardware layer (API 30 & below) so video never goes black on any OEM GPU driver.
+  - True per-pixel shaders with `uIntensity` (`0%–100%`) and `uIsHdr` oversaturation guard for `Cinema HDR Punch` (ACES filmic curve + `0.008` OLED black toe + 5-tap CAS), `Enhance (low/medium/high)`, `Vivid colors`, `More contrast`, `Sharpen`, `Brighten dark scenes`, `Old film`, `VHS tape`, `CRT TV`, `Night vision`, and `Thermal camera`, plus smooth intensity-blended `ColorMatrix` fast paths for `Warm colors`, `Black and white`, and `Deuteranopia / Protanopia / Tritanopia`.
+  - Pure `vlcVideoLayout.scaleX = -zoom` for **Horizontal mirror** (subtitles and player HUD stay normal).
+  - Instant **Hold to Compare Original** bypassing `RenderEffect` and mirror transform while pressed.
+- **`Hardware SurfaceView Mode (Native HDR Bypass)` Toggle (`Settings → Playback`):**
+  - Opt-in toggle (OFF by default so `TextureView` + live GPU Video Effects work out of the box) that switches LibVLC to `useTextureView = false` for raw `SurfaceView` HDR10 passthrough; shows a bypass notice inside `VideoEffectSheet` when active.
+- Updated `VideoPictureEffectsTest` for pure-transform `HORIZONTAL_MIRROR` and `uIntensity` blending.
+
+### Changed
+- Bumped `versionCode` to `34`, `versionName` to `1.8.2`.
+
 ## [v1.8.1] - 2026-12-29
 
 Fixes the critical **`Failed to initialize LibVLC GL player: can't create LibVLC instance`** playback crash introduced in `v1.8.0` while keeping the entire live **GLES 3.0 Video Effect Shader Engine** intact, and adds a **Bit-Perfect / Audiophile IEM Audio & Digital Passthrough Pipeline**.

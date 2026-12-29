@@ -341,6 +341,18 @@ fun PlaybackSettingsScreen(
 
                     RowDivider()
 
+                    PlaybackToggleRow(
+                        title = "Hardware SurfaceView Mode (Native HDR Bypass)",
+                        subtitle = "Uses raw SurfaceView for direct HDR10 passthrough without Video Effects. Keep OFF for TextureView + live GPU Video Effects.",
+                        checked = settings.hardwareSurfaceViewMode,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setHardwareSurfaceViewMode(it)
+                        }
+                    )
+
+                    RowDivider()
+
                     PlaybackNavigationRow(
                         title = "Edit video effects",
                         value = if (settings.customVideoEffects.isEmpty()) "Add custom" else "${settings.customVideoEffects.size} custom",

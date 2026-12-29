@@ -76,6 +76,7 @@ fun VideoEffectSheet(
     customEffects: List<CustomVideoEffect>,
     isHdrContent: Boolean,
     isComparingOriginal: Boolean,
+    surfaceViewBypassActive: Boolean = false,
     onCompareOriginalChange: (Boolean) -> Unit,
     onSelectPreset: (VideoPicturePreset) -> Unit,
     onSelectCustomEffect: (CustomVideoEffect) -> Unit,
@@ -165,7 +166,15 @@ fun VideoEffectSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = onSheet
                             )
-                            if (isHdrContent) {
+                            if (surfaceViewBypassActive) {
+                                Text(
+                                    text = "Hardware SurfaceView active · Effects bypassed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB74D),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (isHdrContent) {
                                 Text(
                                     text = "HDR detected · Oversaturation guard active",
                                     style = MaterialTheme.typography.labelSmall,

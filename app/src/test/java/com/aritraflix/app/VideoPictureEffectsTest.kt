@@ -45,7 +45,7 @@ class VideoPictureEffectsTest {
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.MORE_CONTRAST))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.SHARPEN))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.BRIGHTEN_DARK_SCENES))
-        assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.HORIZONTAL_MIRROR))
+        assertFalse(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.HORIZONTAL_MIRROR))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.OLD_FILM))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.VHS_TAPE))
         assertTrue(VideoPictureEffects.usesRuntimeShader(VideoPicturePreset.CRT_TV))
@@ -78,6 +78,15 @@ class VideoPictureEffectsTest {
         assertEquals(0.4f, ir, 0.001f)
         assertEquals(0.6f, ig, 0.001f)
         assertEquals(0.8f, ib, 0.001f)
+
+        // Warm colors at intensity=0 blends smoothly back to identity
+        val warmZero = VideoPictureEffects.buildCombinedColorMatrix(
+            VideoPictureConfig(preset = VideoPicturePreset.WARM_COLORS, intensity = 0f)
+        )
+        val (zr, zg, zb) = apply4x5(warmZero, 1.0f, 1.0f, 1.0f)
+        assertEquals(1.0f, zr, 0.001f)
+        assertEquals(1.0f, zg, 0.001f)
+        assertEquals(1.0f, zb, 0.001f)
 
         // Warm colors matches Morphe (1.0, 0.86, 0.66)
         val warm = VideoPictureEffects.buildCombinedColorMatrix(VideoPictureConfig(preset = VideoPicturePreset.WARM_COLORS))

@@ -123,7 +123,6 @@ import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.PlaybackMediaInfo
 import com.aritraflix.app.domain.model.TorrentStats
 import com.aritraflix.app.domain.model.VideoScaleMode
-import com.aritraflix.app.engine.player.AritraVideoGlView
 import com.aritraflix.app.engine.player.SubtitleCue
 import com.aritraflix.app.engine.player.SubtitleCueParser
 import com.aritraflix.app.engine.player.VlcOptionsBuilder
@@ -192,10 +191,15 @@ fun PlayerScreen(
             preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
             initialIemStereoMode = settings.iemStereoMode,
             initialBitPerfectMode = settings.bitPerfectUsbEnabled,
-            initialAllowVolumeBoost = settings.allowVolumeBoost
+            initialAllowVolumeBoost = settings.allowVolumeBoost,
+            initialUseHardwareSurfaceView = settings.hardwareSurfaceViewMode
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(settings.hardwareSurfaceViewMode) {
+        controller.setUseHardwareSurfaceView(settings.hardwareSurfaceViewMode)
+    }
 
     LaunchedEffect(settings.bitPerfectUsbEnabled, settings.audioPassthrough, settings.iemStereoMode, settings.allowVolumeBoost) {
         audiophileAudio.start(
@@ -414,9 +418,6 @@ fun PlayerScreen(
         req.stream.url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
     }
 
-    var glViewRef by remember { mutableStateOf<AritraVideoGlView?>(null) }
-    var glSurfaceRef by remember { mutableStateOf<Triple<android.view.Surface, Int, Int>?>(null) }
-    var glFallbackToLegacy by remember { mutableStateOf(false) }
     var videoLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
     var attachedUrl by remember { mutableStateOf<String?>(null) }
 
@@ -445,77 +446,29 @@ fun PlayerScreen(
         }
     }
 
-    // Keep GL renderer uniforms & video layout synced without ever reloading LibVLC
-    LaunchedEffect(glViewRef, pictureConfig, isComparingOriginal) {
-        glViewRef?.renderer?.updatePictureConfig(pictureConfig)
-        glViewRef?.renderer?.setBypassOriginal(isComparingOriginal)
-    }
-    LaunchedEffect(glViewRef, playerState.isHdrContent, settings.hdrHandlingMode, displaySupportsHdr) {
-        glViewRef?.renderer?.updateHdrState(
-            isHdrContent = playerState.isHdrContent,
-            hdrMode = settings.hdrHandlingMode,
-            displaySupportsHdr = displaySupportsHdr
-        )
-    }
-    LaunchedEffect(glViewRef, playerState.isPlaying) {
-        glViewRef?.renderer?.setIsPlaying(playerState.isPlaying)
-    }
-    LaunchedEffect(glViewRef, playerState.videoScaleMode) {
-        glViewRef?.renderer?.updateVideoScaleMode(playerState.videoScaleMode)
-    }
-    LaunchedEffect(glViewRef) {
-        controller.setOnVideoLayoutCallback { vw, vh, sarNum, sarDen, fps ->
-            glViewRef?.renderer?.updateVideoLayout(vw, vh, sarNum, sarDen, fps)
-        }
-    }
-
-    // Attach LibVLC to the OpenGL ES 3.0 SurfaceTexture (or legacy VLCVideoLayout fallback)
-    LaunchedEffect(resolvedPlaybackUrl, glSurfaceRef, videoLayoutRef, glFallbackToLegacy, hasLoadedResume) {
+    // Attach LibVLC via its official battle-tested VLCVideoLayout pipeline
+    LaunchedEffect(resolvedPlaybackUrl, videoLayoutRef, hasLoadedResume) {
         if (!hasLoadedResume) return@LaunchedEffect
         val url = resolvedPlaybackUrl ?: return@LaunchedEffect
+        val layout = videoLayoutRef ?: return@LaunchedEffect
+        if (attachedUrl == url) return@LaunchedEffect
         val saved = resumeState
         val useOverlay = saved?.selectedExternalSubtitleUrl != null
-        if (!glFallbackToLegacy) {
-            val (surface, w, h) = glSurfaceRef ?: return@LaunchedEffect
-            if (attachedUrl == url) {
-                controller.updateSurfaceSize(w, h)
-                return@LaunchedEffect
-            }
-            attachedUrl = url
-            controller.attachAndPrepareWithSurface(
-                surface = surface,
-                width = w,
-                height = h,
-                url = url,
-                headers = req.stream.requestHeaders,
-                decoderMode = settings.decoderMode,
-                startPositionMs = req.startPositionMs,
-                externalSubtitles = availableExternalSubtitles,
-                initialAudioTrackId = saved?.selectedAudioTrackId,
-                initialAudioTrackName = saved?.selectedAudioTrackName,
-                initialSubtitleTrackId = if (useOverlay) -1 else saved?.selectedSubtitleTrackId,
-                initialSubtitleTrackName = if (useOverlay) null else saved?.selectedSubtitleTrackName,
-                initialAudioDelayMs = saved?.audioDelayMs ?: 0L,
-                titleHint = listOfNotNull(req.title, req.stream.title, req.stream.description, req.stream.tags.joinToString(" ")).joinToString(" ")
-            )
-        } else {
-            val layout = videoLayoutRef ?: return@LaunchedEffect
-            if (attachedUrl == url) return@LaunchedEffect
-            attachedUrl = url
-            controller.attachAndPrepare(
-                layout = layout,
-                url = url,
-                headers = req.stream.requestHeaders,
-                decoderMode = settings.decoderMode,
-                startPositionMs = req.startPositionMs,
-                externalSubtitles = availableExternalSubtitles,
-                initialAudioTrackId = saved?.selectedAudioTrackId,
-                initialAudioTrackName = saved?.selectedAudioTrackName,
-                initialSubtitleTrackId = if (useOverlay) -1 else saved?.selectedSubtitleTrackId,
-                initialSubtitleTrackName = if (useOverlay) null else saved?.selectedSubtitleTrackName,
-                initialAudioDelayMs = saved?.audioDelayMs ?: 0L
-            )
-        }
+        attachedUrl = url
+        controller.attachAndPrepare(
+            layout = layout,
+            url = url,
+            headers = req.stream.requestHeaders,
+            decoderMode = settings.decoderMode,
+            startPositionMs = req.startPositionMs,
+            externalSubtitles = availableExternalSubtitles,
+            initialAudioTrackId = saved?.selectedAudioTrackId,
+            initialAudioTrackName = saved?.selectedAudioTrackName,
+            initialSubtitleTrackId = if (useOverlay) -1 else saved?.selectedSubtitleTrackId,
+            initialSubtitleTrackName = if (useOverlay) null else saved?.selectedSubtitleTrackName,
+            initialAudioDelayMs = saved?.audioDelayMs ?: 0L,
+            titleHint = listOfNotNull(req.title, req.stream.title, req.stream.description, req.stream.tags.joinToString(" ")).joinToString(" ")
+        )
     }
 
     LaunchedEffect(playerState.positionMs, playerState.durationMs, playerState.isPlaying) {
@@ -552,8 +505,7 @@ fun PlayerScreen(
             activity?.window?.let { w ->
                 runCatching { w.colorMode = android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT }
             }
-            glViewRef?.releaseRenderer()
-            controller.detachSurface()
+            controller.detachViews()
             viewModel.onClosePlayer(req, playerState.positionMs, playerState.durationMs)
             onExit()
         }
@@ -568,16 +520,33 @@ fun PlayerScreen(
         }
     }
 
-    // Legacy RenderEffect cache used ONLY if GL ES 3.0 fallback activates
+    // Native HWUI AGSL RuntimeShader / RenderEffect cache applied directly to LibVLC's TextureView
     val renderEffectCache = remember { VideoPictureRenderEffectCache() }
-    val nativeColorMatrixEffect: RenderEffect? = remember(pictureConfig, isComparingOriginal, glFallbackToLegacy) {
-        if (!glFallbackToLegacy || isComparingOriginal) null else renderEffectCache.buildRenderEffect(pictureConfig)
-    }
+    val targetZoomScale = if (playerState.videoScaleMode == VideoScaleMode.ZOOM) 1.18f else 1.0f
+    val animatedZoomScale by animateFloatAsState(
+        targetValue = targetZoomScale,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "videoZoomScale"
+    )
 
-    LaunchedEffect(videoLayoutRef, attachedUrl, nativeColorMatrixEffect, glFallbackToLegacy) {
-        if (glFallbackToLegacy) {
-            videoLayoutRef?.setRenderEffect(nativeColorMatrixEffect)
-        }
+    LaunchedEffect(
+        videoLayoutRef,
+        attachedUrl,
+        pictureConfig,
+        playerState.isHdrContent,
+        isComparingOriginal,
+        settings.hardwareSurfaceViewMode,
+        animatedZoomScale
+    ) {
+        val layout = videoLayoutRef ?: return@LaunchedEffect
+        renderEffectCache.applyToVideoLayout(
+            layout = layout,
+            config = pictureConfig,
+            isHdrContent = playerState.isHdrContent,
+            isComparingOriginal = isComparingOriginal,
+            useHardwareSurfaceView = settings.hardwareSurfaceViewMode,
+            zoomScale = animatedZoomScale
+        )
     }
 
     BoxWithConstraints(
@@ -586,50 +555,19 @@ fun PlayerScreen(
             .background(Color.Black)
             .clipToBounds()
     ) {
-        val density = LocalDensity.current
-        val screenWPx = with(density) { maxWidth.toPx().toInt() }.coerceAtLeast(1)
-        val screenHPx = with(density) { maxHeight.toPx().toInt() }.coerceAtLeast(1)
-
-        if (!glFallbackToLegacy) {
-            // Isolated OpenGL ES 3.0 surface — HUD timer ticks & subtitle updates NEVER recompose this
-            AritraVideoGlContainer(
-                prefer10BitHdr = displaySupportsHdr && settings.hdrHandlingMode != HdrHandlingMode.FILMIC_TONE_MAP,
-                onViewCreated = { glViewRef = it },
-                onSurfaceReady = { surface, w, h -> glSurfaceRef = Triple(surface, w, h) },
-                onSurfaceDestroyed = {
-                    glSurfaceRef = null
-                    controller.detachSurface()
-                },
-                onShaderError = { msg ->
-                    gestureHudText = "Shader error: fallback active"
-                    android.util.Log.w("PlayerScreen", "GL shader error: $msg")
-                },
-                onEglUnavailable = { reason ->
-                    android.util.Log.w("PlayerScreen", "Falling back from GL to VLCVideoLayout: $reason")
-                    attachedUrl = null
-                    glSurfaceRef = null
-                    glFallbackToLegacy = true
-                }
-            )
-        } else {
-            val targetScale = VlcOptionsBuilder.computeViewportScaleMultiplier(
-                requested = playerState.videoScaleMode,
-                videoWidth = playerState.videoWidth,
-                videoHeight = playerState.videoHeight,
-                screenWidth = screenWPx,
-                screenHeight = screenHPx
-            )
-            val animatedScale by animateFloatAsState(
-                targetValue = targetScale,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "videoAspectScale"
-            )
-            VlcVideoSurface(
-                onLayoutCreated = { videoLayoutRef = it },
-                animatedScale = animatedScale,
-                nativeColorMatrixEffect = nativeColorMatrixEffect
-            )
-        }
+        VlcVideoSurface(
+            onLayoutCreated = { videoLayoutRef = it },
+            onUpdate = { layout ->
+                renderEffectCache.applyToVideoLayout(
+                    layout = layout,
+                    config = pictureConfig,
+                    isHdrContent = playerState.isHdrContent,
+                    isComparingOriginal = isComparingOriginal,
+                    useHardwareSurfaceView = settings.hardwareSurfaceViewMode,
+                    zoomScale = animatedZoomScale
+                )
+            }
+        )
 
         // Gesture overlay: tap = controls, double-tap = ±10s, horizontal drag = smooth seek, vertical left = brightness, vertical right = volume
         Box(
@@ -989,6 +927,41 @@ fun PlayerScreen(
                         }
                     }
 
+                    // Live Video Effects Sheet pill (AGSL shaders, Intensity slider, Hold to Compare Original)
+                    val effectActive = pictureConfig.preset != com.aritraflix.app.domain.model.VideoPicturePreset.OFF
+                    Surface(
+                        color = if (effectActive) Color.White else Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                showAudioPanel = false
+                                showVideoEffectSheet = true
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Rounded.AutoFixHigh,
+                                contentDescription = "Video effects",
+                                tint = if (effectActive) Color.Black else Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "FX",
+                                color = if (effectActive) Color.Black else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
                     // Audio / Sync Panel pill
                     val audioActive = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0
                     Surface(
@@ -1221,24 +1194,25 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
-
-            VideoEffectSheet(
-                visible = showVideoEffectSheet,
-                pictureConfig = pictureConfig,
-                customEffects = settings.customVideoEffects,
-                isHdrContent = playerState.isHdrContent,
-                isComparingOriginal = isComparingOriginal,
-                onCompareOriginalChange = { isComparingOriginal = it },
-                onSelectPreset = { preset -> viewModel.setVideoPicturePreset(preset) },
-                onSelectCustomEffect = { custom -> viewModel.selectCustomVideoEffect(custom) },
-                onIntensityChange = { value -> viewModel.setVideoEffectIntensity(value) },
-                onReset = { viewModel.resetVideoPicture() },
-                onDismiss = {
-                    isComparingOriginal = false
-                    showVideoEffectSheet = false
-                }
-            )
         }
+
+        VideoEffectSheet(
+            visible = showVideoEffectSheet && resolvedPlaybackUrl != null && err == null,
+            pictureConfig = pictureConfig,
+            customEffects = settings.customVideoEffects,
+            isHdrContent = playerState.isHdrContent,
+            isComparingOriginal = isComparingOriginal,
+            surfaceViewBypassActive = settings.hardwareSurfaceViewMode,
+            onCompareOriginalChange = { isComparingOriginal = it },
+            onSelectPreset = { preset -> viewModel.setVideoPicturePreset(preset) },
+            onSelectCustomEffect = { custom -> viewModel.selectCustomVideoEffect(custom) },
+            onIntensityChange = { value -> viewModel.setVideoEffectIntensity(value) },
+            onReset = { viewModel.resetVideoPicture() },
+            onDismiss = {
+                isComparingOriginal = false
+                showVideoEffectSheet = false
+            }
+        )
     }
 
     // Stream Info ("Stats") Dialog
@@ -1716,48 +1690,22 @@ private fun NetflixSeekBar(
 }
 
 @Composable
-private fun AritraVideoGlContainer(
-    prefer10BitHdr: Boolean,
-    onViewCreated: (AritraVideoGlView) -> Unit,
-    onSurfaceReady: (android.view.Surface, Int, Int) -> Unit,
-    onSurfaceDestroyed: () -> Unit,
-    onShaderError: (String) -> Unit,
-    onEglUnavailable: (String) -> Unit
-) {
-    AndroidView(
-        factory = { ctx ->
-            AritraVideoGlView(
-                context = ctx,
-                prefer10BitHdr = prefer10BitHdr,
-                onSurfaceReady = onSurfaceReady,
-                onSurfaceDestroyed = onSurfaceDestroyed,
-                onShaderError = onShaderError,
-                onEglUnavailable = onEglUnavailable
-            ).also(onViewCreated)
-        },
-        modifier = Modifier.fillMaxSize()
-    )
-}
-
-@Composable
 private fun VlcVideoSurface(
     onLayoutCreated: (VLCVideoLayout) -> Unit,
-    animatedScale: Float,
-    nativeColorMatrixEffect: RenderEffect?
+    onUpdate: (VLCVideoLayout) -> Unit
 ) {
     AndroidView(
         factory = { ctx ->
-            VLCVideoLayout(ctx).also(onLayoutCreated)
+            VLCVideoLayout(ctx).apply {
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.BLACK)
+            }.also(onLayoutCreated)
         },
-        update = { layout ->
-            layout.setRenderEffect(nativeColorMatrixEffect)
-        },
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                scaleX = animatedScale
-                scaleY = animatedScale
-            }
+        update = onUpdate,
+        modifier = Modifier.fillMaxSize()
     )
 }
 
