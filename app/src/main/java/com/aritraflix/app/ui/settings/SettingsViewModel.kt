@@ -212,10 +212,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesStore.setDecoderMode(next) }
     }
 
-    fun setHardwareSurfaceViewMode(enabled: Boolean) {
-        viewModelScope.launch { preferencesStore.setHardwareSurfaceViewMode(enabled) }
-    }
-
     fun setAudioPassthrough(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setAudioPassthrough(enabled) }
     }

@@ -46,7 +46,7 @@ import javax.inject.Singleton
  *   Scudo `SIGABRT` native crashes (`aldenml/libtorrent4j#316`).
  * - Uses POSIX disk I/O with file caching, eliminating Android 15 MediaProvider FUSE `mmap` aborts
  *   (`aldenml/libtorrent4j#317`).
- * - Zero `libc++_shared.so` conflict with `libvlc.so` (links only `libc.so`, `libm.so`, `libdl.so`).
+ * - Links only `libc.so`, `libm.so`, `libdl.so` (zero native conflict with `libmpv.so`).
  * - Includes native playback-aware piece scheduling, block-start, connect boost, and loopback HTTP
  *   `Range` streaming built directly into C++20.
  * - `arm64-v8a` binary is 16KB (`0x4000`) ELF page-aligned.

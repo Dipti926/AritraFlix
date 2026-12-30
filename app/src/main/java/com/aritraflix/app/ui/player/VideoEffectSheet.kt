@@ -64,7 +64,7 @@ import com.aritraflix.app.ui.theme.rememberAritraHaptics
 import kotlin.math.roundToInt
 
 /**
- * Frosted Material 3 Expressive in-player sheet for live OpenGL ES 3.0 video effects.
+ * Frosted Material 3 Expressive in-player sheet for native mpv/libplacebo video effects.
  *
  * Anchored to the right side in landscape so the live playing video stays visible beside it.
  * Holding the compare button temporarily bypasses the active shader to compare Before vs. After.
@@ -76,7 +76,6 @@ fun VideoEffectSheet(
     customEffects: List<CustomVideoEffect>,
     isHdrContent: Boolean,
     isComparingOriginal: Boolean,
-    surfaceViewBypassActive: Boolean = false,
     onCompareOriginalChange: (Boolean) -> Unit,
     onSelectPreset: (VideoPicturePreset) -> Unit,
     onSelectCustomEffect: (CustomVideoEffect) -> Unit,
@@ -166,15 +165,7 @@ fun VideoEffectSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = onSheet
                             )
-                            if (surfaceViewBypassActive) {
-                                Text(
-                                    text = "Hardware SurfaceView active · Effects bypassed",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFFB74D),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            } else if (isHdrContent) {
+                            if (isHdrContent) {
                                 Text(
                                     text = "HDR detected · Oversaturation guard active",
                                     style = MaterialTheme.typography.labelSmall,

@@ -23,7 +23,7 @@
   <rect x="856" y="42" width="44" height="44" rx="12" fill="#22C55E" fill-opacity="0.14" stroke="#22C55E" stroke-opacity="0.45"/>
   <text x="878" y="71" text-anchor="middle" fill="#4ADE80" font-size="18" font-weight="800">03</text>
   <text x="918" y="61" fill="#F4F4F5" font-size="20" font-weight="700">Stream &amp; Track</text>
-  <text x="918" y="83" fill="#A1A1AA" font-size="13">LibVLC 3.7.8 · Trakt &amp; Simkl</text>
+  <text x="918" y="83" fill="#A1A1AA" font-size="13">libmpv · Trakt &amp; Simkl</text>
   <text x="856" y="122" fill="#71717A" font-size="13">Smooth HW/SW playback with Night Mode,</text>
   <text x="856" y="140" fill="#71717A" font-size="13">Library stats, playlists &amp; cloud scrobbling.</text>
 </svg>

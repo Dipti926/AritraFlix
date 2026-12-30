@@ -15,7 +15,7 @@ enum class MediaType(val apiValue: String, val displayLabel: String) {
 enum class DecoderMode(val label: String, val description: String) {
     AUTO("Auto (HW → SW fallback)", "Prefers MediaCodec hardware decoding and switches to software if it fails."),
     HARDWARE("Hardware (MediaCodec)", "Lowest battery and CPU usage using device hardware decoders."),
-    SOFTWARE("Software (FFmpeg/VLC)", "Maximum codec compatibility for HEVC 10-bit, Hi10p, and exotic audio.")
+    SOFTWARE("Software (FFmpeg/mpv)", "Maximum codec compatibility for HEVC 10-bit, Hi10p, and exotic audio.")
 }
 
 enum class StreamSelectionMode(val label: String, val description: String) {
@@ -23,7 +23,7 @@ enum class StreamSelectionMode(val label: String, val description: String) {
     MANUAL("Manual", "Shows the stream picker sheet with resolution, tags, size, and seed count.")
 }
 
-enum class SubtitleFont(val label: String, val vlcFont: String) {
+enum class SubtitleFont(val label: String, val mpvFont: String) {
     DEFAULT("Default", "sans-serif"),
     SANS("Sans", "Roboto"),
     SERIF("Serif", "serif"),
@@ -486,7 +486,6 @@ data class AppSettings(
     val customEffectId: String? = null,
     val hdrHandlingMode: HdrHandlingMode = HdrHandlingMode.AUTO,
     val rememberLastVideoEffect: Boolean = true,
-    val hardwareSurfaceViewMode: Boolean = false,
     val customVideoEffects: List<CustomVideoEffect> = emptyList(),
     // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
     val defaultStreamQuality: String = "Auto",

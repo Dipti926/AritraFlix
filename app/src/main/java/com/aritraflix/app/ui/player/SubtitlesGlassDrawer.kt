@@ -72,7 +72,7 @@ import kotlin.math.roundToInt
  * Clean, fast right-side **Subtitles** sheet for the landscape video player.
  * Contains ONLY **Tracks** and clean Netflix-style controls:
  * Font style, Font size, Font color, Vertical offset, and Horizontal offset.
- * Strictly decoupled from LibVLC native state (zero reloads, zero crashes).
+ * Strictly decoupled from libmpv native state (zero reloads, zero crashes).
  */
 @Composable
 fun SubtitlesGlassDrawer(

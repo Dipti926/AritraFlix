@@ -3,11 +3,10 @@ package com.aritraflix.app.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.RenderEffect
 import android.media.AudioManager
 import android.provider.Settings
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -123,18 +122,16 @@ import com.aritraflix.app.domain.model.NightMode
 import com.aritraflix.app.domain.model.PlaybackMediaInfo
 import com.aritraflix.app.domain.model.TorrentStats
 import com.aritraflix.app.domain.model.VideoScaleMode
+import com.aritraflix.app.engine.player.MpvOptionsBuilder
+import com.aritraflix.app.engine.player.MpvPlayerController
 import com.aritraflix.app.engine.player.SubtitleCue
 import com.aritraflix.app.engine.player.SubtitleCueParser
-import com.aritraflix.app.engine.player.VlcOptionsBuilder
-import com.aritraflix.app.engine.player.VlcPlayerController
 import com.aritraflix.app.ui.theme.NetflixDivider
 import com.aritraflix.app.ui.theme.NetflixGreen
 import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixSurface
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
-import com.aritraflix.app.engine.player.VideoPictureRenderEffectCache
 import kotlinx.coroutines.delay
-import org.videolan.libvlc.util.VLCVideoLayout
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -172,18 +169,27 @@ fun PlayerScreen(
         viewModel.loadResumeStateFor(req)
     }
 
+    val displaySupportsHdr = remember(activity) {
+        runCatching {
+            val caps = activity?.display?.hdrCapabilities
+            caps != null && caps.supportedHdrTypes.isNotEmpty()
+        }.getOrDefault(false)
+    }
+
     val audiophileAudio = remember {
         com.aritraflix.app.engine.player.AudiophileAudioEngine(context)
     }
     val audioStatus by audiophileAudio.status.collectAsStateWithLifecycle()
 
     val controller = remember {
-        VlcPlayerController(
+        MpvPlayerController(
             context = context,
             subtitleStyle = subtitleStyle,
             initialNightMode = settings.nightMode,
             initialAmplificationDb = if (settings.keepAudioAmplification) settings.audioAmplificationDb else 0,
             initialVideoScaleMode = settings.videoScaleMode,
+            initialHdrMode = settings.hdrHandlingMode,
+            displaySupportsHdr = displaySupportsHdr,
             videoBufferSizeMb = settings.videoBufferSizeMb,
             audioPassthrough = settings.audioPassthrough,
             audioDecoderMode = settings.audioDecoderMode,
@@ -191,15 +197,10 @@ fun PlayerScreen(
             preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
             initialIemStereoMode = settings.iemStereoMode,
             initialBitPerfectMode = settings.bitPerfectUsbEnabled,
-            initialAllowVolumeBoost = settings.allowVolumeBoost,
-            initialUseHardwareSurfaceView = settings.hardwareSurfaceViewMode
+            initialAllowVolumeBoost = settings.allowVolumeBoost
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
-
-    LaunchedEffect(settings.hardwareSurfaceViewMode) {
-        controller.setUseHardwareSurfaceView(settings.hardwareSurfaceViewMode)
-    }
 
     LaunchedEffect(settings.bitPerfectUsbEnabled, settings.audioPassthrough, settings.iemStereoMode, settings.allowVolumeBoost) {
         audiophileAudio.start(
@@ -227,12 +228,12 @@ fun PlayerScreen(
         }
     }
 
-    // Suppress LibVLC flat SPU draw whenever Compose StyledSubtitleOverlay renders active SRT/VTT/ASS cues
+    // Suppress mpv native subtitle draw whenever Compose StyledSubtitleOverlay renders active SRT/VTT/ASS cues
     LaunchedEffect(overlayCues) {
         controller.setComposeOverlayActive(overlayCues.isNotEmpty())
     }
 
-    // Event-driven Auto-Skip Intro (piggybacks on existing LibVLC position updates, zero timers)
+    // Event-driven Auto-Skip Intro (piggybacks on existing mpv position updates, zero timers)
     LaunchedEffect(playerState.positionMs, settings.autoSkipIntro, settings.skipIntroDurationSeconds) {
         if (settings.autoSkipIntro && !hasAutoSkippedIntro && req.episodeId != null) {
             val pos = playerState.positionMs
@@ -418,15 +419,7 @@ fun PlayerScreen(
         req.stream.url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
     }
 
-    var videoLayoutRef by remember { mutableStateOf<VLCVideoLayout?>(null) }
     var attachedUrl by remember { mutableStateOf<String?>(null) }
-
-    val displaySupportsHdr = remember(activity) {
-        runCatching {
-            val caps = activity?.display?.hdrCapabilities
-            caps != null && caps.supportedHdrTypes.isNotEmpty()
-        }.getOrDefault(false)
-    }
 
     // Request native HDR window color mode on supported displays when HDR mode allows
     LaunchedEffect(activity, displaySupportsHdr, playerState.isHdrContent, settings.hdrHandlingMode) {
@@ -446,17 +439,26 @@ fun PlayerScreen(
         }
     }
 
-    // Attach LibVLC via its official battle-tested VLCVideoLayout pipeline
-    LaunchedEffect(resolvedPlaybackUrl, videoLayoutRef, hasLoadedResume) {
+    // Keep mpv picture sliders, native GLSL hook shaders, HDR mode, and subtitle styles synced live
+    LaunchedEffect(pictureConfig, isComparingOriginal) {
+        controller.setPictureConfig(pictureConfig, bypassOriginal = isComparingOriginal)
+    }
+    LaunchedEffect(settings.hdrHandlingMode, displaySupportsHdr) {
+        controller.setHdrHandlingMode(settings.hdrHandlingMode, displaySupportsHdr)
+    }
+    LaunchedEffect(subtitleStyle) {
+        controller.updateSubtitleStyle(subtitleStyle)
+    }
+
+    // Prepare media on libmpv once URL & resume preferences are ready
+    LaunchedEffect(resolvedPlaybackUrl, hasLoadedResume) {
         if (!hasLoadedResume) return@LaunchedEffect
         val url = resolvedPlaybackUrl ?: return@LaunchedEffect
-        val layout = videoLayoutRef ?: return@LaunchedEffect
         if (attachedUrl == url) return@LaunchedEffect
+        attachedUrl = url
         val saved = resumeState
         val useOverlay = saved?.selectedExternalSubtitleUrl != null
-        attachedUrl = url
-        controller.attachAndPrepare(
-            layout = layout,
+        controller.prepareMedia(
             url = url,
             headers = req.stream.requestHeaders,
             decoderMode = settings.decoderMode,
@@ -505,7 +507,6 @@ fun PlayerScreen(
             activity?.window?.let { w ->
                 runCatching { w.colorMode = android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT }
             }
-            controller.detachViews()
             viewModel.onClosePlayer(req, playerState.positionMs, playerState.durationMs)
             onExit()
         }
@@ -520,54 +521,14 @@ fun PlayerScreen(
         }
     }
 
-    // Native HWUI AGSL RuntimeShader / RenderEffect cache applied directly to LibVLC's TextureView
-    val renderEffectCache = remember { VideoPictureRenderEffectCache() }
-    val targetZoomScale = if (playerState.videoScaleMode == VideoScaleMode.ZOOM) 1.18f else 1.0f
-    val animatedZoomScale by animateFloatAsState(
-        targetValue = targetZoomScale,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "videoZoomScale"
-    )
-
-    LaunchedEffect(
-        videoLayoutRef,
-        attachedUrl,
-        pictureConfig,
-        playerState.isHdrContent,
-        isComparingOriginal,
-        settings.hardwareSurfaceViewMode,
-        animatedZoomScale
-    ) {
-        val layout = videoLayoutRef ?: return@LaunchedEffect
-        renderEffectCache.applyToVideoLayout(
-            layout = layout,
-            config = pictureConfig,
-            isHdrContent = playerState.isHdrContent,
-            isComparingOriginal = isComparingOriginal,
-            useHardwareSurfaceView = settings.hardwareSurfaceViewMode,
-            zoomScale = animatedZoomScale
-        )
-    }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .clipToBounds()
     ) {
-        VlcVideoSurface(
-            onLayoutCreated = { videoLayoutRef = it },
-            onUpdate = { layout ->
-                renderEffectCache.applyToVideoLayout(
-                    layout = layout,
-                    config = pictureConfig,
-                    isHdrContent = playerState.isHdrContent,
-                    isComparingOriginal = isComparingOriginal,
-                    useHardwareSurfaceView = settings.hardwareSurfaceViewMode,
-                    zoomScale = animatedZoomScale
-                )
-            }
-        )
+        // Isolated native libmpv SurfaceView — HUD timer ticks & subtitle updates NEVER recompose this
+        MpvVideoSurface(surfaceCallback = controller.surfaceCallback)
 
         // Gesture overlay: tap = controls, double-tap = ±10s, horizontal drag = smooth seek, vertical left = brightness, vertical right = volume
         Box(
@@ -641,10 +602,10 @@ fun PlayerScreen(
                                     val target = (dragSeekStartPosMs + delta).coerceIn(0L, dur)
                                     dragSeekTargetPosMs = target
                                     dragSeekDeltaMs = target - dragSeekStartPosMs
-                                    gestureHudText = "${VlcOptionsBuilder.formatSeekDeltaMs(dragSeekDeltaMs)}  →  ${FormatUtils.formatDurationMs(target)}"
+                                    gestureHudText = "${MpvOptionsBuilder.formatSeekDeltaMs(dragSeekDeltaMs)}  →  ${FormatUtils.formatDurationMs(target)}"
                                 }
                                 DragAxis.LEFT_BRIGHTNESS -> {
-                                    brightnessFraction = VlcOptionsBuilder.computeNextBrightness(
+                                    brightnessFraction = MpvOptionsBuilder.computeNextBrightness(
                                         currentBrightness = brightnessFraction,
                                         dragDeltaY = dragAmount.y,
                                         screenHeightPx = size.height
@@ -846,7 +807,7 @@ fun PlayerScreen(
                             append(if (playerState.activeDecoderIsHardware) "HW" else "SW")
                             if (playerState.fellBackToSoftware) append(" (auto)")
                             if (playerState.nightMode != NightMode.OFF) append(" · Night: ${playerState.nightMode.label}")
-                            if (playerState.audioAmplificationDb != 0) append(" · ${VlcOptionsBuilder.formatAmplificationDb(playerState.audioAmplificationDb)}")
+                            if (playerState.audioAmplificationDb != 0) append(" · ${MpvOptionsBuilder.formatAmplificationDb(playerState.audioAmplificationDb)}")
                             if (req.stream.isP2p && activeTorrentStats.isActive && !settings.hideTorrentStats) {
                                 append(" · ${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds}s")
                             }
@@ -876,11 +837,10 @@ fun PlayerScreen(
                                 controlsInteractionTick += 1
                                 val next = controller.cycleVideoScaleMode()
                                 viewModel.onVideoScaleModeChanged(next)
-                                gestureHudText = if (next == VideoScaleMode.AUTO) {
-                                    "Aspect: Auto (${controller.state.value.effectiveScaleMode.label})"
-                                } else {
-                                    "Aspect: ${next.label}"
-                                }
+                                gestureHudText = MpvOptionsBuilder.formatAspectToastLabel(
+                                    requested = next,
+                                    effective = controller.state.value.effectiveScaleMode
+                                )
                             }
                     ) {
                         Text(
@@ -927,7 +887,7 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Live Video Effects Sheet pill (AGSL shaders, Intensity slider, Hold to Compare Original)
+                    // Live Video Effects Sheet pill (native //!HOOK MAIN shaders, Intensity slider, Hold to Compare Original)
                     val effectActive = pictureConfig.preset != com.aritraflix.app.domain.model.VideoPicturePreset.OFF
                     Surface(
                         color = if (effectActive) Color.White else Color.White.copy(alpha = 0.16f),
@@ -1150,7 +1110,7 @@ fun PlayerScreen(
                     },
                     onAmplificationChange = { newDb ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val clamped = VlcOptionsBuilder.computeEffectiveAmplificationDb(
+                        val clamped = MpvOptionsBuilder.computeEffectiveAmplificationDb(
                             requestedDb = newDb,
                             bitPerfectMode = settings.bitPerfectUsbEnabled,
                             allowVolumeBoost = settings.allowVolumeBoost
@@ -1202,7 +1162,6 @@ fun PlayerScreen(
             customEffects = settings.customVideoEffects,
             isHdrContent = playerState.isHdrContent,
             isComparingOriginal = isComparingOriginal,
-            surfaceViewBypassActive = settings.hardwareSurfaceViewMode,
             onCompareOriginalChange = { isComparingOriginal = it },
             onSelectPreset = { preset -> viewModel.setVideoPicturePreset(preset) },
             onSelectCustomEffect = { custom -> viewModel.selectCustomVideoEffect(custom) },
@@ -1450,8 +1409,8 @@ fun PlayerScreen(
                 localSubtitlePicker.launch(arrayOf("*/*"))
             },
             onUpdateStyle = { transform ->
-                // STRICTLY decoupled from LibVLC: updates ONLY immutable Compose StateFlow + DataStore!
-                // Never releases, recreates, or mutates MediaPlayer/LibVLC when changing subtitle style.
+                // STRICTLY decoupled from libmpv playback teardown: updates ONLY immutable Compose StateFlow + DataStore!
+                // Never releases, recreates, or reloads libmpv when changing subtitle style.
                 val prevDelay = viewModel.subtitleStyle.value.delayMs
                 val updated = viewModel.updateSubtitleStyle(transform)
                 styleAdjustPreviewTick += 1
@@ -1552,7 +1511,7 @@ private fun NetflixSeekBar(
                         )
                         if (abs(deltaMs) >= 1_000L) {
                             Text(
-                                text = VlcOptionsBuilder.formatSeekDeltaMs(deltaMs),
+                                text = MpvOptionsBuilder.formatSeekDeltaMs(deltaMs),
                                 color = NetflixRed,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1690,21 +1649,13 @@ private fun NetflixSeekBar(
 }
 
 @Composable
-private fun VlcVideoSurface(
-    onLayoutCreated: (VLCVideoLayout) -> Unit,
-    onUpdate: (VLCVideoLayout) -> Unit
-) {
+private fun MpvVideoSurface(surfaceCallback: SurfaceHolder.Callback) {
     AndroidView(
         factory = { ctx ->
-            VLCVideoLayout(ctx).apply {
-                layoutParams = android.widget.FrameLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                setBackgroundColor(android.graphics.Color.BLACK)
-            }.also(onLayoutCreated)
+            SurfaceView(ctx).apply {
+                holder.addCallback(surfaceCallback)
+            }
         },
-        update = onUpdate,
         modifier = Modifier.fillMaxSize()
     )
 }
@@ -1716,7 +1667,7 @@ private fun readInitialBrightness(activity: Activity?, context: Context): Float 
     }
     return runCatching {
         val raw = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
-        VlcOptionsBuilder.normalizeSystemBrightness(raw)
+        MpvOptionsBuilder.normalizeSystemBrightness(raw)
     }.getOrDefault(0.5f)
 }
 

@@ -3,9 +3,9 @@
   <rect x="12" y="12" width="376" height="156" rx="22" fill="#121216" stroke="#27272A" stroke-width="1.5"/>
   <circle cx="52" cy="52" r="20" fill="#E50914" fill-opacity="0.18"/>
   <text x="52" y="59" text-anchor="middle" fill="#FF4D56" font-size="18" font-weight="800">▶</text>
-  <text x="86" y="51" fill="#F4F4F5" font-size="19" font-weight="700">LibVLC Exclusively</text>
+  <text x="86" y="51" fill="#F4F4F5" font-size="19" font-weight="700">libmpv Exclusively</text>
   <text x="86" y="71" fill="#E50914" font-size="12" font-weight="600">ZERO EXOPLAYER / MEDIA3</text>
-  <text x="34" y="108" fill="#A1A1AA" font-size="13.5">HW/SW auto-fallback, TextureView Fit/Fill/Zoom,</text>
+  <text x="34" y="108" fill="#A1A1AA" font-size="13.5">HW/SW auto-fallback, gpu-next HDR, Fit/Fill/Zoom,</text>
   <text x="34" y="128" fill="#A1A1AA" font-size="13.5">Netflix-style seekbar, GPU Picture sliders,</text>
   <text x="34" y="148" fill="#A1A1AA" font-size="13.5">Night Mode EQ &amp; crisp plain subtitles.</text>
 

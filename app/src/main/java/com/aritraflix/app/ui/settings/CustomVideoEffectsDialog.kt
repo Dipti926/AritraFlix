@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.aritraflix.app.domain.model.CustomVideoEffect
-import com.aritraflix.app.engine.player.VideoEffectShaderCompiler
+import com.aritraflix.app.engine.player.MpvShaderGenerator
 import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.ensureReadableTextColor
 import java.util.UUID
@@ -69,11 +69,11 @@ fun CustomVideoEffectsDialog(
     var editingId by remember { mutableStateOf<String?>(null) }
     var isEditing by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf(VideoEffectShaderCompiler.DEFAULT_CUSTOM_EFFECT_BODY) }
+    var body by remember { mutableStateOf(MpvShaderGenerator.DEFAULT_CUSTOM_EFFECT_BODY) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    val validation = remember(body) { VideoEffectShaderCompiler.validateCustomShaderSyntax(body) }
+    val validation = remember(body) { MpvShaderGenerator.validateCustomShaderSyntax(body) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -113,7 +113,7 @@ fun CustomVideoEffectsDialog(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(VideoEffectShaderCompiler.AI_PROMPT_TEMPLATE))
+                                clipboard.setText(AnnotatedString(MpvShaderGenerator.AI_PROMPT_TEMPLATE))
                                 statusMsg = "AI prompt template copied!"
                                 isError = false
                             },
@@ -127,7 +127,7 @@ fun CustomVideoEffectsDialog(
                             onClick = {
                                 editingId = null
                                 name = ""
-                                body = VideoEffectShaderCompiler.DEFAULT_CUSTOM_EFFECT_BODY
+                                body = MpvShaderGenerator.DEFAULT_CUSTOM_EFFECT_BODY
                                 statusMsg = null
                                 isEditing = true
                             }
@@ -266,7 +266,7 @@ fun CustomVideoEffectsDialog(
                     ) {
                         TextButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(VideoEffectShaderCompiler.AI_PROMPT_TEMPLATE))
+                                clipboard.setText(AnnotatedString(MpvShaderGenerator.AI_PROMPT_TEMPLATE))
                                 statusMsg = "AI prompt template copied!"
                                 isError = false
                             }
@@ -287,7 +287,7 @@ fun CustomVideoEffectsDialog(
                                         id = editingId ?: UUID.randomUUID().toString(),
                                         name = name.trim(),
                                         glslBody = body.trim(),
-                                        usesTime = VideoEffectShaderCompiler.detectsTimeUsage(body)
+                                        usesTime = MpvShaderGenerator.detectsTimeUsage(body)
                                     )
                                     onSaveEffect(saved)
                                     statusMsg = "Saved \"${saved.name}\"."

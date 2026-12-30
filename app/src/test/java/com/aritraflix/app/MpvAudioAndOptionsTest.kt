@@ -1,0 +1,277 @@
+package com.aritraflix.app
+
+import com.aritraflix.app.domain.model.AudioDecoderMode
+import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.HdrHandlingMode
+import com.aritraflix.app.domain.model.NightMode
+import com.aritraflix.app.domain.model.SubtitleFont
+import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.VideoScaleMode
+import com.aritraflix.app.engine.player.MpvOptionsBuilder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class MpvAudioAndOptionsTest {
+
+    @Test
+    fun loopbackDetectionHandlesLocalhostAndIpv6() {
+        assertTrue(MpvOptionsBuilder.isLoopbackUrl("http://127.0.0.1:8080/stream.mkv"))
+        assertTrue(MpvOptionsBuilder.isLoopbackUrl("HTTP://LOCALHOST:9000/video"))
+        assertTrue(MpvOptionsBuilder.isLoopbackUrl("http://[::1]:1234/file"))
+        assertFalse(MpvOptionsBuilder.isLoopbackUrl("https://cdn.example.com/movie.mp4"))
+        assertFalse(MpvOptionsBuilder.isLoopbackUrl(null))
+    }
+
+    @Test
+    fun cacheSizesScaleForLoopbackVsRemote() {
+        assertEquals(16 to 8, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = true))
+        assertEquals(24 to 12, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = true))
+        assertEquals(48 to 24, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = true))
+
+        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
+        assertEquals(64 to 32, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
+        assertEquals(128 to 64, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
+    }
+
+    @Test
+    fun initialOptionsIncludeExpectedMpvDefaultsAndLanguages() {
+        val style = SubtitleStyle(
+            fontFamily = SubtitleFont.SERIF,
+            fontSizeSp = 20,
+            fontColorHex = "#FFD54F",
+            isBold = true,
+            outlineThickness = 3,
+            verticalOffsetPx = 64,
+            showBackground = true,
+            backgroundAlpha = 0.5f
+        )
+        val opts = MpvOptionsBuilder.buildInitialOptions(
+            subtitleStyle = style,
+            isLoopbackStream = false,
+            bufferSizeMb = 50,
+            decoderMode = DecoderMode.AUTO,
+            audioPassthrough = true,
+            audioDecoderMode = AudioDecoderMode.AUTO,
+            preferredAudioLanguage = "hi",
+            preferredSubtitleLanguage = "en",
+            hdrMode = HdrHandlingMode.AUTO,
+            displaySupportsHdr = true,
+            manufacturer = "OnePlus",
+            model = "CPH2581"
+        )
+
+        assertEquals("gpu-next", opts["vo"])
+        assertEquals("no", opts["tls-verify"])
+        assertEquals("aaudio,audiotrack", opts["ao"])
+        assertEquals("mediacodec,mediacodec-copy", opts["hwdec"])
+        assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
+        assertEquals("0", opts["ad-lavc-ac3drc"])
+        assertEquals("no", opts["replaygain"])
+        assertEquals("no", opts["audio-pitch-correction"])
+        assertEquals("hi", opts["alang"])
+        assertEquals("en", opts["slang"])
+        assertEquals("yes", opts["target-colorspace-hint"])
+        assertEquals("bt.2446a", opts["tone-mapping"])
+        assertEquals("serif", opts["sub-font"])
+        assertEquals("#FFFFD54F", opts["sub-color"])
+        assertEquals("yes", opts["sub-bold"])
+        assertEquals("3", opts["sub-border-size"])
+        assertEquals("64", opts["sub-margin-y"])
+        assertEquals("#80000000", opts["sub-back-color"])
+    }
+
+    @Test
+    fun deviceWorkaroundsForceAudiotrackOnSamsungAndCopyOnPixel11() {
+        assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.AUTO, manufacturer = "samsung"))
+        assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.FFMPEG, manufacturer = "Samsung"))
+        assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.SYSTEM, manufacturer = "Google"))
+        assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.FFMPEG, manufacturer = "Google"))
+
+        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "Google", model = "Pixel 11 Pro"))
+        assertEquals("no", MpvOptionsBuilder.resolveHwdec(DecoderMode.SOFTWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
+        assertEquals("mediacodec", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
+    }
+
+    @Test
+    fun hdrOptionsAndDetectionWorkCorrectly() {
+        val filmic = MpvOptionsBuilder.resolveHdrOptions(HdrHandlingMode.FILMIC_TONE_MAP, displaySupportsHdr = true)
+        assertEquals("no", filmic["target-colorspace-hint"])
+        assertEquals("hable", filmic["tone-mapping"])
+
+        val passthrough = MpvOptionsBuilder.resolveHdrOptions(HdrHandlingMode.NATIVE_HDR_PASSTHROUGH, displaySupportsHdr = false)
+        assertEquals("yes", passthrough["target-colorspace-hint"])
+        assertEquals("clip", passthrough["tone-mapping"])
+        assertEquals("no", passthrough["hdr-compute-peak"])
+
+        assertTrue(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.2020", gamma = "bt.1886", sigPeak = 1.0))
+        assertTrue(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.709", gamma = "pq", sigPeak = 1.0))
+        assertTrue(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.709", gamma = "hlg", sigPeak = 1.0))
+        assertTrue(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.709", gamma = "bt.1886", sigPeak = 4.0))
+        assertFalse(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.709", gamma = "bt.1886", sigPeak = 1.0))
+
+        assertTrue(MpvOptionsBuilder.isHdrStreamMetadata("hevc", "Dune.2160p.HDR10.DV", null))
+        assertTrue(MpvOptionsBuilder.isHdrStreamMetadata("hevc", "Main 10", null))
+        assertFalse(MpvOptionsBuilder.isHdrStreamMetadata("h264", "High@L4.1 1080p", null))
+    }
+
+    @Test
+    fun subtitleColorNormalizationHandlesValidAndInvalidInputs() {
+        assertEquals("#FFFFFFFF", MpvOptionsBuilder.normalizeMpvColorHex("#ffffff"))
+        assertEquals("#80FFAA00", MpvOptionsBuilder.normalizeMpvColorHex("#80ffaa00"))
+        assertEquals("#FFFFFFFF", MpvOptionsBuilder.normalizeMpvColorHex("invalid"))
+        val hiddenBg = MpvOptionsBuilder.resolveSubtitleStyleProperties(SubtitleStyle(showBackground = false))
+        assertEquals("#00000000", hiddenBg["sub-back-color"])
+    }
+
+    @Test
+    fun scaleModesAndToastLabelsMatchExpectedBehavior() {
+        val (autoFillMode, autoFillProps) = MpvOptionsBuilder.resolveScaleProperties(
+            requested = VideoScaleMode.AUTO,
+            videoWidth = 1920,
+            videoHeight = 1080,
+            surfaceWidth = 2400,
+            surfaceHeight = 1080
+        )
+        assertEquals(VideoScaleMode.FIT, autoFillMode)
+        assertEquals("0.0", autoFillProps["panscan"])
+        assertEquals("Auto (Fit to Screen)", MpvOptionsBuilder.formatAspectToastLabel(VideoScaleMode.AUTO, autoFillMode))
+
+        val (closeRatioMode, closeRatioProps) = MpvOptionsBuilder.resolveScaleProperties(
+            requested = VideoScaleMode.AUTO,
+            videoWidth = 2000,
+            videoHeight = 1000,
+            surfaceWidth = 2200,
+            surfaceHeight = 1080
+        )
+        assertEquals(VideoScaleMode.FILL, closeRatioMode)
+        assertEquals("1.0", closeRatioProps["panscan"])
+        assertEquals("Auto (Fill Screen)", MpvOptionsBuilder.formatAspectToastLabel(VideoScaleMode.AUTO, closeRatioMode))
+
+        val (_, zoomProps) = MpvOptionsBuilder.resolveScaleProperties(VideoScaleMode.ZOOM, 1920, 1080, 2400, 1080)
+        assertEquals("0.26", zoomProps["video-zoom"])
+
+        val (_, sixteenNineProps) = MpvOptionsBuilder.resolveScaleProperties(VideoScaleMode.RATIO_16_9, 1920, 800, 2400, 1080)
+        assertEquals("16:9", sixteenNineProps["video-aspect-override"])
+
+        assertEquals("Fit to Screen", MpvOptionsBuilder.formatAspectToastLabel(VideoScaleMode.FIT, VideoScaleMode.FIT))
+        assertEquals("Fill Screen", MpvOptionsBuilder.formatAspectToastLabel(VideoScaleMode.FILL, VideoScaleMode.FILL))
+        assertEquals("Original", MpvOptionsBuilder.formatAspectToastLabel(VideoScaleMode.ORIGINAL, VideoScaleMode.ORIGINAL))
+    }
+
+    @Test
+    fun httpHeaderFormattingSplitsSpecialFieldsAndStripsCrlf() {
+        val (ua, ref, fields) = MpvOptionsBuilder.formatHttpHeaderFields(
+            mapOf(
+                "User-Agent" to "AritraFlix/2.0\r\nInjected: bad",
+                "Referer" to "https://example.com/\nwatch",
+                "X-Token" to "abc\r\n123",
+                "Origin" to "https://example.com",
+                "Empty" to "   "
+            )
+        )
+        assertEquals("AritraFlix/2.0Injected: bad", ua)
+        assertEquals("https://example.com/watch", ref)
+        assertEquals("X-Token: abc123,Origin: https://example.com", fields)
+
+        val (ua2, ref2, fields2) = MpvOptionsBuilder.formatHttpHeaderFields(emptyMap())
+        assertNull(ua2)
+        assertNull(ref2)
+        assertNull(fields2)
+    }
+
+    @Test
+    fun pictureSlidersMapToMpvBounds() {
+        assertEquals(Triple(0, 0, 0), MpvOptionsBuilder.mapPictureSlidersToMpv(1.0f, 1.0f, 1.0f))
+        assertEquals(Triple(-50, 80, -100), MpvOptionsBuilder.mapPictureSlidersToMpv(0.1f, 3.0f, -0.5f))
+        assertEquals(Triple(50, -50, 100), MpvOptionsBuilder.mapPictureSlidersToMpv(2.0f, 0.2f, 2.5f))
+    }
+
+    @Test
+    fun audioEqNightModeAndVolumeMath() {
+        assertEquals(0f, MpvOptionsBuilder.nightModeProfile(NightMode.OFF).preAmpBoostDb, 0.001f)
+        assertEquals(10, MpvOptionsBuilder.nightModeProfile(NightMode.STRONG).bandGainsDb.size)
+        assertEquals(11f, MpvOptionsBuilder.computeCombinedPreAmpDb(NightMode.STRONG, 6), 0.001f)
+        assertEquals(20f, MpvOptionsBuilder.computeCombinedPreAmpDb(NightMode.STRONG, 40), 0.001f)
+        assertEquals(50, MpvOptionsBuilder.computeVolumePercentForDb(-6))
+        assertEquals(100, MpvOptionsBuilder.computeVolumePercentForDb(6))
+        assertEquals(200, MpvOptionsBuilder.computeMpvVolumeForAmpDb(6))
+        assertEquals(100, MpvOptionsBuilder.computeMpvVolumeForAmpDb(0))
+        assertEquals(50, MpvOptionsBuilder.computeMpvVolumeForAmpDb(-6))
+        val combined = MpvOptionsBuilder.computeCombinedBandGainsDb(
+            NightMode.LIGHT,
+            com.aritraflix.app.domain.model.IemStereoMode.RICH_CINEMA_IEM
+        )
+        assertEquals(10, combined.size)
+        assertEquals(0.0f, combined[0], 0.001f)
+        assertEquals(5.0f, combined[5], 0.001f)
+    }
+
+    @Test
+    fun trackListJsonParsesAudioSubVideoAndDisableOption() {
+        val json = """
+            [
+              {"id":1,"type":"video","selected":true,"codec":"hevc","demux-w":3840,"demux-h":2160,"demux-fps":23.976},
+              {"id":1,"type":"audio","selected":true,"title":"Hindi 5.1","lang":"hin","codec":"eac3","demux-channel-count":6,"demux-samplerate":48000},
+              {"id":2,"type":"audio","selected":false,"lang":"eng","codec":"aac"},
+              {"id":3,"type":"sub","selected":true,"title":"English","lang":"eng","external":true}
+            ]
+        """.trimIndent()
+        val (audio, subs, snap) = MpvOptionsBuilder.parseTrackListJson(json)
+        assertEquals(2, audio.size)
+        assertEquals("Hindi 5.1 [hin] · EAC3", audio[0].name)
+        assertTrue(audio[0].isSelected)
+        assertEquals("ENG · AAC", audio[1].name)
+
+        assertEquals(2, subs.size)
+        assertEquals(-1, subs[0].id)
+        assertEquals("Disable", subs[0].name)
+        assertFalse(subs[0].isSelected)
+        assertEquals("English [eng] (ext)", subs[1].name)
+        assertTrue(subs[1].isSelected)
+
+        assertEquals(3840, snap.width)
+        assertEquals(2160, snap.height)
+        assertEquals("HEVC", snap.codec)
+        assertEquals("EAC3", snap.audioCodec)
+        assertEquals(6, snap.audioChannels)
+        assertEquals(48000, snap.audioSampleRate)
+
+        val (_, emptySubs, _) = MpvOptionsBuilder.parseTrackListJson("")
+        assertEquals(1, emptySubs.size)
+        assertTrue(emptySubs[0].isSelected)
+    }
+
+    @Test
+    fun formattersReturnReadableUnits() {
+        assertEquals("—", MpvOptionsBuilder.formatBitrateMbps(0f))
+        assertEquals("500 kbps", MpvOptionsBuilder.formatBitrateMbps(0.5f))
+        assertEquals("12.34 Mbps", MpvOptionsBuilder.formatBitrateMbps(12.34f))
+        assertEquals("—", MpvOptionsBuilder.formatBitrateBps(0))
+        assertEquals("320 kbps", MpvOptionsBuilder.formatBitrateBps(320_000))
+        assertEquals("4.50 Mbps", MpvOptionsBuilder.formatBitrateBps(4_500_000))
+        assertEquals("+10s", MpvOptionsBuilder.formatSeekDeltaMs(10_000L))
+        assertEquals("-1m 05s", MpvOptionsBuilder.formatSeekDeltaMs(-65_000L))
+        assertEquals("+0.250s", MpvOptionsBuilder.formatAudioDelaySeconds(250L))
+        assertEquals("-0.100s", MpvOptionsBuilder.formatAudioDelaySeconds(-100L))
+        assertEquals("+6 dB", MpvOptionsBuilder.formatAmplificationDb(6))
+        assertEquals("-3 dB", MpvOptionsBuilder.formatAmplificationDb(-3))
+    }
+
+    @Test
+    fun proguardKeepsLibmpvAndDropsLegacyEngine() {
+        val candidates = listOf(
+            File("proguard-rules.pro"),
+            File("app/proguard-rules.pro")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+        assertTrue("proguard-rules.pro not found", file != null)
+        val text = file!!.readText()
+        assertTrue(text.contains("-keep class dev.jdtech.mpv.** { *; }"))
+        assertTrue(text.contains("-keep class is.xyz.mpv.** { *; }"))
+        assertFalse(text.contains("org." + "videolan." + "lib" + "vlc"))
+    }
+}

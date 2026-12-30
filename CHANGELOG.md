@@ -2,6 +2,27 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.0] - 2026-12-30
+
+Major playback engine upgrade: migrates **AritraFlix** from **LibVLC (`3.7.8`)** to **`libmpv` (`dev.jdtech.mpv:libmpv:1.1.0` / `mpv 0.42.0` + `libplacebo 7.387.0` + `FFmpeg 9.0.2` + `libass 0.17.5`)** with Android 15/16+ 16 KB page-size compatibility (`useLegacyPackaging = false`), while preserving every non-player feature, theme, add-on runtime, `AudiophileAudioEngine` (Bit-Perfect USB-DAC / IEM / HDMI passthrough safety), and gesture UX intact.
+
+### Changed (Breaking Engine Migration)
+- **Replaced LibVLC with `libmpv` (`dev.jdtech.mpv:libmpv:1.1.0`):**
+  - Removed `org.videolan.android:libvlc-all:3.7.8`, `SafeLibVlcFactory`, `VlcPlayerController`, `VlcOptionsBuilder`, `VideoPictureEffects`, `VideoEffectShaderCompiler`, obsolete `hardwareSurfaceViewMode` toggle, and all `org.videolan.libvlc.**` ProGuard rules.
+  - Added `MpvCallQueue` (serialized daemon thread with bounded reads & stuck-call circuit breaker), `MpvOptionsBuilder` (pure-Kotlin option builder using `kotlinx.serialization`), `MpvShaderGenerator` (native `mpv` / `libplacebo` `//!HOOK MAIN` + `//!BIND HOOKED` shader hooks), and `MpvPlayerController` (lifecycle-safe `SurfaceHolder.Callback` with double-detach crash guard, `AudioManager` focus, `content://` subtitle copying, HW→SW auto-fallback, and `Surface.setFrameRate` matching).
+  - Updated `packaging { jniLibs { useLegacyPackaging = false } }` for Android 15/16+ 16 KB page-size compatibility.
+  - Added ProGuard/R8 keep rules for `dev.jdtech.mpv.**` and `is.xyz.mpv.**`.
+  - Renamed `DecoderMode.SOFTWARE` label to `"Software (FFmpeg/mpv)"`, `SubtitleFont.vlcFont` to `SubtitleFont.mpvFont`, and updated Settings copy (`"mpv Decoding"`, `libmpv` AudioTrack/AAudio subtitle, and About footer).
+  - Updated `README.md`, `docs/index.html`, README feature/flow SVGs, `THIRD_PARTY_NOTICES.md`, `PROJECT.md`, and `PROGRESS.md` to reflect `libmpv`.
+
+### Added / Improved
+- **`gpu-next` HDR & Tone-Mapping:** Configures `vo=gpu-next` on `SurfaceView` with `target-colorspace-hint`, `bt.2446a` / `hable` / `clip` modes, `hdr-compute-peak=yes`, and live HDR color-parameter observation (`video-params/primaries`, `gamma`, `sig-peak`).
+- **Native `//!HOOK MAIN` Video Effects & Direct `FX` Pill:** All 20 built-in presets, HDR oversaturation guard, and custom `vec3 customEffect(vec2 uv)` shaders run natively inside `mpv`/`libplacebo` on `MAIN` (before subtitles), keeping Apple Glass Compose subtitles crisp and isolated alongside `v1.8.2`'s direct `FX` pill and fixed `VideoEffectSheet` nesting.
+- **Bit-Perfect USB-DAC / IEM & HDMI Passthrough Safety (`AudiophileAudioEngine` → `libmpv`):** Preserves `v1.8.1`'s USB-DAC `MIXER_BEHAVIOR_BIT_PERFECT` routing, wired-IEM HDMI passthrough auto-suppression, DRC/ReplayGain disable (`ad-lavc-ac3drc=0`, `replaygain=no`), pure `1.0x` path (`audio-pitch-correction=no` in Bit-Perfect mode), `Headphone / IEM Stereo Mode` (combined Night Mode + IEM `Equalizer`), and safe `100%` cap (`LoudnessEnhancer` + mpv `volume 0..200` fallback).
+- **Device Workarounds & Aspect Fidelity:** Forces `audiotrack` on Samsung devices (avoiding AAudio seek freeze) and `mediacodec-copy` on Pixel 11 devices; preserves proportional `Auto` / `Fit` / `Fill` / `Zoom` / `16:9` / `Original` scaling via `panscan` / `video-zoom` / `video-aspect-override`.
+- **Unit Tests:** Replaced legacy VLC/GL tests with `MpvAudioAndOptionsTest` and `MpvShaderGeneratorTest`, and migrated `AudiophileAudioEngineTest` and `PlaybackSettingsAndLanguageTest` to `MpvOptionsBuilder`.
+- **Version:** Bumped `versionCode` to `35`, `versionName` to `2.0.0`.
+
 ## [v1.8.2] - 2026-12-29
 
 Fixes the **black screen / flashing video playback regression** (audio and subtitles playing without video picture) by removing the unstable custom `GLSurfaceView` / `SurfaceTexture` renderer and restoring LibVLC's official **`VLCVideoLayout`** pipeline, powered by zero-conflict native HWUI **AGSL `RuntimeShader` / `RenderEffect`** video effects.

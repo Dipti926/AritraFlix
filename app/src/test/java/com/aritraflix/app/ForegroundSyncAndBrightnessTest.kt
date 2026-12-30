@@ -2,7 +2,7 @@ package com.aritraflix.app
 
 import com.aritraflix.app.data.sync.ForegroundSyncScheduler
 import com.aritraflix.app.domain.model.SubtitleStyle
-import com.aritraflix.app.engine.player.VlcOptionsBuilder
+import com.aritraflix.app.engine.player.MpvOptionsBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -128,22 +128,22 @@ class ForegroundSyncAndBrightnessTest {
 
     @Test
     fun brightnessHelpersNormalizeSystemRangeAndApplyGentleDelta() {
-        assertEquals(0.05f, VlcOptionsBuilder.normalizeSystemBrightness(0), 0.001f)
-        assertEquals(128f / 255f, VlcOptionsBuilder.normalizeSystemBrightness(128), 0.001f)
-        assertEquals(512f / 1023f, VlcOptionsBuilder.normalizeSystemBrightness(512), 0.001f)
-        assertEquals(2048f / 4095f, VlcOptionsBuilder.normalizeSystemBrightness(2048), 0.001f)
+        assertEquals(0.05f, MpvOptionsBuilder.normalizeSystemBrightness(0), 0.001f)
+        assertEquals(128f / 255f, MpvOptionsBuilder.normalizeSystemBrightness(128), 0.001f)
+        assertEquals(512f / 1023f, MpvOptionsBuilder.normalizeSystemBrightness(512), 0.001f)
+        assertEquals(2048f / 4095f, MpvOptionsBuilder.normalizeSystemBrightness(2048), 0.001f)
 
         // Never adds drag delta to -1f (BRIGHTNESS_OVERRIDE_NONE); starts from safe 0.5f fallback
-        val fromNone = VlcOptionsBuilder.computeNextBrightness(-1f, dragDeltaY = -10f, screenHeightPx = 1000)
+        val fromNone = MpvOptionsBuilder.computeNextBrightness(-1f, dragDeltaY = -10f, screenHeightPx = 1000)
         assertTrue(fromNone in 0.50f..0.53f)
 
         // Small upward drag gently increases brightness (~2-3%) instead of spiking to 100%
-        val gentleUp = VlcOptionsBuilder.computeNextBrightness(0.40f, dragDeltaY = -20f, screenHeightPx = 1080)
+        val gentleUp = MpvOptionsBuilder.computeNextBrightness(0.40f, dragDeltaY = -20f, screenHeightPx = 1080)
         assertTrue(gentleUp > 0.41f && gentleUp < 0.44f)
 
         // Clamped strictly to [0.01f, 1.0f]
-        assertEquals(0.01f, VlcOptionsBuilder.computeNextBrightness(0.02f, dragDeltaY = 5000f, screenHeightPx = 1080), 0.0001f)
-        assertEquals(1.0f, VlcOptionsBuilder.computeNextBrightness(0.95f, dragDeltaY = -5000f, screenHeightPx = 1080), 0.0001f)
+        assertEquals(0.01f, MpvOptionsBuilder.computeNextBrightness(0.02f, dragDeltaY = 5000f, screenHeightPx = 1080), 0.0001f)
+        assertEquals(1.0f, MpvOptionsBuilder.computeNextBrightness(0.95f, dragDeltaY = -5000f, screenHeightPx = 1080), 0.0001f)
     }
 
     @Test

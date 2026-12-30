@@ -730,7 +730,7 @@ fun SubtitleCustomizationDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    "Sync: ${com.aritraflix.app.engine.player.VlcOptionsBuilder.formatAudioDelaySeconds(activeStyle.delayMs)}",
+                                    "Sync: ${com.aritraflix.app.engine.player.MpvOptionsBuilder.formatAudioDelaySeconds(activeStyle.delayMs)}",
                                     color = Color.White,
                                     fontSize = 13.sp
                                 )

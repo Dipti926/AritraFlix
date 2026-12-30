@@ -50,8 +50,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 34
-        versionName = "1.8.2"
+        versionCode = 35
+        versionName = "2.0.0"
 
         resourceConfigurations += setOf("en")
 
@@ -134,7 +134,7 @@ android {
             )
         }
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
             pickFirsts += listOf("**/libc++_shared.so")
         }
     }
@@ -208,8 +208,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // Media Engine: LibVLC exclusively (NO ExoPlayer / Media3)
-    implementation("org.videolan.android:libvlc-all:3.7.8")
+    // Media Engine: libmpv exclusively (NO ExoPlayer / Media3)
+    implementation("dev.jdtech.mpv:libmpv:1.1.0")
 
     // P2P Torrent Streaming Engine: Nuvio Engine v0.1.9 (bundled in src/main/jniLibs, GPL-3.0-or-later)
     // Replaces libtorrent4j/NanoHTTPD to eliminate Android 15/16 Scudo/RTC & mmap FUSE native aborts.

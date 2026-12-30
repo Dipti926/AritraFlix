@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="assets/readme/hero_banner.png" width="100%" alt="AritraFlix: Minimalist Android movie & series streaming powered by LibVLC, Nuvio P2P, and your add-ons — showcased on iQOO 13 and Vivo X300" />
+  <img src="assets/readme/hero_banner.png" width="100%" alt="AritraFlix: Minimalist Android movie & series streaming powered by libmpv, Nuvio P2P, and your add-ons — showcased on iQOO 13 and Vivo X300" />
   <br />
   <br />
-  <sub>An open-source, minimalist movie &amp; TV streaming client for Android 14/15 — powered exclusively by LibVLC and Nuvio P2P.</sub>
+  <sub>An open-source, minimalist movie &amp; TV streaming client for Android 14/15 — powered exclusively by libmpv and Nuvio P2P.</sub>
   <br />
   <br />
   <p>
@@ -53,15 +53,15 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg" />
-    <img src="assets/readme/features-light.svg" alt="AritraFlix features: LibVLC Exclusively, Nuvio P2P Engine, Stremio & Nuvio Add-ons, Library & Watch Stats, Trakt & Simkl Sync, M3 Expressive Design" width="100%" />
+    <img src="assets/readme/features-light.svg" alt="AritraFlix features: libmpv Exclusively, Nuvio P2P Engine, Stremio & Nuvio Add-ons, Library & Watch Stats, Trakt & Simkl Sync, M3 Expressive Design" width="100%" />
   </picture>
 </p>
 
 <details>
 <summary><strong>Full technical specs &amp; engine details</strong></summary>
 
-- **Exclusively LibVLC (`3.7.8`):** **Zero ExoPlayer / Media3 dependencies.** Supports Hardware (`MediaCodec`), Software (`FFmpeg/VLC`), and `Auto (HW → SW fallback)` decoding, `TextureView` proportional `Auto` / `Fit` / `Fill` / `Zoom` scaling (zero stretch), real-time GPU `ColorMatrix` **Picture** sliders (**Brightness**, **Contrast**, **Saturation**), Night Mode EQ (`Off` / `Light` / `Medium` / `Strong`) + Amplification (`-6 dB` to `+12 dB`), **Audio & Subtitle Sync**, live **Stream Info** dialog (resolution, FPS, codec, bitrate, channels, sample rate, dropped frames, swarm speed), and a **Netflix-style seekbar** with live floating scrub preview and remaining-time toggle.
-- **Plain, Crisp Nuvio-Style Subtitles:** Zero drop-shadow ghosts and zero background box clutter — FreeType outline rendering with Font (`Default`, `Sans`, `Serif`, `Mono`), **Bold** toggle, Size, Color presets, Outline (`0–4`), Vertical Offset, and live `±0.100s` Sync. Changing subtitle style inside the player uses a live **draft preview** and preserves your exact playback timestamp, paused state, and selected audio/subtitle tracks.
+- **Exclusively libmpv (`1.1.0` / `mpv 0.42.0` + `libplacebo 7.387.0`):** **Zero ExoPlayer / Media3 dependencies.** Supports Hardware (`MediaCodec`), Software (`FFmpeg/mpv`), and `Auto (HW → SW fallback)` decoding, `gpu-next` HDR &amp; tone-mapping (`bt.2446a` / `hable` / `clip`), proportional `Auto` / `Fit` / `Fill` / `Zoom` / `16:9` / `Original` scaling (zero stretch), native `//!HOOK MAIN` **Video Effect** shaders (20 built-in presets + custom GLSL hooks), real-time **Picture** sliders (**Brightness**, **Contrast**, **Saturation**), Night Mode EQ (`Off` / `Light` / `Medium` / `Strong`) + Amplification (`-6 dB` to `+12 dB`), **Audio &amp; Subtitle Sync**, live **Stream Info** dialog (resolution, FPS, codec, bitrate, channels, sample rate, dropped frames, swarm speed), and a **Netflix-style seekbar** with live floating scrub preview and remaining-time toggle.
+- **Plain, Crisp Nuvio-Style Subtitles:** Zero drop-shadow ghosts and zero background box clutter — Compose Apple Glass overlay + native `libass 0.17.5` fallback for PGS/VobSub/ASS with Font (`Default`, `Sans`, `Serif`, `Mono`), **Bold** toggle, Size, Color presets, Outline (`0–4`), Vertical Offset, and live `±0.100s` Sync. Changing subtitle style inside the player updates instantaneously without reloading `libmpv` or losing your playback timestamp, paused state, or selected audio/subtitle tracks.
 - **Nuvio P2P Streaming Engine (`v0.1.9`):** Native sequential torrent streaming (`arm64-v8a` & `armeabi-v7a`) behind a foreground `TorrentEngineService` with an embedded local HTTP `Range` loopback proxy, fast public tracker boost, configurable pre-buffer threshold, and **Auto (Best Seed)** ranking that filters out dead `0`-seed torrents.
 - **Stremio & Nuvio Add-on Protocol:** Full HTTP support (`manifest.json`, `/catalog`, `/meta`, `/stream`, `/subtitles`). Pre-configures **Nuvio Catalog** as the default home source; add, toggle, reorder, or remove any compatible add-on manifest URL.
 - **Library, Playlists & Watch Stats:** Dedicated **Library** tab with Watchlist + custom playlists, inline **Save to Playlist** picker on every title's Detail screen, categorized **Watching / Completed / Movies / Series** history, and a live **Watch Stats** dashboard tracking total watch hours, finished titles, series finished, favorite genres, and `4K`/`1080p`/`720p`/`480p` quality breakdown.
@@ -85,15 +85,15 @@
 ### Screenshots
 
 <p align="center">
-  <img src="assets/readme/screenshots_main.png" width="100%" alt="AritraFlix Screenshots: Home & Hero, Library & Watch Stats, Trakt & Simkl Accounts, and Playback & LibVLC Settings" />
+  <img src="assets/readme/screenshots_main.png" width="100%" alt="AritraFlix Screenshots: Home & Hero, Library & Watch Stats, Trakt & Simkl Accounts, and Playback & mpv Settings" />
 </p>
 
 <details>
 <summary><strong>View full-resolution individual screenshots</strong></summary>
 
-| Home & Hero Billboard | Library & Watch Stats | Connected Accounts | Playback & LibVLC |
+| Home & Hero Billboard | Library & Watch Stats | Connected Accounts | Playback & mpv |
 | :---: | :---: | :---: | :---: |
-| <img src="assets/readme/screenshots/home.jpg" width="210" alt="Home Screen" /> | <img src="assets/readme/screenshots/library.jpg" width="210" alt="Library & Watch Stats" /> | <img src="assets/readme/screenshots/accounts.jpg" width="210" alt="Trakt & Simkl Sync" /> | <img src="assets/readme/screenshots/playback.jpg" width="210" alt="Playback & LibVLC Settings" /> |
+| <img src="assets/readme/screenshots/home.jpg" width="210" alt="Home Screen" /> | <img src="assets/readme/screenshots/library.jpg" width="210" alt="Library & Watch Stats" /> | <img src="assets/readme/screenshots/accounts.jpg" width="210" alt="Trakt & Simkl Sync" /> | <img src="assets/readme/screenshots/playback.jpg" width="210" alt="Playback & mpv Settings" /> |
 
 </details>
 
@@ -106,9 +106,9 @@
 
 ### Download
 
-1. Grab the signed **v1.8.2 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
-   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v1.8.2-arm64-v8a.apk`
-   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v1.8.2-armeabi-v7a.apk`
+1. Grab the signed **v2.0.0 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
+   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v2.0.0-arm64-v8a.apk`
+   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v2.0.0-armeabi-v7a.apk`
    - **Verify integrity:** `SHA256SUMS.txt` is attached to every release.
 2. Requires **Android 14 (API 34) or Android 15/16+**.
 3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your profile, add-ons, playlists, or watch history.
@@ -136,7 +136,7 @@ Works locally out of the box with no login required. No ads, no analytics, no te
 
 <details>
 <summary><strong>Does AritraFlix use ExoPlayer or Media3?</strong></summary>
-No. AritraFlix uses <strong>LibVLC 3.7.8 exclusively</strong> for broad codec compatibility (HEVC, Hi10p, AC3/EAC3/DTS, ASS/SRT/PGS subtitles), software fallback, and built-in equalizer / Night Mode DSP.
+No. AritraFlix uses <strong>libmpv 1.1.0 (mpv 0.42.0) exclusively</strong> for broad codec compatibility (HEVC, AV1, Hi10p, AC3/EAC3/DTS, ASS/SRT/PGS subtitles), <code>gpu-next</code> HDR tone-mapping, native GLSL hook shaders, software fallback, and Night Mode DSP.
 </details>
 
 <details>
@@ -193,7 +193,7 @@ cd AritraFlix
 
 AritraFlix stands on the shoulders of incredible open-source projects and communities:
 
-- **[VideoLAN / LibVLC](https://www.videolan.org/vlc/libvlc.html)** — Exclusive cross-format media engine powering playback, HW/SW decoding, equalizer/Night Mode DSP, and subtitles.
+- **[mpv / libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)** — Exclusive cross-format media engine (`dev.jdtech.mpv:libmpv:1.1.0`, `mpv 0.42.0`, `FFmpeg 9.0.2`, `libplacebo 7.387.0`, `libass 0.17.5`) powering playback, `gpu-next` HDR, native shader hooks, HW/SW decoding, and subtitles.
 - **[Nuvio Ecosystem](https://catalog.nuvio.tv/)** — Default catalog protocol and native **Nuvio Engine v0.1.9** powering fast sequential P2P streaming.
 - **[Stremio Add-on SDK](https://github.com/Stremio/stremio-addon-sdk)** — Open add-on HTTP manifest, catalog, meta, stream, and subtitle protocol.
 - **[Clash-Projects/aperture](https://github.com/Clash-Projects/aperture)** — Major inspiration for this repository's clean dark showcase homepage layout and adaptive visual system.

@@ -75,7 +75,7 @@ import com.aritraflix.app.domain.model.VideoPictureConfig
 import com.aritraflix.app.domain.model.IemStereoMode
 import com.aritraflix.app.domain.model.VideoPicturePreset
 import com.aritraflix.app.engine.player.AudiophileAudioStatus
-import com.aritraflix.app.engine.player.VlcOptionsBuilder
+import com.aritraflix.app.engine.player.MpvOptionsBuilder
 import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.ensureReadableTextColor
 import com.aritraflix.app.ui.theme.rememberAritraHaptics
@@ -384,7 +384,7 @@ private fun AudioTabContent(
     onToggleAllowVolumeBoost: () -> Unit
 ) {
     val boostCapped = bitPerfectUsbEnabled && !allowVolumeBoost
-    val effAmpDb = VlcOptionsBuilder.computeEffectiveAmplificationDb(
+    val effAmpDb = MpvOptionsBuilder.computeEffectiveAmplificationDb(
         requestedDb = amplificationDb,
         bitPerfectMode = bitPerfectUsbEnabled,
         allowVolumeBoost = allowVolumeBoost
@@ -571,7 +571,7 @@ private fun AudioTabContent(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayStepButton(Icons.Rounded.Remove, "Decrease boost", contentFg) { onAmplificationChange(effAmpDb - 1) }
-            OverlayReadoutPill(VlcOptionsBuilder.formatAmplificationDb(effAmpDb), contentFg, modifier = Modifier.weight(1f))
+            OverlayReadoutPill(MpvOptionsBuilder.formatAmplificationDb(effAmpDb), contentFg, modifier = Modifier.weight(1f))
             OverlayStepButton(Icons.Rounded.Add, "Increase boost", contentFg) {
                 if (!boostCapped || effAmpDb < 0) onAmplificationChange(effAmpDb + 1)
             }
@@ -676,7 +676,7 @@ private fun SleekSyncCard(
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayStepButton(Icons.Rounded.Remove, "Earlier", contentFg) { onChange(delayMs - Constants.AUDIO_DELAY_STEP_MS) }
-            OverlayReadoutPill(VlcOptionsBuilder.formatAudioDelaySeconds(delayMs), contentFg, modifier = Modifier.weight(1f))
+            OverlayReadoutPill(MpvOptionsBuilder.formatAudioDelaySeconds(delayMs), contentFg, modifier = Modifier.weight(1f))
             OverlayStepButton(Icons.Rounded.Add, "Later", contentFg) { onChange(delayMs + Constants.AUDIO_DELAY_STEP_MS) }
         }
     }

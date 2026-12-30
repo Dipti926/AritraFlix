@@ -1,0 +1,578 @@
+package com.aritraflix.app.engine.player
+
+import com.aritraflix.app.core.Constants
+import com.aritraflix.app.domain.model.AudioDecoderMode
+import com.aritraflix.app.domain.model.DecoderMode
+import com.aritraflix.app.domain.model.HdrHandlingMode
+import com.aritraflix.app.domain.model.IemStereoMode
+import com.aritraflix.app.domain.model.NightMode
+import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.domain.model.VideoScaleMode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+data class NightModeEqProfile(
+    val preAmpBoostDb: Float,
+    /** Gains in dB for standard 10-band ISO frequencies: 60, 170, 310, 600, 1k, 3k, 6k, 12k, 14k, 16k Hz. */
+    val bandGainsDb: List<Float>
+)
+
+data class VideoTrackSnapshot(
+    val width: Int = 0,
+    val height: Int = 0,
+    val fps: Float = 0f,
+    val codec: String = "—",
+    val audioCodec: String = "—",
+    val audioChannels: Int = 0,
+    val audioSampleRate: Int = 0
+)
+
+/**
+ * Pure-Kotlin builder & helper suite for `libmpv` (`mpv 0.42.0` + `libplacebo` `gpu-next`).
+ *
+ * Covers hardware/software decoding & device workarounds (Samsung AAudio, Pixel 11 zero-copy),
+ * HDR tone-mapping, native subtitle styling, proportional Fit/Fill/Zoom/16:9/Original scaling,
+ * HTTP header formatting, Night Mode EQ / amplification math, track-list JSON parsing, and
+ * gradual brightness gesture calculations.
+ */
+object MpvOptionsBuilder {
+
+    private val trackJson = Json { ignoreUnknownKeys = true }
+
+    fun isLoopbackUrl(url: String?): Boolean {
+        val raw = url?.trim()?.lowercase() ?: return false
+        return raw.startsWith("http://127.0.0.1") ||
+            raw.startsWith("http://localhost") ||
+            raw.startsWith("http://[::1]")
+    }
+
+    /**
+     * Maps the user's MB buffer preset (`25`, `50`, `75`, `100`) to `(demuxerMaxBytesMb, demuxerMaxBackBytesMb)`.
+     */
+    fun resolveCacheSizeMb(bufferSizeMb: Int, isLoopbackStream: Boolean): Pair<Int, Int> {
+        if (isLoopbackStream) {
+            return when {
+                bufferSizeMb <= 25 -> 16 to 8
+                bufferSizeMb <= 50 -> 24 to 12
+                bufferSizeMb <= 75 -> 36 to 16
+                else -> 48 to 24
+            }
+        }
+        return when {
+            bufferSizeMb <= 25 -> 32 to 16
+            bufferSizeMb <= 50 -> 64 to 32
+            bufferSizeMb <= 75 -> 96 to 48
+            else -> 128 to 64
+        }
+    }
+
+    fun resolveAudioOutput(
+        audioDecoderMode: AudioDecoderMode,
+        manufacturer: String = ""
+    ): String {
+        // Samsung devices have a known AAudio seek freeze (mpv-android#1283); force audiotrack.
+        if (manufacturer.equals("samsung", ignoreCase = true) || audioDecoderMode == AudioDecoderMode.SYSTEM) {
+            return "audiotrack"
+        }
+        return when (audioDecoderMode) {
+            AudioDecoderMode.FFMPEG -> "audiotrack,opensles"
+            AudioDecoderMode.AUTO -> "aaudio,audiotrack"
+            AudioDecoderMode.SYSTEM -> "audiotrack"
+        }
+    }
+
+    fun resolveHwdec(
+        decoderMode: DecoderMode,
+        manufacturer: String = "",
+        model: String = ""
+    ): String {
+        if (decoderMode == DecoderMode.SOFTWARE) return "no"
+        // Pixel 11 Tensor G6 zero-copy MediaCodec freezes when switching subtitles.
+        val isPixel11 = manufacturer.equals("Google", ignoreCase = true) &&
+            model.startsWith("Pixel 11", ignoreCase = true)
+        if (isPixel11) return "mediacodec-copy"
+        return when (decoderMode) {
+            DecoderMode.AUTO -> "mediacodec,mediacodec-copy"
+            DecoderMode.HARDWARE -> "mediacodec"
+            DecoderMode.SOFTWARE -> "no"
+        }
+    }
+
+    fun resolveHdrOptions(
+        hdrMode: HdrHandlingMode,
+        displaySupportsHdr: Boolean
+    ): Map<String, String> = when (hdrMode) {
+        HdrHandlingMode.AUTO -> linkedMapOf(
+            "target-colorspace-hint" to if (displaySupportsHdr) "yes" else "no",
+            "tone-mapping" to "bt.2446a",
+            "hdr-compute-peak" to "yes",
+            "gamut-mapping-mode" to "perceptual"
+        )
+        HdrHandlingMode.FILMIC_TONE_MAP -> linkedMapOf(
+            "target-colorspace-hint" to "no",
+            "tone-mapping" to "hable",
+            "hdr-compute-peak" to "yes",
+            "gamut-mapping-mode" to "perceptual"
+        )
+        HdrHandlingMode.NATIVE_HDR_PASSTHROUGH -> linkedMapOf(
+            "target-colorspace-hint" to "yes",
+            "tone-mapping" to "clip",
+            "hdr-compute-peak" to "no"
+        )
+    }
+
+    fun resolveSubtitleStyleProperties(style: SubtitleStyle): Map<String, String> {
+        val fontSize = (style.fontSizeSp.coerceIn(12, 36) * 2.25f).roundToInt().coerceIn(28, 84)
+        val normalizedColor = normalizeMpvColorHex(style.fontColorHex)
+        val backColor = if (!style.showBackground) {
+            "#00000000"
+        } else {
+            val alphaByte = (style.backgroundAlpha.coerceIn(0f, 0.85f) * 255f).roundToInt().coerceIn(0, 255)
+            String.format("#%02X000000", alphaByte)
+        }
+        return linkedMapOf(
+            "sub-font" to style.fontFamily.mpvFont,
+            "sub-font-size" to fontSize.toString(),
+            "sub-color" to normalizedColor,
+            "sub-bold" to if (style.isBold) "yes" else "no",
+            "sub-border-size" to style.outlineThickness.coerceIn(0, 4).toString(),
+            "sub-border-color" to "#FF000000",
+            "sub-shadow-offset" to "0",
+            "sub-back-color" to backColor,
+            "sub-margin-y" to style.verticalOffsetPx.coerceIn(0, 260).toString()
+        )
+    }
+
+    fun normalizeMpvColorHex(hex: String): String {
+        val clean = hex.trim().removePrefix("#").uppercase()
+        return when {
+            clean.length == 6 && clean.all { it in '0'..'9' || it in 'A'..'F' } -> "#FF$clean"
+            clean.length == 8 && clean.all { it in '0'..'9' || it in 'A'..'F' } -> "#$clean"
+            else -> "#FFFFFFFF"
+        }
+    }
+
+    fun buildInitialOptions(
+        subtitleStyle: SubtitleStyle,
+        isLoopbackStream: Boolean = false,
+        bufferSizeMb: Int = 50,
+        decoderMode: DecoderMode = DecoderMode.AUTO,
+        audioPassthrough: Boolean = false,
+        audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
+        preferredAudioLanguage: String = "auto",
+        preferredSubtitleLanguage: String = "en",
+        hdrMode: HdrHandlingMode = HdrHandlingMode.AUTO,
+        displaySupportsHdr: Boolean = false,
+        bitPerfectMode: Boolean = true,
+        manufacturer: String = "",
+        model: String = ""
+    ): Map<String, String> {
+        val (maxBytesMb, maxBackBytesMb) = resolveCacheSizeMb(bufferSizeMb, isLoopbackStream)
+        val opts = linkedMapOf(
+            "profile" to "fast",
+            "vo" to "gpu-next",
+            "gpu-context" to "android",
+            "opengl-es" to "yes",
+            "ao" to resolveAudioOutput(audioDecoderMode, manufacturer),
+            "hwdec" to resolveHwdec(decoderMode, manufacturer, model),
+            "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
+            "tls-verify" to "no",
+            "cache" to "yes",
+            "cache-pause-initial" to "yes",
+            "demuxer-max-bytes" to "${maxBytesMb}MiB",
+            "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
+            "force-window" to "no",
+            "keep-open" to "always",
+            "save-position-on-quit" to "no",
+            "ytdl" to "no",
+            "audio-set-media-role" to "yes",
+            "volume-max" to "200",
+            "ad-lavc-ac3drc" to "0",
+            "replaygain" to "no",
+            "audio-pitch-correction" to if (bitPerfectMode) "no" else "yes",
+            "sub-scale-with-window" to "yes",
+            "sub-use-margins" to "no",
+            "sub-shadow-offset" to "0",
+            "sub-back-color" to "#00000000"
+        )
+        if (audioPassthrough) {
+            opts["audio-spdif"] = "ac3,eac3,dts,dts-hd,truehd"
+        }
+        val cleanAudio = preferredAudioLanguage.trim().lowercase()
+        if (cleanAudio.isNotBlank() && cleanAudio != "auto") {
+            opts["alang"] = cleanAudio
+        }
+        val cleanSub = preferredSubtitleLanguage.trim().lowercase()
+        if (cleanSub.isNotBlank() && cleanSub != "auto" && cleanSub != "off") {
+            opts["slang"] = cleanSub
+        }
+        opts.putAll(resolveHdrOptions(hdrMode, displaySupportsHdr))
+        opts.putAll(resolveSubtitleStyleProperties(subtitleStyle))
+        return opts
+    }
+
+    /**
+     * Heuristic HDR detection from codec/profile strings and optional title/filename tags.
+     */
+    fun isHdrStreamMetadata(
+        codec: String?,
+        profileOrTitle: String?,
+        colorTransferHint: String? = null
+    ): Boolean {
+        val combined = listOfNotNull(codec, profileOrTitle, colorTransferHint)
+            .joinToString(" ")
+            .lowercase()
+        if (combined.isBlank()) return false
+        return combined.contains("hdr10") ||
+            combined.contains("hdr10+") ||
+            combined.contains("hdr") ||
+            combined.contains("hlg") ||
+            combined.contains("dolby vision") ||
+            combined.contains("dovi") ||
+            combined.contains("dv.") ||
+            combined.contains("main 10") ||
+            combined.contains("main10") ||
+            combined.contains("smpte2084") ||
+            combined.contains("st2084") ||
+            combined.contains("arib-std-b67") ||
+            combined.contains("pq") ||
+            combined.contains("10bit") ||
+            combined.contains("10-bit")
+    }
+
+    fun isHdrMpvTransfer(
+        primaries: String?,
+        gamma: String?,
+        sigPeak: Double?
+    ): Boolean {
+        val g = gamma?.trim()?.lowercase().orEmpty()
+        val p = primaries?.trim()?.lowercase().orEmpty()
+        if (g == "pq" || g == "hlg" || g == "st2084" || g == "arib-std-b67") return true
+        if (p.contains("2020")) return true
+        if ((sigPeak ?: 0.0) > 1.2) return true
+        return false
+    }
+
+    /**
+     * Picks Fit vs Fill automatically for a media file without stretching:
+     * uses Fill (proportional crop) when video and display ratios are close (<= 14% diff),
+     * and Fit for ultrawide cinema or classic 4:3 so important framing is never lost.
+     */
+    fun resolveEffectiveScaleMode(
+        requested: VideoScaleMode,
+        videoWidth: Int,
+        videoHeight: Int,
+        screenWidth: Int,
+        screenHeight: Int
+    ): VideoScaleMode {
+        if (requested != VideoScaleMode.AUTO) return requested
+        if (videoWidth <= 0 || videoHeight <= 0 || screenWidth <= 0 || screenHeight <= 0) {
+            return VideoScaleMode.FIT
+        }
+        val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+        val maxScreen = maxOf(screenWidth, screenHeight).toFloat()
+        val minScreen = minOf(screenWidth, screenHeight).toFloat()
+        val screenRatio = maxScreen / minScreen
+        val relDiff = abs(videoRatio - screenRatio) / screenRatio
+        return if (relDiff <= 0.14f) VideoScaleMode.FILL else VideoScaleMode.FIT
+    }
+
+    fun resolveScaleProperties(
+        requested: VideoScaleMode,
+        videoWidth: Int,
+        videoHeight: Int,
+        surfaceWidth: Int,
+        surfaceHeight: Int
+    ): Pair<VideoScaleMode, Map<String, String>> {
+        val effective = resolveEffectiveScaleMode(
+            requested = requested,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            screenWidth = surfaceWidth,
+            screenHeight = surfaceHeight
+        )
+        val props = when (effective) {
+            VideoScaleMode.FIT, VideoScaleMode.ORIGINAL, VideoScaleMode.AUTO -> linkedMapOf(
+                "panscan" to "0.0",
+                "video-zoom" to "0.0",
+                "video-aspect-override" to "-1",
+                "keepaspect" to "yes"
+            )
+            VideoScaleMode.FILL -> linkedMapOf(
+                "panscan" to "1.0",
+                "video-zoom" to "0.0",
+                "video-aspect-override" to "-1",
+                "keepaspect" to "yes"
+            )
+            VideoScaleMode.ZOOM -> linkedMapOf(
+                "panscan" to "1.0",
+                "video-zoom" to "0.26",
+                "video-aspect-override" to "-1",
+                "keepaspect" to "yes"
+            )
+            VideoScaleMode.RATIO_16_9 -> linkedMapOf(
+                "panscan" to "0.0",
+                "video-zoom" to "0.0",
+                "video-aspect-override" to "16:9",
+                "keepaspect" to "yes"
+            )
+        }
+        return effective to props
+    }
+
+    fun formatAspectToastLabel(requested: VideoScaleMode, effective: VideoScaleMode): String = when (requested) {
+        VideoScaleMode.AUTO -> {
+            val effLabel = if (effective == VideoScaleMode.FILL) "Fill Screen" else "Fit to Screen"
+            "Auto ($effLabel)"
+        }
+        VideoScaleMode.FIT -> "Fit to Screen"
+        VideoScaleMode.FILL -> "Fill Screen"
+        VideoScaleMode.ZOOM -> "Zoom"
+        VideoScaleMode.RATIO_16_9 -> "16:9"
+        VideoScaleMode.ORIGINAL -> "Original"
+    }
+
+    /**
+     * Splits HTTP headers cleanly into `(userAgent, referrer, httpHeaderFields)` while stripping
+     * CR/LF characters to prevent header injection.
+     */
+    fun formatHttpHeaderFields(headers: Map<String, String>): Triple<String?, String?, String?> {
+        var userAgent: String? = null
+        var referrer: String? = null
+        val extras = mutableListOf<String>()
+        headers.forEach { (rawKey, rawValue) ->
+            val key = rawKey.replace("\r", "").replace("\n", "").trim()
+            val value = rawValue.replace("\r", "").replace("\n", "").trim()
+            if (key.isEmpty() || value.isEmpty()) return@forEach
+            when (key.lowercase()) {
+                "user-agent" -> userAgent = value
+                "referer", "referrer" -> referrer = value
+                else -> extras.add("$key: $value")
+            }
+        }
+        val fields = if (extras.isEmpty()) null else extras.joinToString(",")
+        return Triple(userAgent, referrer, fields)
+    }
+
+    /**
+     * Maps AritraFlix picture sliders to mpv integer properties:
+     * - brightness `0.5..1.5` -> `-50..50`
+     * - contrast `0.5..1.8` -> `-50..80`
+     * - saturation `0.0..2.0` -> `-100..100`
+     */
+    fun mapPictureSlidersToMpv(
+        brightness: Float,
+        contrast: Float,
+        saturation: Float
+    ): Triple<Int, Int, Int> {
+        val b = ((brightness.coerceIn(0.5f, 1.5f) - 1.0f) * 100f).roundToInt().coerceIn(-50, 50)
+        val c = ((contrast.coerceIn(0.5f, 1.8f) - 1.0f) * 100f).roundToInt().coerceIn(-50, 80)
+        val s = ((saturation.coerceIn(0.0f, 2.0f) - 1.0f) * 100f).roundToInt().coerceIn(-100, 100)
+        return Triple(b, c, s)
+    }
+
+    fun parseTrackListJson(
+        trackListJson: String
+    ): Triple<List<TrackOption>, List<TrackOption>, VideoTrackSnapshot> {
+        if (trackListJson.isBlank()) {
+            return Triple(
+                emptyList(),
+                listOf(TrackOption(id = -1, name = "Disable", isSelected = true)),
+                VideoTrackSnapshot()
+            )
+        }
+        val audioTracks = mutableListOf<TrackOption>()
+        val subtitleTracks = mutableListOf<TrackOption>()
+        var snapshot = VideoTrackSnapshot()
+        var anySubSelected = false
+
+        runCatching {
+            val array = trackJson.parseToJsonElement(trackListJson).jsonArray
+            for (elem in array) {
+                val obj = elem.jsonObject
+                val type = obj["type"]?.jsonPrimitive?.content ?: continue
+                val id = obj["id"]?.jsonPrimitive?.intOrNull ?: continue
+                val selected = obj["selected"]?.jsonPrimitive?.booleanOrNull == true
+                val title = obj["title"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                val lang = obj["lang"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                val codec = obj["codec"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                val isExternal = obj["external"]?.jsonPrimitive?.booleanOrNull == true
+                val label = buildString {
+                    if (title != null) append(title)
+                    else if (lang != null) append(lang.uppercase())
+                    else append(if (type == "audio") "Audio $id" else "Subtitle $id")
+                    if (lang != null && title != null && !title.contains(lang, ignoreCase = true)) {
+                        append(" [$lang]")
+                    }
+                    if (isExternal) append(" (ext)")
+                    if (codec != null && type == "audio") append(" · ${codec.uppercase()}")
+                }
+                when (type) {
+                    "audio" -> {
+                        audioTracks.add(TrackOption(id = id, name = label, isSelected = selected))
+                        if (selected) {
+                            snapshot = snapshot.copy(
+                                audioCodec = codec?.uppercase() ?: snapshot.audioCodec,
+                                audioChannels = obj["demux-channel-count"]?.jsonPrimitive?.intOrNull ?: snapshot.audioChannels,
+                                audioSampleRate = obj["demux-samplerate"]?.jsonPrimitive?.intOrNull ?: snapshot.audioSampleRate
+                            )
+                        }
+                    }
+                    "sub" -> {
+                        if (selected) anySubSelected = true
+                        subtitleTracks.add(TrackOption(id = id, name = label, isSelected = selected))
+                    }
+                    "video" -> {
+                        if (selected) {
+                            snapshot = snapshot.copy(
+                                width = obj["demux-w"]?.jsonPrimitive?.intOrNull ?: snapshot.width,
+                                height = obj["demux-h"]?.jsonPrimitive?.intOrNull ?: snapshot.height,
+                                fps = obj["demux-fps"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: snapshot.fps,
+                                codec = codec?.uppercase() ?: snapshot.codec
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val subsWithDisable = buildList {
+            add(TrackOption(id = -1, name = "Disable", isSelected = !anySubSelected))
+            addAll(subtitleTracks)
+        }
+        return Triple(audioTracks, subsWithDisable, snapshot)
+    }
+
+    fun formatBitrateMbps(mbps: Float): String = when {
+        mbps <= 0f -> "—"
+        mbps < 1f -> String.format("%.0f kbps", mbps * 1000f)
+        else -> String.format("%.2f Mbps", mbps)
+    }
+
+    fun formatBitrateBps(bps: Int): String = when {
+        bps <= 0 -> "—"
+        bps < 1_000_000 -> "${bps / 1000} kbps"
+        else -> String.format("%.2f Mbps", bps / 1_000_000f)
+    }
+
+    fun formatSeekDeltaMs(deltaMs: Long): String {
+        val sign = if (deltaMs >= 0L) "+" else "-"
+        val totalSec = abs(deltaMs) / 1000L
+        val m = totalSec / 60L
+        val s = totalSec % 60L
+        return if (m > 0L) "$sign${m}m ${s.toString().padStart(2, '0')}s" else "$sign${s}s"
+    }
+
+    fun iemStereoProfile(mode: IemStereoMode): NightModeEqProfile = when (mode) {
+        IemStereoMode.PURE_STEREO ->
+            NightModeEqProfile(0f, List(10) { 0f })
+        // Gentle sub-bass warmth + crisp vocal clarity with -2.5 dB headroom so zero clipping occurs
+        IemStereoMode.RICH_CINEMA_IEM ->
+            NightModeEqProfile(-2.5f, listOf(2.0f, 1.5f, 0.5f, 0.0f, 1.0f, 2.0f, 1.5f, 1.0f, 0.5f, 0.5f))
+        // Subtle open soundstage staging with safe negative headroom
+        IemStereoMode.BINAURAL_SPATIAL ->
+            NightModeEqProfile(-2.0f, listOf(1.0f, 0.5f, -0.5f, -1.0f, 0.5f, 1.5f, 2.0f, 1.5f, 1.0f, 1.0f))
+    }
+
+    /** Caps positive amplification at 0 dB when Bit-Perfect mode is active and Volume Boost is off. */
+    fun computeEffectiveAmplificationDb(
+        requestedDb: Int,
+        bitPerfectMode: Boolean,
+        allowVolumeBoost: Boolean
+    ): Int {
+        val clamped = requestedDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        return if (bitPerfectMode && !allowVolumeBoost) clamped.coerceAtMost(0) else clamped
+    }
+
+    fun nightModeProfile(mode: NightMode): NightModeEqProfile = when (mode) {
+        NightMode.OFF -> NightModeEqProfile(0f, List(10) { 0f })
+        NightMode.LIGHT -> NightModeEqProfile(2f, listOf(-2f, -1f, 0f, 1.5f, 3f, 3f, 1f, -1f, -2f, -2.5f))
+        NightMode.MEDIUM -> NightModeEqProfile(3.5f, listOf(-4.5f, -2.5f, 0f, 2.5f, 5f, 5f, 2f, -2f, -3.5f, -4.5f))
+        NightMode.STRONG -> NightModeEqProfile(5f, listOf(-7f, -4.5f, -1f, 3.5f, 7f, 7f, 3f, -3.5f, -5.5f, -7f))
+    }
+
+    fun computeCombinedPreAmpDb(
+        nightMode: NightMode,
+        amplificationDb: Int,
+        iemStereoMode: IemStereoMode = IemStereoMode.PURE_STEREO
+    ): Float {
+        val clampedAmp = amplificationDb.coerceIn(Constants.AUDIO_AMP_MIN_DB, Constants.AUDIO_AMP_MAX_DB)
+        val base = nightModeProfile(nightMode).preAmpBoostDb + iemStereoProfile(iemStereoMode).preAmpBoostDb
+        return (base + clampedAmp.toFloat()).coerceIn(-20f, 20f)
+    }
+
+    fun computeCombinedBandGainsDb(
+        nightMode: NightMode,
+        iemStereoMode: IemStereoMode
+    ): List<Float> {
+        val night = nightModeProfile(nightMode).bandGainsDb
+        val iem = iemStereoProfile(iemStereoMode).bandGainsDb
+        return List(10) { i -> (night[i] + iem[i]).coerceIn(-12f, 12f) }
+    }
+
+    fun computeVolumePercentForDb(
+        amplificationDb: Int,
+        bitPerfectMode: Boolean = false,
+        allowVolumeBoost: Boolean = true
+    ): Int {
+        val effective = computeEffectiveAmplificationDb(amplificationDb, bitPerfectMode, allowVolumeBoost)
+        if (effective >= 0) return 100
+        return (100.0 * 10.0.pow(effective / 20.0)).roundToInt().coerceIn(40, 100)
+    }
+
+    fun computeMpvVolumeForAmpDb(
+        amplificationDb: Int,
+        bitPerfectMode: Boolean = false,
+        allowVolumeBoost: Boolean = true
+    ): Int {
+        val effective = computeEffectiveAmplificationDb(amplificationDb, bitPerfectMode, allowVolumeBoost)
+        if (effective <= 0) return computeVolumePercentForDb(effective, bitPerfectMode, allowVolumeBoost)
+        return (100.0 * 10.0.pow(effective / 20.0)).roundToInt().coerceIn(100, 200)
+    }
+
+    fun formatAudioDelaySeconds(delayMs: Long): String {
+        val sec = delayMs / 1000.0
+        return if (delayMs > 0L) String.format("+%.3fs", sec) else String.format("%.3fs", sec)
+    }
+
+    fun formatAmplificationDb(db: Int): String = if (db > 0) "+$db dB" else "$db dB"
+
+    fun parseHexColorRgb(hex: String): Int {
+        val clean = hex.trim().removePrefix("#")
+        return clean.toIntOrNull(16)?.and(0xFFFFFF) ?: 0xFFFFFF
+    }
+
+    /**
+     * Normalizes Android `Settings.System.SCREEN_BRIGHTNESS` (0..255 on standard AOSP or higher OEM
+     * ranges like 0..1023 / 0..2047 / 0..4095) cleanly into `[0.01f, 1.0f]`.
+     */
+    fun normalizeSystemBrightness(rawSystemBrightness: Int): Float = when {
+        rawSystemBrightness <= 0 -> 0.05f
+        rawSystemBrightness <= 255 -> rawSystemBrightness / 255f
+        rawSystemBrightness <= 1023 -> rawSystemBrightness / 1023f
+        rawSystemBrightness <= 2047 -> rawSystemBrightness / 2047f
+        else -> rawSystemBrightness / 4095f
+    }.coerceIn(0.01f, 1.0f)
+
+    /**
+     * Computes incremental, gentle vertical drag brightness changes proportional to screen height
+     * (`75%` of screen height covers full range), safely ignoring `-1f` (`BRIGHTNESS_OVERRIDE_NONE`).
+     */
+    fun computeNextBrightness(
+        currentBrightness: Float,
+        dragDeltaY: Float,
+        screenHeightPx: Int
+    ): Float {
+        val safeCurrent = if (currentBrightness < 0f) 0.5f else currentBrightness.coerceIn(0.01f, 1.0f)
+        val delta = -dragDeltaY / (screenHeightPx.coerceAtLeast(1) * 0.75f)
+        return (safeCurrent + delta).coerceIn(0.01f, 1.0f)
+    }
+}

@@ -83,7 +83,7 @@ import com.aritraflix.app.domain.model.TrackingAccountStatus
 import com.aritraflix.app.domain.model.TrackingProvider
 import com.aritraflix.app.domain.model.VideoScaleMode
 import com.aritraflix.app.domain.model.WatchProgressSource
-import com.aritraflix.app.engine.player.VlcOptionsBuilder
+import com.aritraflix.app.engine.player.MpvOptionsBuilder
 import com.aritraflix.app.ui.components.AritraModalSheet
 import com.aritraflix.app.ui.components.AritraScreenContainer
 import com.aritraflix.app.ui.components.AritraSurfaceCard
@@ -549,7 +549,7 @@ fun SettingsScreen(
                     ) {
                         Text("Default amplification", color = Color.White, fontSize = 14.sp)
                         Text(
-                            VlcOptionsBuilder.formatAmplificationDb(settings.audioAmplificationDb),
+                            MpvOptionsBuilder.formatAmplificationDb(settings.audioAmplificationDb),
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
@@ -567,9 +567,9 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. LibVLC Decoder Mode
+            // 5. mpv Decoder Mode
             item(key = "decoder") {
-                SettingsCard(title = "LibVLC Decoding") {
+                SettingsCard(title = "mpv Decoding") {
                     DecoderMode.entries.forEach { mode ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -930,7 +930,7 @@ fun SettingsScreen(
 
             item(key = "about") {
                 Text(
-                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · A Nuvio fork built with minimalism in mind, using VLC as the media player instead of ExoPlayer · LibVLC 3.7.8 · Nuvio Engine v0.1.9",
+                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · A Nuvio fork built with minimalism in mind, using mpv as the media player instead of ExoPlayer · libmpv 1.1.0 (mpv 0.42.0) · Nuvio Engine v0.1.9",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NetflixTextSecondary,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp)

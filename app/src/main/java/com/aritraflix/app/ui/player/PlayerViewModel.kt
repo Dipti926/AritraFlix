@@ -409,7 +409,7 @@ class PlayerViewModel @Inject constructor(
      * Loads and parses an external HTTP or local content:// SRT/WebVTT/ASS subtitle for the live
      * Compose [StyledSubtitleOverlay]. Guarded by a generation counter so stale fetches cannot
      * overwrite a newer user track selection. Invokes [onFallbackToNative] on Main when parsing
-     * yields no cues so exotic/binary local tracks still play via LibVLC.
+     * yields no cues so exotic/binary local tracks still play via libmpv.
      */
     fun loadExternalSubtitleCues(
         url: String,

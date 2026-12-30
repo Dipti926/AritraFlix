@@ -1,33 +1,32 @@
 package com.aritraflix.app.engine.player
 
-import android.opengl.GLES30
 import com.aritraflix.app.domain.model.VideoPicturePreset
+import java.util.Locale
 
 /**
- * Modular GLSL ES 3.0 shader compiler for AritraFlix's live video effect engine.
+ * Generates native `mpv` / `libplacebo` user hook shaders (`//!HOOK MAIN` + `//!BIND HOOKED`).
  *
- * Exposes Morphe-compatible uniforms and helper functions so built-in presets and user-defined
- * `vec3 customEffect(vec2 uv)` shaders run natively on `samplerExternalOES` video frames without
- * touching subtitles or reloading LibVLC.
+ * Hooks execute on `MAIN` (before subtitles / `MAINPRESUB`), so effects such as sharpening,
+ * filmic contrast, vibrance, color-blind assist, and horizontal mirror never distort or tint
+ * subtitles or player UI overlays.
  */
-object VideoEffectShaderCompiler {
+object MpvShaderGenerator {
 
-    const val AI_PROMPT_TEMPLATE = """Write a custom GLSL ES 3.0 video effect function for AritraFlix using this exact signature:
+    const val AI_PROMPT_TEMPLATE = """Write a custom mpv/libplacebo GLSL video effect function for AritraFlix using this exact signature:
 
 vec3 customEffect(vec2 uv) {
     // Return final RGB color in range [0.0, 1.0]
 }
 
-Available uniforms:
-- uTex (samplerExternalOES): raw video frame texture
-- uResolution (vec2): viewport width & height in pixels
-- uTexelSize (vec2): 1.0 / uResolution
-- uTime (float): elapsed playback effect time in seconds
+Available values (automatically injected by AritraFlix into the mpv //!HOOK MAIN shader):
+- uResolution (vec2): video texture width & height in pixels (HOOKED_size)
+- uTexelSize (vec2): 1.0 / uResolution (HOOKED_pt)
+- uTime (float): elapsed frame time in seconds
 - uIntensity (float): effect strength from 0.0 to 1.0
 - uIsHdr (float): 1.0 when HDR content is detected, 0.0 otherwise
 
 Available helper functions:
-- vec3 pick(vec2 uv) — samples uTex clamped to [0.0, 1.0]
+- vec3 pick(vec2 uv) — samples the mpv HOOKED video frame clamped to [0.0, 1.0]
 - float luma(vec3 c) — BT.709 perceptual luminance
 - vec2 centered(vec2 uv) — maps [0,1] to [-1,1]
 - vec2 uncentered(vec2 p) — maps [-1,1] to [0,1]
@@ -36,7 +35,7 @@ Available helper functions:
 - vec3 applyFilmicContrast(vec3 c, float contrast, float blackToe) — smooth S-curve with OLED toe
 - vec3 applyCAS(vec2 uv, float sharpness) — 5-tap FidelityFX-style contrast adaptive sharpening
 
-Output ONLY the `vec3 customEffect(vec2 uv) { ... }` function without #version or main()."""
+Output ONLY the `vec3 customEffect(vec2 uv) { ... }` function without #version, //!HOOK, or main()."""
 
     const val DEFAULT_CUSTOM_EFFECT_BODY = """vec3 customEffect(vec2 uv) {
     vec3 c = applyCAS(uv, 0.25);
@@ -44,44 +43,13 @@ Output ONLY the `vec3 customEffect(vec2 uv) { ... }` function without #version o
     return applyFilmicContrast(c, 1.08, 0.008);
 }"""
 
-    const val VERTEX_SHADER_ES3 = """#version 300 es
-precision highp float;
-layout(location = 0) in vec4 aPosition;
-layout(location = 1) in vec4 aTexCoord;
-
-uniform mat4 uStMatrix;
-uniform float uScaleX;
-uniform float uScaleY;
-
-out vec2 vTexCoord;
-
-void main() {
-    gl_Position = vec4(aPosition.x * uScaleX, aPosition.y * uScaleY, 0.0, 1.0);
-    vTexCoord = (uStMatrix * aTexCoord).xy;
-}
-"""
-
-    private const val FRAGMENT_HEADER_ES3 = """#version 300 es
-#extension GL_OES_EGL_image_external_essl3 : require
-precision highp float;
-
-in vec2 vTexCoord;
-out vec4 fragColor;
-
-uniform samplerExternalOES uTex;
-uniform vec2 uResolution;
-uniform vec2 uTexelSize;
-uniform float uTime;
-uniform float uIntensity;
-uniform float uIsHdr;
-uniform float uApplyToneMap;
-uniform float uBypass;
-uniform float uBrightness;
-uniform float uContrast;
-uniform float uSaturation;
+    private const val HELPER_BLOCK = """
+#define uResolution HOOKED_size
+#define uTexelSize HOOKED_pt
+#define uTime (float(frame) / 24.0)
 
 vec3 pick(vec2 uv) {
-    return texture(uTex, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+    return HOOKED_tex(clamp(uv, vec2(0.0), vec2(1.0))).rgb;
 }
 
 float luma(vec3 c) {
@@ -111,7 +79,6 @@ vec3 applyVibrance(vec3 c, float amount) {
     float mx = max(c.r, max(c.g, c.b));
     float mn = min(c.r, min(c.g, c.b));
     float sat = mx - mn;
-    // Skin-tone protection: soften boost around warm orange/red hues
     float skinMask = smoothstep(0.02, 0.18, c.r - c.g) * smoothstep(0.02, 0.20, c.g - c.b);
     float amt = eff * (1.0 - clamp(sat, 0.0, 1.0)) * (1.0 - 0.55 * skinMask);
     float y = luma(c);
@@ -146,55 +113,10 @@ vec3 applyCAS(vec2 uv, float sharpness) {
     return clamp(outCol, 0.0, 1.0);
 }
 
-vec3 applyAcesToneMap(vec3 c) {
-    // Approximate sRGB/PQ input into linear light, ACES filmic curve with 0.008 OLED toe
-    vec3 x = max(c - vec3(0.008), vec3(0.0)) / 0.992;
-    vec3 lin = pow(x, vec3(2.2));
-    const float a = 2.51;
-    const float b = 0.03;
-    const float d = 2.43;
-    const float e = 0.59;
-    const float f = 0.14;
-    vec3 mapped = clamp((lin * (a * lin + b)) / (lin * (d * lin + e) + f), 0.0, 1.0);
-    return clamp(pow(mapped, vec3(1.0 / 2.2)), 0.0, 1.0);
-}
-
-vec3 applyPictureSliders(vec3 c) {
-    float y = luma(c);
-    vec3 sat = mix(vec3(y), c, uSaturation);
-    vec3 con = (sat - 0.5) * uContrast + 0.5;
-    return clamp(con * uBrightness, 0.0, 1.0);
-}
-
 float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
-}
-"""
-
-    private const val FRAGMENT_MAIN_ES3 = """
-void main() {
-    vec2 uv = vTexCoord;
-    vec3 base = pick(uv);
-    if (uBypass > 0.5) {
-        fragColor = vec4(base, 1.0);
-        return;
-    }
-
-    vec3 working = base;
-    if (uApplyToneMap > 0.5) {
-        working = applyAcesToneMap(working);
-    }
-
-    vec3 effected = customEffect(uv);
-    if (uApplyToneMap > 0.5) {
-        effected = mix(working, applyAcesToneMap(effected), 0.85);
-    }
-
-    vec3 mixed = mix(working, effected, clamp(uIntensity, 0.0, 1.0));
-    mixed = applyPictureSliders(mixed);
-    fragColor = vec4(clamp(mixed, 0.0, 1.0), 1.0);
 }
 """
 
@@ -356,17 +278,47 @@ vec3 customEffect(vec2 uv) {
         VideoPicturePreset.CUSTOM -> DEFAULT_CUSTOM_EFFECT_BODY
     }
 
-    fun buildFragmentShader(preset: VideoPicturePreset, customBody: String? = null): String {
-        val body = if (preset == VideoPicturePreset.CUSTOM && !customBody.isNullOrBlank()) {
-            customBody.trim()
+    /**
+     * Returns an mpv/libplacebo user shader script (`//!HOOK MAIN`), or `null` when the effect
+     * is `OFF` (or a blank custom shader) so `glsl-shaders` can be cleared for zero GPU cost.
+     */
+    fun buildMpvHookShader(
+        preset: VideoPicturePreset,
+        intensity: Float = 1.0f,
+        isHdr: Boolean = false,
+        customBody: String? = null
+    ): String? {
+        if (preset == VideoPicturePreset.OFF) return null
+        val body = if (preset == VideoPicturePreset.CUSTOM) {
+            customBody?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         } else {
             buildPresetBody(preset)
         }
-        return "$FRAGMENT_HEADER_ES3\n$body\n$FRAGMENT_MAIN_ES3"
+        val clampedIntensity = String.format(Locale.US, "%.4f", intensity.coerceIn(0f, 1f))
+        val hdrFlag = if (isHdr) "1.0" else "0.0"
+
+        return buildString {
+            appendLine("//!HOOK MAIN")
+            appendLine("//!BIND HOOKED")
+            appendLine("//!DESC AritraFlix ${preset.label}")
+            appendLine()
+            appendLine("const float uIntensity = $clampedIntensity;")
+            appendLine("const float uIsHdr = $hdrFlag;")
+            appendLine(HELPER_BLOCK.trimIndent())
+            appendLine()
+            appendLine(body.trim())
+            appendLine()
+            appendLine("vec4 hook() {")
+            appendLine("    vec2 uv = HOOKED_pos;")
+            appendLine("    vec3 base = pick(uv);")
+            appendLine("    vec3 eff = customEffect(uv);")
+            appendLine("    return vec4(clamp(mix(base, eff, clamp(uIntensity, 0.0, 1.0)), 0.0, 1.0), 1.0);")
+            appendLine("}")
+        }
     }
 
     /**
-     * Lightweight JVM-testable validator for custom user shaders before saving or compiling.
+     * Lightweight JVM-testable validator for custom user shaders before saving or activating.
      */
     fun validateCustomShaderSyntax(glslBody: String): Result<Unit> {
         val trimmed = glslBody.trim()
@@ -374,7 +326,10 @@ vec3 customEffect(vec2 uv) {
             return Result.failure(IllegalArgumentException("Shader body cannot be empty."))
         }
         if (trimmed.contains("#version")) {
-            return Result.failure(IllegalArgumentException("Omit #version; AritraFlix adds the ES 3.0 header automatically."))
+            return Result.failure(IllegalArgumentException("Omit #version; AritraFlix wraps the shader in //!HOOK MAIN automatically."))
+        }
+        if (trimmed.contains("//!HOOK")) {
+            return Result.failure(IllegalArgumentException("Omit //!HOOK directives; define only vec3 customEffect(vec2 uv)."))
         }
         if (Regex("""\bvoid\s+main\s*\(""").containsMatchIn(trimmed)) {
             return Result.failure(IllegalArgumentException("Omit void main(); define only vec3 customEffect(vec2 uv)."))
@@ -408,55 +363,4 @@ vec3 customEffect(vec2 uv) {
 
     fun detectsTimeUsage(glslBody: String): Boolean =
         Regex("""\buTime\b""").containsMatchIn(glslBody)
-
-    /**
-     * Compiles and links an ES 3.0 GL program on the active EGL thread.
-     * Never throws; returns exact `glGetShaderInfoLog` / `glGetProgramInfoLog` on failure.
-     */
-    fun compileProgram(fragmentSource: String): Result<Int> {
-        val vs = compileShader(GLES30.GL_VERTEX_SHADER, VERTEX_SHADER_ES3)
-            .getOrElse { return Result.failure(it) }
-        val fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fragmentSource)
-            .getOrElse {
-                GLES30.glDeleteShader(vs)
-                return Result.failure(it)
-            }
-        val program = GLES30.glCreateProgram()
-        if (program == 0) {
-            GLES30.glDeleteShader(vs)
-            GLES30.glDeleteShader(fs)
-            return Result.failure(IllegalStateException("glCreateProgram returned 0"))
-        }
-        GLES30.glAttachShader(program, vs)
-        GLES30.glAttachShader(program, fs)
-        GLES30.glLinkProgram(program)
-        val linkStatus = IntArray(1)
-        GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, linkStatus, 0)
-        GLES30.glDeleteShader(vs)
-        GLES30.glDeleteShader(fs)
-        if (linkStatus[0] == 0) {
-            val log = GLES30.glGetProgramInfoLog(program).orEmpty().trim()
-            GLES30.glDeleteProgram(program)
-            return Result.failure(IllegalStateException("Program link failed: $log"))
-        }
-        return Result.success(program)
-    }
-
-    private fun compileShader(type: Int, source: String): Result<Int> {
-        val shader = GLES30.glCreateShader(type)
-        if (shader == 0) {
-            return Result.failure(IllegalStateException("glCreateShader failed for type $type"))
-        }
-        GLES30.glShaderSource(shader, source)
-        GLES30.glCompileShader(shader)
-        val status = IntArray(1)
-        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
-        if (status[0] == 0) {
-            val log = GLES30.glGetShaderInfoLog(shader).orEmpty().trim()
-            GLES30.glDeleteShader(shader)
-            val label = if (type == GLES30.GL_VERTEX_SHADER) "Vertex" else "Fragment"
-            return Result.failure(IllegalStateException("$label shader compile error: $log"))
-        }
-        return Result.success(shader)
-    }
 }

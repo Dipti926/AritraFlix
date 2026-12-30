@@ -42,7 +42,7 @@ import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.engine.player.SubtitleCue
 
 /**
- * Real-time subtitle overlay rendered directly in Jetpack Compose above the LibVLC surface.
+ * Real-time subtitle overlay rendered directly in Jetpack Compose above the libmpv SurfaceView.
  * - When `style.showBackground` is false, renders ONLY crisp floating text (zero pill/bar/border/blur).
  * - When `style.showBackground` is true, renders a separate background layer behind the text so
  *   blur (`RenderEffect.createBlurEffect` on API 31+, frosted gradient fallback on older APIs)

@@ -11,7 +11,7 @@ import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitlePreset
 import com.aritraflix.app.domain.model.SubtitleStyle
 import com.aritraflix.app.domain.usecase.StreamRanker
-import com.aritraflix.app.engine.player.VlcOptionsBuilder
+import com.aritraflix.app.engine.player.MpvOptionsBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,28 +49,31 @@ class PlaybackSettingsAndLanguageTest {
     }
 
     @Test
-    fun vlcOptionsHonorBufferPassthroughAudioDecoderAndCaptions() {
-        assertEquals(900, VlcOptionsBuilder.resolveNetworkCachingMs(25, isLoopbackStream = false))
-        assertEquals(1500, VlcOptionsBuilder.resolveNetworkCachingMs(50, isLoopbackStream = false))
-        assertEquals(2200, VlcOptionsBuilder.resolveNetworkCachingMs(75, isLoopbackStream = false))
-        assertEquals(3000, VlcOptionsBuilder.resolveNetworkCachingMs(100, isLoopbackStream = false))
+    fun mpvOptionsHonorBufferPassthroughAudioDecoderAndCaptions() {
+        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
+        assertEquals(64 to 32, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
+        assertEquals(96 to 48, MpvOptionsBuilder.resolveCacheSizeMb(75, isLoopbackStream = false))
+        assertEquals(128 to 64, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
 
-        assertTrue(VlcOptionsBuilder.resolveNetworkCachingMs(50, isLoopbackStream = true) <= 600)
+        assertTrue(MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = true).first <= 24)
 
         val style = SubtitleStyle(
             edgeStyle = CaptionEdgeStyle.DROP_SHADOW,
             backgroundStyle = CaptionBackgroundStyle.GLASS_PILL,
             backgroundOpacityPercent = 60
         )
-        val opts = VlcOptionsBuilder.buildLibVlcOptions(
+        val opts = MpvOptionsBuilder.buildInitialOptions(
             subtitleStyle = style,
             audioPassthrough = true,
-            audioDecoderMode = AudioDecoderMode.SYSTEM
+            audioDecoderMode = AudioDecoderMode.SYSTEM,
+            bitPerfectMode = true
         )
-        assertTrue(opts.contains("--spdif"))
-        assertTrue(opts.contains("--aout=android_audiotrack"))
-        assertTrue(opts.contains("--no-a52-dynrng"))
-        assertTrue(opts.contains("--audio-replay-gain-mode=none"))
+        assertEquals("gpu-next", opts["vo"])
+        assertEquals("audiotrack", opts["ao"])
+        assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
+        assertEquals("0", opts["ad-lavc-ac3drc"])
+        assertEquals("no", opts["replaygain"])
+        assertEquals("no", opts["audio-pitch-correction"])
         assertEquals(0, SubtitleStyle().horizontalOffsetDp)
     }
 

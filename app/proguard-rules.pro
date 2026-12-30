@@ -1,6 +1,8 @@
-# LibVLC native callbacks
--keep class org.videolan.libvlc.** { *; }
--dontwarn org.videolan.libvlc.**
+# libmpv native callbacks & JNI bindings
+-keep class dev.jdtech.mpv.** { *; }
+-keep class is.xyz.mpv.** { *; }
+-dontwarn dev.jdtech.mpv.**
+-dontwarn is.xyz.mpv.**
 
 # Nuvio Engine JNI & JSON payload models
 -keepclasseswithmembernames,includedescriptorclasses class com.nuvio.engine.** {

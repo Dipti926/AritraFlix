@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AritraFlix — Minimalist Android Movie &amp; Series Streamer</title>
-  <meta name="description" content="Open-source Android 14/15 streaming app powered exclusively by LibVLC 3.7.8, Nuvio P2P Engine, Stremio &amp; Nuvio add-ons, Trakt/Simkl sync, and detailed Watch Stats." />
+  <meta name="description" content="Open-source Android 14/15 streaming app powered exclusively by libmpv 1.1.0 (mpv 0.42.0), Nuvio P2P Engine, Stremio &amp; Nuvio add-ons, Trakt/Simkl sync, and detailed Watch Stats." />
   <link rel="icon" type="image/svg+xml" href="assets/app_icon.svg" />
   <meta property="og:title" content="AritraFlix — Minimalist Android Streamer" />
-  <meta property="og:description" content="Powered by LibVLC 3.7.8, Nuvio P2P Engine, and your Stremio/Nuvio add-ons." />
+  <meta property="og:description" content="Powered by libmpv 1.1.0 (mpv 0.42.0), Nuvio P2P Engine, and your Stremio/Nuvio add-ons." />
   <meta property="og:image" content="assets/hero_banner.png" />
   <style>
     :root {
@@ -236,7 +236,7 @@
         <img src="assets/hero_banner.png" alt="AritraFlix showcased on iQOO 13 and Vivo X300" />
       </div>
       <p class="hero-sub">
-        A minimalist, open-source Android movie &amp; TV streaming client powered exclusively by <strong>LibVLC 3.7.8</strong>, <strong>Nuvio P2P Engine</strong>, and your Stremio &amp; Nuvio add-ons.
+        A minimalist, open-source Android movie &amp; TV streaming client powered exclusively by <strong>libmpv 1.1.0 (mpv 0.42.0)</strong>, <strong>Nuvio P2P Engine</strong>, and your Stremio &amp; Nuvio add-ons.
       </p>
       <div class="hero-cta">
         <a href="https://github.com/Dipti926/AritraFlix/releases/latest" class="btn btn-primary" id="hero-dl">⬇ Download Latest APK</a>
@@ -245,7 +245,7 @@
       </div>
       <div class="version-chip">
         <span class="dot"></span>
-        <span id="latest-label">Latest release: v1.8.2 (Stable) · Under 50 MB · Official VLCVideoLayout + AGSL Effects &amp; Bit-Perfect IEM Audio</span>
+        <span id="latest-label">Latest release: v2.0.0 (Stable) · Under 50 MB · Zero built-in add-ons or plugins</span>
       </div>
     </section>
 
@@ -272,7 +272,7 @@
         <div class="step-card">
           <div class="step-num">03</div>
           <h3>Stream &amp; Track</h3>
-          <p>Smooth LibVLC HW/SW playback with Netflix-style seekbar, Night Mode EQ, Watch Stats, playlists &amp; Trakt/Simkl sync.</p>
+          <p>Smooth libmpv HW/SW playback with gpu-next HDR, Netflix-style seekbar, Night Mode EQ, Watch Stats, playlists &amp; Trakt/Simkl sync.</p>
         </div>
       </div>
     </section>
@@ -288,8 +288,8 @@
       <div class="grid-3">
         <div class="feature-card">
           <span class="feature-tag">Zero ExoPlayer / Media3</span>
-          <h3>LibVLC 3.7.8 Exclusively</h3>
-          <p>Auto HW→SW fallback, proportional TextureView Fit/Fill/Zoom, live GPU Brightness/Contrast/Saturation sliders, Night Mode EQ, and crisp plain subtitles.</p>
+          <h3>libmpv 1.1.0 Exclusively</h3>
+          <p>Auto HW→SW fallback, gpu-next HDR tone-mapping, native //!HOOK MAIN video shaders, Fit/Fill/Zoom, live Picture sliders, Night Mode EQ, and crisp plain subtitles.</p>
         </div>
         <div class="feature-card">
           <span class="feature-tag">Sequential P2P</span>
@@ -345,8 +345,8 @@
           <div class="shot-meta"><strong>Trakt &amp; Simkl</strong><span>One-tap Cloud Sync</span></div>
         </div>
         <div class="shot-item" onclick="openLightbox('assets/playback.jpg')">
-          <img src="assets/playback.jpg" alt="Playback & LibVLC Settings" loading="lazy" />
-          <div class="shot-meta"><strong>Playback &amp; LibVLC</strong><span>Aspect · Night Mode · HW/SW</span></div>
+          <img src="assets/playback.jpg" alt="Playback & mpv Settings" loading="lazy" />
+          <div class="shot-meta"><strong>Playback &amp; mpv</strong><span>Aspect · Night Mode · HW/SW</span></div>
         </div>
       </div>
     </section>
@@ -389,7 +389,7 @@
       <div class="faq">
         <details>
           <summary>Does AritraFlix include ExoPlayer or Media3?</summary>
-          <p>No — it uses LibVLC 3.7.8 exclusively for maximum codec support, clean FreeType subtitles, HW/SW fallback, and built-in Night Mode DSP.</p>
+          <p>No — it uses libmpv 1.1.0 (mpv 0.42.0) exclusively for maximum codec support, gpu-next HDR tone-mapping, native GLSL hook shaders, clean subtitles, HW/SW fallback, and Night Mode DSP.</p>
         </details>
         <details>
           <summary>Does AritraFlix ship with built-in movies or pirated streams?</summary>
@@ -415,9 +415,9 @@
         <h2>Standing on great open source</h2>
       </div>
       <div class="credits-grid">
-        <a class="credit-card" href="https://www.videolan.org/vlc/libvlc.html" target="_blank" rel="noreferrer">
-          <strong>VideoLAN / LibVLC</strong>
-          <span>Exclusive media engine, HW/SW decoding, EQ &amp; subtitles</span>
+        <a class="credit-card" href="https://github.com/jarnedemeulemeester/libmpv-android" target="_blank" rel="noreferrer">
+          <strong>mpv / libmpv-android</strong>
+          <span>Exclusive media engine, gpu-next HDR, shader hooks &amp; libass</span>
         </a>
         <a class="credit-card" href="https://catalog.nuvio.tv/" target="_blank" rel="noreferrer">
           <strong>Nuvio Ecosystem</strong>
