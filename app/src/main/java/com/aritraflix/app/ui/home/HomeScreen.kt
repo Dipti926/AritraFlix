@@ -1,13 +1,19 @@
 package com.aritraflix.app.ui.home
 
-import androidx.compose.animation.core.RepeatMode
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,9 +25,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,55 +37,74 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.aritraflix.app.data.local.PlaybackResumeStore
 import com.aritraflix.app.domain.model.CatalogItem
+import com.aritraflix.app.domain.model.CatalogRow
 import com.aritraflix.app.domain.model.MediaType
 import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.domain.model.WatchProgress
+import com.aritraflix.app.ui.components.AritraPosterImage
 import com.aritraflix.app.ui.components.BrandWordmark
 import com.aritraflix.app.ui.components.PosterCard
 import com.aritraflix.app.ui.profile.ProfileAvatar
-import com.aritraflix.app.ui.theme.ExpressiveColorPalette
-import com.aritraflix.app.ui.theme.ExpressiveDynamicTheme
-import com.aritraflix.app.ui.theme.LocalExpressiveColors
-import com.aritraflix.app.ui.theme.NetflixBg
-import com.aritraflix.app.ui.theme.NetflixTextSecondary
-import com.aritraflix.app.ui.theme.WarmGold
+import com.aritraflix.app.ui.theme.NetflixDesignSystem
+import com.aritraflix.app.ui.theme.NetflixHomeSkeleton
+import com.aritraflix.app.ui.theme.NetflixMonogramA
+import com.aritraflix.app.ui.theme.NetflixTop10Number
 import com.aritraflix.app.ui.theme.rememberAritraHaptics
+import com.aritraflix.app.ui.theme.rememberNetflixAmbientColor
+
+private enum class HomeFilterTab(val label: String) {
+    ALL("For You"),
+    SERIES("TV Shows"),
+    MOVIES("Movies")
+}
 
 @Composable
 fun HomeScreen(
@@ -86,1002 +113,965 @@ fun HomeScreen(
     onOpenItem: ((CatalogItem) -> Unit)? = null,
     onOpenProfile: (() -> Unit)? = null,
     onDirectResume: ((PlaybackRequest) -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val progressList by viewModel.continueWatching.collectAsStateWithLifecycle()
-    val resumeStates by viewModel.resumeStates.collectAsStateWithLifecycle()
+    val watchlistIds by viewModel.watchlistIds.collectAsStateWithLifecycle()
     val profileSummary by viewModel.profileSummary.collectAsStateWithLifecycle()
     val haptics = rememberAritraHaptics()
+    val context = LocalContext.current
 
-    val heroArtwork = state.heroItem?.backdropUrl ?: state.heroItem?.posterUrl
-    ExpressiveDynamicTheme(
-        artworkUrl = heroArtwork,
-        cacheKey = state.heroItem?.id
-    ) {
-        val expressive = LocalExpressiveColors.current
-        com.aritraflix.app.ui.components.AritraScreenContainer(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            when {
-                state.isLoading && state.rows.isEmpty() -> {
-                    HomeSkeleton()
+    var selectedTab by remember { mutableStateOf(HomeFilterTab.ALL) }
+    var selectedGenre by remember { mutableStateOf<String?>(null) }
+    var showCategoriesOverlay by remember { mutableStateOf(false) }
+
+    val listState = rememberLazyListState()
+    var prevIndex by remember { mutableIntStateOf(0) }
+    var prevOffset by remember { mutableIntStateOf(0) }
+    var pillsVisible by remember { mutableStateOf(true) }
+
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
+    }
+    // Track scroll direction smoothly for collapsing filter pill bar
+    val scrollKey = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+    remember(scrollKey) {
+        val (idx, off) = scrollKey
+        if (idx == 0 && off < 20) {
+            pillsVisible = true
+        } else if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 24)) {
+            pillsVisible = false
+        } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 24)) {
+            pillsVisible = true
+        }
+        prevIndex = idx
+        prevOffset = off
+        true
+    }
+
+    val allGenres = remember(state.rows) {
+        state.rows.asSequence()
+            .flatMap { it.items.asSequence() }
+            .flatMap { it.genres.asSequence() }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .toList()
+    }
+
+    val filteredRows = remember(state.rows, selectedTab, selectedGenre) {
+        state.rows.mapNotNull { row ->
+            val items = row.items.filter { item ->
+                val matchesTab = when (selectedTab) {
+                    HomeFilterTab.ALL -> true
+                    HomeFilterTab.SERIES -> item.type == MediaType.SERIES
+                    HomeFilterTab.MOVIES -> item.type == MediaType.MOVIE
                 }
-                else -> {
-                    val resumable = remember(progressList) {
-                        progressList.filter { it.progressFraction in 0.01f..0.96f }
-                    }
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 128.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // 1. Immersive Full-Bleed Hero Banner + Transparent Top Bar
-                        state.heroItem?.let { hero ->
-                            item(key = "hero") {
-                                ExpressiveHeroBanner(
-                                    hero = hero,
-                                    expressive = expressive,
-                                    profileAvatarId = profileSummary.second,
-                                    googlePhotoUrl = profileSummary.third,
-                                    onRefresh = {
-                                        haptics.lightTick()
-                                        viewModel.refresh()
-                                    },
-                                    onOpenProfile = onOpenProfile?.let { open ->
-                                        {
-                                            haptics.lightTick()
-                                            open()
-                                        }
-                                    },
-                                    onChipClick = { haptics.lightTick() },
-                                    onPlayClick = {
-                                        haptics.confirm()
-                                        if (onOpenItem != null) onOpenItem(hero)
-                                        else onQuickPlay(hero.type, hero.id, hero.addonUrl)
-                                    },
-                                    onMoreInfoClick = {
-                                        haptics.lightTick()
-                                        if (onOpenItem != null) onOpenItem(hero)
-                                        else onOpenDetail(hero.type, hero.id, hero.addonUrl)
-                                    }
-                                )
-                            }
-                        }
+                val matchesGenre = selectedGenre == null || item.genres.any { it.equals(selectedGenre, true) }
+                matchesTab && matchesGenre
+            }
+            if (items.isNotEmpty()) row.copy(items = items) else null
+        }
+    }
 
-                        // 2. Now Watching Section (direct 1-tap resume with glowing progress tracks)
-                        if (resumable.isNotEmpty()) {
-                            item(key = "continue") {
-                                NowWatchingSection(
-                                    items = resumable,
-                                    resumeStates = resumeStates,
-                                    expressive = expressive,
-                                    onResume = { entry ->
-                                        haptics.confirm()
-                                        val directReq = viewModel.buildDirectResumeRequest(entry)
-                                        if (directReq != null && onDirectResume != null) {
-                                            onDirectResume(directReq)
-                                        } else {
-                                            val cardItem = CatalogItem(
+    val activeHero = remember(state.heroItem, filteredRows, selectedTab, selectedGenre) {
+        if (selectedTab == HomeFilterTab.ALL && selectedGenre == null) {
+            state.heroItem ?: filteredRows.firstOrNull()?.items?.firstOrNull()
+        } else {
+            filteredRows.firstOrNull()?.items?.firstOrNull() ?: state.heroItem
+        }
+    }
+
+    val top10Items = remember(filteredRows) {
+        val explicit = filteredRows.firstOrNull {
+            it.title.contains("trend", true) || it.title.contains("top", true) || it.title.contains("popular", true)
+        }?.items
+        (explicit ?: filteredRows.flatMap { it.items })
+            .distinctBy { it.id }
+            .take(10)
+    }
+
+    val heroArtwork = activeHero?.posterUrl ?: activeHero?.backdropUrl
+    val targetAmbient = rememberNetflixAmbientColor(
+        artworkUrl = heroArtwork,
+        cacheKey = activeHero?.id,
+        fallback = Color(0xFF1F0A0C)
+    )
+    val animatedAmbient by animateColorAsState(
+        targetValue = targetAmbient,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "nfAmbientWash"
+    )
+    val topBarBg by animateColorAsState(
+        targetValue = if (isScrolled) NetflixDesignSystem.TopBarScrolled else Color.Transparent,
+        animationSpec = tween(220),
+        label = "nfTopBarBg"
+    )
+
+    val openItem: (CatalogItem) -> Unit = { item ->
+        if (onOpenItem != null) onOpenItem(item)
+        else onOpenDetail(item.type, item.id, item.addonUrl.ifBlank { null })
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NetflixDesignSystem.CanvasBlack)
+    ) {
+        // Dynamic Ambient Top Gradient Wash fading smoothly into pure #000000
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(620.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to animatedAmbient.copy(alpha = 0.92f),
+                        0.46f to animatedAmbient.copy(alpha = 0.42f),
+                        0.82f to NetflixDesignSystem.CanvasBlack.copy(alpha = 0.90f),
+                        1.0f to NetflixDesignSystem.CanvasBlack
+                    )
+                )
+        )
+
+        when {
+            state.isLoading && state.rows.isEmpty() -> {
+                NetflixHomeSkeleton()
+            }
+            else -> {
+                val resumable = remember(progressList) {
+                    progressList.filter { it.progressFraction in 0.01f..0.96f }
+                }
+
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = 112.dp, bottom = 84.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
+                    // 1. Modern Netflix Featured Billboard Poster Card (3:4, 14dp corners)
+                    activeHero?.let { hero ->
+                        item(key = "hero_billboard") {
+                            NetflixFeaturedBillboard(
+                                hero = hero,
+                                inMyList = hero.id in watchlistIds,
+                                onPlayClick = {
+                                    haptics.confirm()
+                                    if (onOpenItem != null) onOpenItem(hero)
+                                    else onQuickPlay(hero.type, hero.id, hero.addonUrl.ifBlank { null })
+                                },
+                                onToggleMyList = {
+                                    haptics.lightTick()
+                                    viewModel.toggleMyList(hero)
+                                },
+                                onCardClick = {
+                                    haptics.lightTick()
+                                    openItem(hero)
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 20.dp)
+                                    .padding(top = 4.dp, bottom = 20.dp)
+                            )
+                        }
+                    }
+
+                    // 2. Continue Watching for You
+                    if (resumable.isNotEmpty()) {
+                        item(key = "continue_watching") {
+                            NetflixContinueWatchingRow(
+                                items = resumable,
+                                onResume = { entry ->
+                                    haptics.confirm()
+                                    val directReq = viewModel.buildDirectResumeRequest(entry)
+                                    if (directReq != null && onDirectResume != null) {
+                                        onDirectResume(directReq)
+                                    } else {
+                                        openItem(
+                                            CatalogItem(
                                                 id = entry.mediaId,
                                                 type = entry.mediaType,
                                                 title = entry.title,
                                                 posterUrl = entry.posterUrl
                                             )
-                                            if (onOpenItem != null) onOpenItem(cardItem)
-                                            else onOpenDetail(entry.mediaType, entry.mediaId, null)
-                                        }
+                                        )
                                     }
-                                )
-                            }
-                        }
-
-                        // 3. Dynamic Catalog Carousels
-                        itemsIndexed(
-                            items = state.rows,
-                            key = { rIdx, row -> "${row.id}:$rIdx" }
-                        ) { _, row ->
-                            Column(modifier = Modifier.padding(top = 26.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(expressive.primary.copy(alpha = 0.85f))
+                                },
+                                onInfo = { entry ->
+                                    haptics.lightTick()
+                                    openItem(
+                                        CatalogItem(
+                                            id = entry.mediaId,
+                                            type = entry.mediaType,
+                                            title = entry.title,
+                                            posterUrl = entry.posterUrl
+                                        )
                                     )
-                                    Spacer(Modifier.width(10.dp))
+                                },
+                                onRemove = { entry ->
+                                    haptics.lightTick()
+                                    viewModel.dismissContinueWatching(entry)
+                                }
+                            )
+                        }
+                    }
+
+                    // 3. Top 10 Trending Today (Oversized hollow Canvas digits 1–10 + TOP 10 badge)
+                    if (top10Items.size >= 3) {
+                        item(key = "top_10_row") {
+                            NetflixTop10Row(
+                                title = "Top 10 Trending Today",
+                                items = top10Items,
+                                onItemClick = { item ->
+                                    haptics.lightTick()
+                                    openItem(item)
+                                }
+                            )
+                        }
+                    }
+
+                    // 4. Standard Netflix Horizontal Content Rows (tight 8dp spacing, 2:3 posters)
+                    itemsIndexed(
+                        items = filteredRows,
+                        key = { idx, row -> "${row.id}:$idx" }
+                    ) { rowIndex, row ->
+                        NetflixStandardCarouselRow(
+                            row = row,
+                            markFirstItemsRecent = rowIndex == 0,
+                            onItemClick = { item ->
+                                haptics.lightTick()
+                                openItem(item)
+                            }
+                        )
+                    }
+
+                    // Empty state (zero built-in add-ons policy)
+                    if (filteredRows.isEmpty() && !state.isLoading) {
+                        item(key = "empty_state") {
+                            Surface(
+                                color = NetflixDesignSystem.SurfaceDark,
+                                shape = NetflixDesignSystem.CardShape,
+                                border = BorderStroke(0.75.dp, NetflixDesignSystem.Hairline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 32.dp)
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(28.dp)
+                                ) {
+                                    BrandWordmark()
+                                    Spacer(Modifier.height(12.dp))
                                     Text(
-                                        text = row.title,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                        text = when {
+                                            selectedGenre != null || selectedTab != HomeFilterTab.ALL ->
+                                                "No titles match this filter yet."
+                                            else -> state.errorMessage
+                                                ?: "No catalogs yet. Open Add-ons to paste your own repository, add-on, or .cs3 URL."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = NetflixDesignSystem.TextSecondary,
+                                        textAlign = TextAlign.Center
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Surface(
-                                        color = expressive.surfaceContainerHigh,
-                                        shape = RoundedCornerShape(24.dp),
-                                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
-                                    ) {
-                                        Text(
-                                            text = row.addonName,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = NetflixTextSecondary,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    itemsIndexed(
-                                        items = row.items,
-                                        key = { iIdx, item -> "${row.id}:${item.id}:$iIdx" }
-                                    ) { _, item ->
-                                        PosterCard(
-                                            item = item,
-                                            onClick = {
-                                                haptics.lightTick()
-                                                if (onOpenItem != null) onOpenItem(item)
-                                                else onOpenDetail(item.type, item.id, item.addonUrl)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (state.rows.isEmpty() && !state.isLoading) {
-                            item(key = "empty") {
-                                Surface(
-                                    color = expressive.surfaceContainer,
-                                    shape = RoundedCornerShape(30.dp),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 40.dp)
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.padding(32.dp)
-                                    ) {
-                                        BrandWordmark()
-                                        Spacer(Modifier.height(14.dp))
-                                        Text(
-                                            text = state.errorMessage ?: "No catalogs available yet.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = NetflixTextSecondary
-                                        )
-                                        Spacer(Modifier.height(18.dp))
-                                        Button(
-                                            onClick = {
-                                                haptics.confirm()
+                                    Spacer(Modifier.height(18.dp))
+                                    Button(
+                                        onClick = {
+                                            haptics.confirm()
+                                            if (selectedGenre != null || selectedTab != HomeFilterTab.ALL) {
+                                                selectedTab = HomeFilterTab.ALL
+                                                selectedGenre = null
+                                            } else {
                                                 viewModel.refresh()
-                                            },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = expressive.primary,
-                                                contentColor = expressive.onPrimary
-                                            ),
-                                            shape = RoundedCornerShape(28.dp),
-                                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
-                                        ) {
-                                            Text("Retry", fontWeight = FontWeight.Bold)
-                                        }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = NetflixDesignSystem.Red,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = NetflixDesignSystem.ButtonShape,
+                                        contentPadding = PaddingValues(horizontal = 26.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = if (selectedGenre != null || selectedTab != HomeFilterTab.ALL) "Reset Filters" else "Retry",
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // Sticky Translucent Top Bar + Collapsing Filter Pill Row
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(topBarBg)
+                .statusBarsPadding()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(horizontal = 16.dp)
+            ) {
+                NetflixMonogramA(size = 26.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = if (selectedTab == HomeFilterTab.ALL) "For You" else selectedTab.label,
+                    color = NetflixDesignSystem.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = {
+                        haptics.lightTick()
+                        Toast.makeText(context, "Select a title & stream to play or cast externally", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(Icons.Rounded.Cast, "Cast", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                IconButton(
+                    onClick = {
+                        haptics.lightTick()
+                        onOpenSearch?.invoke()
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(Icons.Rounded.Search, "Search", tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+                if (onOpenProfile != null) {
+                    Spacer(Modifier.width(4.dp))
+                    ProfileAvatar(
+                        avatarId = profileSummary.second,
+                        googlePhotoUrl = profileSummary.third,
+                        size = 28.dp,
+                        borderColor = Color.White.copy(alpha = 0.25f),
+                        borderWidth = 1.dp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable {
+                                haptics.lightTick()
+                                onOpenProfile()
+                            }
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = pillsVisible,
+                enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 10.dp, top = 2.dp)
+                ) {
+                    NetflixFilterChip(
+                        label = "TV Shows",
+                        selected = selectedTab == HomeFilterTab.SERIES,
+                        onClick = {
+                            haptics.lightTick()
+                            selectedTab = if (selectedTab == HomeFilterTab.SERIES) HomeFilterTab.ALL else HomeFilterTab.SERIES
+                        }
+                    )
+                    NetflixFilterChip(
+                        label = "Movies",
+                        selected = selectedTab == HomeFilterTab.MOVIES,
+                        onClick = {
+                            haptics.lightTick()
+                            selectedTab = if (selectedTab == HomeFilterTab.MOVIES) HomeFilterTab.ALL else HomeFilterTab.MOVIES
+                        }
+                    )
+                    NetflixFilterChip(
+                        label = selectedGenre ?: "Categories",
+                        selected = selectedGenre != null,
+                        showDropdown = true,
+                        onClick = {
+                            haptics.lightTick()
+                            showCategoriesOverlay = true
+                        }
+                    )
+                }
+            }
+        }
+
+        // Full-Screen Dark Translucent Categories Overlay with Floating White X Button
+        AnimatedVisibility(
+            visible = showCategoriesOverlay,
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            NetflixCategoriesOverlay(
+                genres = allGenres,
+                selectedGenre = selectedGenre,
+                onSelectGenre = { genre ->
+                    haptics.lightTick()
+                    selectedGenre = genre
+                    showCategoriesOverlay = false
+                },
+                onClose = {
+                    haptics.lightTick()
+                    showCategoriesOverlay = false
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NetflixFilterChip(
+    label: String,
+    selected: Boolean,
+    showDropdown: Boolean = false,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (selected) Color.White else Color.Transparent,
+        contentColor = if (selected) Color.Black else Color.White,
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) Color.White else NetflixDesignSystem.ChipBorder
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
+            )
+            if (showDropdown) {
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ExpressiveHeroBanner(
+private fun NetflixFeaturedBillboard(
     hero: CatalogItem,
-    expressive: ExpressiveColorPalette,
-    profileAvatarId: String,
-    googlePhotoUrl: String?,
-    onRefresh: () -> Unit,
-    onOpenProfile: (() -> Unit)?,
-    onChipClick: () -> Unit,
+    inMyList: Boolean,
     onPlayClick: () -> Unit,
-    onMoreInfoClick: () -> Unit
+    onToggleMyList: () -> Unit,
+    onCardClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val playInteraction = remember { MutableInteractionSource() }
-    val playPressed by playInteraction.collectIsPressedAsState()
-    val playScale by animateFloatAsState(
-        targetValue = if (playPressed) 0.95f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "heroPlayScale"
+    val cardInteraction = remember { MutableInteractionSource() }
+    val cardPressed by cardInteraction.collectIsPressedAsState()
+    val cardScale by animateFloatAsState(
+        targetValue = if (cardPressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "billboardScale"
     )
 
-    val infoInteraction = remember { MutableInteractionSource() }
-    val infoPressed by infoInteraction.collectIsPressedAsState()
-    val infoScale by animateFloatAsState(
-        targetValue = if (infoPressed) 0.95f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "heroInfoScale"
-    )
-
-    Box(
-        modifier = Modifier
+    Surface(
+        color = NetflixDesignSystem.SurfaceDark,
+        shape = NetflixDesignSystem.BillboardShape,
+        border = BorderStroke(1.dp, NetflixDesignSystem.BillboardBorder),
+        shadowElevation = 14.dp,
+        modifier = modifier
             .fillMaxWidth()
-            .height(540.dp)
-    ) {
-        // Full-bleed hero artwork
-        com.aritraflix.app.ui.components.AritraPosterImage(
-            posterUrl = hero.backdropUrl ?: hero.posterUrl,
-            backdropUrl = hero.posterUrl,
-            mediaId = hero.id,
-            contentDescription = hero.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Multi-stop vertical fade into dynamic deep cinematic surface (#0C0C0F base)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.50f),
-                        0.28f to Color.Transparent,
-                        0.58f to expressive.background.copy(alpha = 0.38f),
-                        0.82f to expressive.background.copy(alpha = 0.86f),
-                        1.0f to expressive.background
-                    )
-                )
-        )
-
-        // GPU-friendly soft ambient radial glow behind the lower-center title & Play button
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to expressive.primary.copy(alpha = 0.20f),
-                            0.45f to expressive.primary.copy(alpha = 0.08f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(x = 420f, y = 1120f),
-                        radius = 780f
-                    )
-                )
-        )
-
-        // Transparent top bar over hero
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-        ) {
-            BrandWordmark()
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.38f),
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                if (onOpenProfile != null) {
-                    Box(contentAlignment = Alignment.Center) {
-                        // Subtle tonal ambient ring glow around avatar
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .background(
-                                    Brush.radialGradient(
-                                        listOf(
-                                            expressive.primary.copy(alpha = 0.18f),
-                                            Color.Transparent
-                                        )
-                                    ),
-                                    shape = CircleShape
-                                )
-                        )
-                        ProfileAvatar(
-                            avatarId = profileAvatarId,
-                            googlePhotoUrl = googlePhotoUrl,
-                            size = 42.dp,
-                            borderColor = expressive.primary.copy(alpha = 0.42f),
-                            borderWidth = 1.5.dp,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenProfile)
-                        )
-                    }
-                }
+            .aspectRatio(3f / 4f)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
             }
-        }
-
-        // Bottom hero content block
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 22.dp)
-        ) {
-            // Title logo with soft ambient glow behind it
-            Box(contentAlignment = Alignment.CenterStart) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .offset(y = 6.dp)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    expressive.primary.copy(alpha = 0.16f),
-                                    Color.Transparent
-                                )
-                            )
+            .clip(NetflixDesignSystem.BillboardShape)
+            .clickable(interactionSource = cardInteraction, indication = null, onClick = onCardClick)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AritraPosterImage(
+                posterUrl = hero.posterUrl ?: hero.backdropUrl,
+                backdropUrl = hero.backdropUrl,
+                mediaId = hero.id,
+                contentDescription = hero.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Bottom dark vignette for crisp title & buttons
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.08f),
+                            0.48f to Color.Transparent,
+                            0.74f to Color.Black.copy(alpha = 0.68f),
+                            1.0f to Color.Black.copy(alpha = 0.94f)
                         )
-                )
+                    )
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            ) {
                 if (!hero.logoUrl.isNullOrBlank()) {
                     AsyncImage(
                         model = hero.logoUrl,
                         contentDescription = hero.title,
                         contentScale = ContentScale.Fit,
-                        alignment = Alignment.CenterStart,
                         modifier = Modifier
                             .fillMaxWidth(0.76f)
-                            .height(74.dp)
+                            .height(64.dp)
                     )
                 } else {
                     Text(
                         text = hero.title,
                         style = MaterialTheme.typography.displaySmall.copy(
-                            fontSize = 34.sp,
-                            lineHeight = 38.sp,
-                            letterSpacing = (-1.0).sp
+                            fontSize = 28.sp,
+                            lineHeight = 32.sp,
+                            letterSpacing = (-0.6).sp
                         ),
                         color = Color.White,
+                        textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Horizontal scrollable pill metadata chips
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                hero.year?.let { year ->
-                    item(key = "meta_year") {
-                        ExpressiveMetadataChip(
-                            label = "$year",
-                            containerColor = expressive.surfaceContainerHigh.copy(alpha = 0.80f),
-                            onClick = onChipClick
-                        )
-                    }
+                Spacer(Modifier.height(8.dp))
+                val tags = hero.genres.take(3).ifEmpty {
+                    listOfNotNull(hero.type.displayLabel, hero.year?.toString())
                 }
-                item(key = "meta_type") {
-                    ExpressiveMetadataChip(
-                        label = hero.type.displayLabel,
-                        containerColor = expressive.surfaceContainerHigh.copy(alpha = 0.80f),
-                        onClick = onChipClick
-                    )
-                }
-                hero.rating?.takeIf { it > 0 }?.let { rating ->
-                    item(key = "meta_rating") {
-                        ExpressiveMetadataChip(
-                            label = String.format("%.1f", rating),
-                            containerColor = expressive.ratingGold.copy(alpha = 0.16f),
-                            borderColor = expressive.ratingGold.copy(alpha = 0.40f),
-                            contentColor = expressive.ratingGold,
-                            showStar = true,
-                            onClick = onChipClick
-                        )
-                    }
-                }
-                hero.genres.take(3).forEachIndexed { idx, genre ->
-                    item(key = "meta_genre_$idx") {
-                        ExpressiveMetadataChip(
-                            label = genre,
-                            containerColor = expressive.surfaceContainer.copy(alpha = 0.78f),
-                            onClick = onChipClick
-                        )
-                    }
-                }
-            }
-
-            if (hero.description.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
                 Text(
-                    text = hero.description,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
-                    color = Color.White.copy(alpha = 0.84f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = tags.joinToString("  •  "),
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            // Prominent side-by-side Play (with soft radial glow) & More Info buttons
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    // GPU-friendly soft outer glow behind primary Play button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(62.dp)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        expressive.primary.copy(alpha = if (playPressed) 0.28f else 0.20f),
-                                        Color.Transparent
-                                    )
-                                ),
-                                shape = RoundedCornerShape(32.dp)
-                            )
-                    )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    // Left: Solid White Play Button (4dp corners)
                     Button(
                         onClick = onPlayClick,
-                        interactionSource = playInteraction,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = expressive.primary,
-                            contentColor = expressive.onPrimary
+                            containerColor = Color.White,
+                            contentColor = Color.Black
                         ),
-                        shape = RoundedCornerShape(28.dp),
-                        elevation = ButtonDefaults.buttonElevation(
-                            defaultElevation = 4.dp,
-                            pressedElevation = 1.dp
+                        shape = NetflixDesignSystem.ButtonShape,
+                        contentPadding = PaddingValues(vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Play", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    // Right: Translucent #333333 My List Button with animated +/✓ morph
+                    Button(
+                        onClick = onToggleMyList,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NetflixDesignSystem.SecondaryCta,
+                            contentColor = Color.White
                         ),
-                        contentPadding = PaddingValues(vertical = 14.dp),
+                        shape = NetflixDesignSystem.ButtonShape,
+                        contentPadding = PaddingValues(vertical = 10.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                scaleX = playScale
-                                scaleY = playScale
-                            }
+                            .weight(1f)
+                            .height(42.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Play",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                            letterSpacing = 0.2.sp
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onMoreInfoClick,
-                    interactionSource = infoInteraction,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = expressive.surfaceContainerHigh.copy(alpha = 0.68f),
-                        contentColor = Color.White
-                    ),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                    shape = RoundedCornerShape(28.dp),
-                    contentPadding = PaddingValues(vertical = 14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer {
-                            scaleX = infoScale
-                            scaleY = infoScale
-                        }
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "More Info",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        letterSpacing = 0.1.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NowWatchingSection(
-    items: List<WatchProgress>,
-    resumeStates: Map<String, com.aritraflix.app.domain.model.PlaybackResumeState>,
-    expressive: ExpressiveColorPalette,
-    onResume: (WatchProgress) -> Unit
-) {
-    Surface(
-        color = expressive.surfaceContainer,
-        shape = RoundedCornerShape(30.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-        shadowElevation = 8.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(top = 12.dp)
-    ) {
-        Box(
-            modifier = Modifier.background(
-                Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to expressive.primary.copy(alpha = 0.12f),
-                        0.65f to Color.Transparent
-                    ),
-                    center = Offset(120f, 60f),
-                    radius = 540f
-                )
-            )
-        ) {
-            Column(modifier = Modifier.padding(vertical = 18.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 14.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Small glowing vertical primary-colored accent bar
-                        Box(contentAlignment = Alignment.Center) {
-                            Box(
-                                modifier = Modifier
-                                    .width(16.dp)
-                                    .height(30.dp)
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(
-                                                expressive.primary.copy(alpha = 0.22f),
-                                                Color.Transparent
-                                            )
-                                        ),
-                                        shape = RoundedCornerShape(50)
-                                    )
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(4.5.dp)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(expressive.primary)
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Now Watching",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White
-                        )
-                    }
-                    Surface(
-                        color = expressive.primary.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, expressive.primary.copy(alpha = 0.34f))
-                    ) {
-                        Text(
-                            text = "Tap to resume",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    itemsIndexed(
-                        items = items,
-                        key = { idx, entry -> "${entry.mediaId}:${entry.episodeId.orEmpty()}:$idx" }
-                    ) { _, entry ->
-                        val savedState = resumeStates[
-                            PlaybackResumeStore.keyFor(entry.mediaId, entry.episodeId)
-                        ]
-                        NowWatchingCard(
-                            entry = entry,
-                            episodeLabel = savedState?.subtitle?.substringBefore("·")?.trim(),
-                            hasSavedStream = savedState?.stream != null,
-                            expressive = expressive,
-                            onClick = { onResume(entry) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NowWatchingCard(
-    entry: WatchProgress,
-    episodeLabel: String?,
-    hasSavedStream: Boolean,
-    expressive: ExpressiveColorPalette,
-    onClick: () -> Unit
-) {
-    val pct = (entry.progressFraction * 100f).toInt().coerceIn(1, 99)
-    val animatedProgress by animateFloatAsState(
-        targetValue = entry.progressFraction.coerceIn(0.03f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "watchProgress"
-    )
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "resumeCardScale"
-    )
-
-    Column(
-        modifier = Modifier
-            .width(158.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(28.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
-    ) {
-        Surface(
-            color = expressive.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
-            shadowElevation = if (pressed) 2.dp else 8.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (pressed) expressive.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.09f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(222.dp)
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                com.aritraflix.app.ui.components.AritraPosterImage(
-                    posterUrl = entry.posterUrl,
-                    mediaId = entry.mediaId,
-                    contentDescription = entry.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                // Soft vignette for contrast
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.28f),
-                                0.52f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = 0.78f)
-                            )
-                        )
-                )
-                // Top-left % watched tonal pill
-                Surface(
-                    color = Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, expressive.primary.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                ) {
-                    Text(
-                        text = "$pct%",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                    )
-                }
-                // Centered play icon with subtle ambient glow
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.align(Alignment.Center)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        expressive.primary.copy(alpha = 0.20f),
-                                        Color.Transparent
-                                    )
-                                ),
-                                shape = CircleShape
-                            )
-                    )
-                    Surface(
-                        color = Color.Black.copy(alpha = 0.56f),
-                        shape = CircleShape,
-                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Resume",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                    }
-                }
-                // Dynamic progress indicator with gentle glowing track along the bottom
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(14.dp)
-                ) {
-                    // Subtle glow halo along the active progress portion
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth(animatedProgress)
-                            .height(12.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        expressive.primary.copy(alpha = 0.22f)
-                                    )
+                        AnimatedContent(
+                            targetState = inMyList,
+                            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                            label = "myListIconMorph"
+                        ) { added ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (added) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                            )
-                    )
-                    // Base track
+                                Spacer(Modifier.width(5.dp))
+                                Text("My List", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetflixContinueWatchingRow(
+    items: List<WatchProgress>,
+    onResume: (WatchProgress) -> Unit,
+    onInfo: (WatchProgress) -> Unit,
+    onRemove: (WatchProgress) -> Unit
+) {
+    Column(modifier = Modifier.padding(top = 8.dp, bottom = 18.dp)) {
+        Text(
+            text = "Continue Watching for You",
+            color = NetflixDesignSystem.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(
+                items = items,
+                key = { idx, e -> "cw:${e.mediaId}:${e.episodeId.orEmpty()}:$idx" }
+            ) { _, entry ->
+                var menuOpen by remember { mutableStateOf(false) }
+                Column(
+                    modifier = Modifier
+                        .width(114.dp)
+                        .clip(NetflixDesignSystem.PosterShape)
+                ) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .height(4.5.dp)
-                            .background(Color.White.copy(alpha = 0.22f))
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                            .background(NetflixDesignSystem.SurfaceDark)
+                            .clickable { onResume(entry) }
                     ) {
-                        // Active dynamic accent progress bar
+                        AritraPosterImage(
+                            posterUrl = entry.posterUrl,
+                            mediaId = entry.mediaId,
+                            contentDescription = entry.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Subtle center play circle (1.5dp white ring)
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.52f),
+                            shape = CircleShape,
+                            border = BorderStroke(1.5.dp, Color.White),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Resume",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                        // Razor-thin #E50914 progress bar flush across bottom edge
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(animatedProgress)
-                                .height(4.5.dp)
-                                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-                                .background(expressive.primary)
-                        )
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(Color.White.copy(alpha = 0.30f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(entry.progressFraction.coerceIn(0.03f, 1f))
+                                    .height(3.dp)
+                                    .background(NetflixDesignSystem.Red)
+                            )
+                        }
+                    }
+                    // #181818 bottom strip with (i) Info and ⋮ Quick Options
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .background(
+                                NetflixDesignSystem.SurfaceElevated,
+                                RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp)
+                            )
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        IconButton(
+                            onClick = { onInfo(entry) },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "Info",
+                                tint = NetflixDesignSystem.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { menuOpen = true },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More options",
+                                    tint = NetflixDesignSystem.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                                containerColor = NetflixDesignSystem.ControlCharcoal
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Resume", color = Color.White) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onResume(entry)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Details", color = Color.White) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onInfo(entry)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Remove from Continue Watching", color = Color(0xFFFF8A80)) },
+                                    onClick = {
+                                        menuOpen = false
+                                        onRemove(entry)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(9.dp))
-        Text(
-            text = entry.title,
-            color = Color.White,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Text(
-            text = buildString {
-                if (!episodeLabel.isNullOrBlank()) append(episodeLabel).append(" · ")
-                append("$pct% watched")
-                if (hasSavedStream) append(" · Instant")
-            },
-            color = NetflixTextSecondary,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
     }
 }
 
 @Composable
-private fun ExpressiveMetadataChip(
-    label: String,
-    containerColor: Color,
-    borderColor: Color = Color.White.copy(alpha = 0.14f),
-    contentColor: Color = Color.White,
-    showStar: Boolean = false,
-    onClick: () -> Unit
+private fun NetflixTop10Row(
+    title: String,
+    items: List<CatalogItem>,
+    onItemClick: (CatalogItem) -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "chipScale"
-    )
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(0.75.dp, borderColor),
-        modifier = Modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+    Column(modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)) {
+        Text(
+            text = title,
+            color = NetflixDesignSystem.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (showStar) {
-                Icon(
-                    imageVector = Icons.Rounded.Star,
-                    contentDescription = null,
-                    tint = WarmGold,
-                    modifier = Modifier.size(13.dp)
+            itemsIndexed(
+                items = items,
+                key = { idx, item -> "top10:${item.id}:$idx" }
+            ) { idx, item ->
+                val rank = idx + 1
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.96f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                    label = "top10Scale"
                 )
+                Box(
+                    modifier = Modifier
+                        .height(152.dp)
+                        .width(if (rank >= 10) 168.dp else 148.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clickable(interactionSource = interaction, indication = null) {
+                            onItemClick(item)
+                        }
+                ) {
+                    NetflixTop10Number(
+                        rank = rank,
+                        heightDp = 128.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = if (rank >= 10) (-2).dp else 0.dp, y = 4.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(102.dp)
+                            .height(150.dp)
+                            .clip(NetflixDesignSystem.PosterShape)
+                            .background(NetflixDesignSystem.SurfaceDark)
+                    ) {
+                        AritraPosterImage(
+                            posterUrl = item.posterUrl,
+                            backdropUrl = item.backdropUrl,
+                            mediaId = item.id,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Crisp red TOP 10 corner badge
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .background(
+                                    NetflixDesignSystem.Red,
+                                    RoundedCornerShape(bottomStart = 4.dp)
+                                )
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Text("TOP", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Black, lineHeight = 8.sp)
+                            Text("10", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, lineHeight = 10.sp)
+                        }
+                    }
+                }
             }
-            Text(
-                text = label,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
 
 @Composable
-private fun HomeSkeleton() {
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.48f,
-        targetValue = 0.86f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(950),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "skeletonAlpha"
-    )
-    val shimmer = Color(0xFF1A1A22)
+private fun NetflixStandardCarouselRow(
+    row: CatalogRow,
+    markFirstItemsRecent: Boolean,
+    onItemClick: (CatalogItem) -> Unit
+) {
+    Column(modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)) {
+        Text(
+            text = row.title,
+            color = NetflixDesignSystem.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(
+                items = row.items,
+                key = { idx, item -> "${row.id}:${item.id}:$idx" }
+            ) { idx, item ->
+                PosterCard(
+                    item = item,
+                    recentlyAdded = markFirstItemsRecent && idx < 3,
+                    showTitle = false,
+                    showRatingBadge = false,
+                    onClick = { onItemClick(item) }
+                )
+            }
+        }
+    }
+}
 
-    Column(
+@Composable
+private fun NetflixCategoriesOverlay(
+    genres: List<String>,
+    selectedGenre: String?,
+    onSelectGenre: (String?) -> Unit,
+    onClose: () -> Unit
+) {
+    val entries = remember(genres) {
+        if (genres.isNotEmpty()) genres else listOf(
+            "Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary",
+            "Drama", "Family", "Fantasy", "Horror", "Mystery", "Romance", "Sci-Fi", "Thriller"
+        )
+    }
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NetflixBg)
-            .graphicsLayer { this.alpha = alpha }
+            .background(NetflixDesignSystem.CategoryOverlayBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose
+            )
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(500.dp)
-                .background(shimmer)
+        LazyColumn(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(top = 84.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
-            ) {
-                BrandWordmark()
+            item(key = "cat_all") {
+                Text(
+                    text = "All Categories",
+                    color = if (selectedGenre == null) Color.White else NetflixDesignSystem.TextSecondary,
+                    fontSize = if (selectedGenre == null) 22.sp else 18.sp,
+                    fontWeight = if (selectedGenre == null) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.clickable { onSelectGenre(null) }
+                )
             }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(20.dp)
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.62f)
-                        .height(34.dp)
-                        .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            items(entries, key = { it }) { genre ->
+                val isSelected = selectedGenre.equals(genre, true)
+                Text(
+                    text = genre,
+                    color = if (isSelected) Color.White else NetflixDesignSystem.TextSecondary,
+                    fontSize = if (isSelected) 22.sp else 18.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.clickable { onSelectGenre(genre) }
                 )
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.84f)
-                        .height(14.dp)
-                        .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(28.dp))
-                    )
-                }
             }
         }
 
-        repeat(2) {
-            Column(modifier = Modifier.padding(top = 26.dp)) {
-                Box(
-                    Modifier
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .width(170.dp)
-                        .height(22.dp)
-                        .background(shimmer, RoundedCornerShape(10.dp))
+        // Floating white circular X close button at bottom center
+        Surface(
+            color = Color.White,
+            shape = CircleShape,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 26.dp)
+                .size(52.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClose)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close categories",
+                    tint = Color.Black,
+                    modifier = Modifier.size(26.dp)
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                ) {
-                    repeat(3) {
-                        Box(
-                            Modifier
-                                .width(152.dp)
-                                .height(228.dp)
-                                .background(shimmer, RoundedCornerShape(28.dp))
-                        )
-                    }
-                }
             }
         }
     }

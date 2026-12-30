@@ -1189,6 +1189,16 @@ class MpvPlayerController(
         }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        if (isReleased) return
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        callQueue.post("setSpeed") {
+            if (!isReleased && mpvReady && activeMpvOwner === this) {
+                MPVLib.setPropertyDouble("speed", clamped.toDouble())
+            }
+        }
+    }
+
     fun setVideoScaleMode(mode: VideoScaleMode) {
         if (isReleased) return
         videoScaleMode = mode

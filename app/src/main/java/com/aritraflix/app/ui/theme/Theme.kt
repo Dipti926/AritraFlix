@@ -72,6 +72,43 @@ private val AritraFlixTypography = Typography(
     labelSmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 )
 
+private val NetflixClassicShapes = Shapes(
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = RoundedCornerShape(14.dp),
+    extraLarge = RoundedCornerShape(14.dp)
+)
+
+private val NetflixClassicTypography = Typography(
+    displaySmall = TextStyle(
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = (-0.5).sp
+    ),
+    headlineMedium = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp
+    ),
+    titleLarge = TextStyle(
+        fontSize = 19.sp,
+        lineHeight = 23.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.2).sp
+    ),
+    titleMedium = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    bodyMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+)
+
 private val AritraFlixShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
@@ -81,7 +118,7 @@ private val AritraFlixShapes = Shapes(
 
 @Composable
 fun AritraFlixTheme(
-    themeMode: AppThemeMode = AppThemeMode.MATERIAL_EXPRESSIVE,
+    themeMode: AppThemeMode = AppThemeMode.NETFLIX_CLASSIC,
     artworkSeedArgb: Int? = null,
     content: @Composable () -> Unit
 ) {
@@ -159,10 +196,11 @@ fun AritraFlixTheme(
         LocalAritraTheme provides animatedTokens,
         LocalExpressiveColors provides expressive
     ) {
+        val isNetflix = themeMode == AppThemeMode.NETFLIX_CLASSIC
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = AritraFlixTypography,
-            shapes = AritraFlixShapes
+            typography = if (isNetflix) NetflixClassicTypography else AritraFlixTypography,
+            shapes = if (isNetflix) NetflixClassicShapes else AritraFlixShapes
         ) {
             CompositionLocalProvider(
                 LocalContentColor provides colorScheme.onSurface,

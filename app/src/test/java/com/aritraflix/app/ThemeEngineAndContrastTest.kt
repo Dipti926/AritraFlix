@@ -53,8 +53,8 @@ class ThemeEngineAndContrastTest {
     }
 
     @Test
-    fun allSevenThemeModesProduceWcagLegibleTokensAndColorSchemes() {
-        assertEquals(7, AppThemeMode.entries.size)
+    fun allThemeModesProduceWcagLegibleTokensAndColorSchemes() {
+        assertEquals(8, AppThemeMode.entries.size)
         AppThemeMode.entries.forEach { mode ->
             val seed = if (mode == AppThemeMode.DYNAMIC_SCREEN || mode == AppThemeMode.SOFT_BLUR) {
                 0xFF1E88E5.toInt()
@@ -93,6 +93,13 @@ class ThemeEngineAndContrastTest {
 
     @Test
     fun individualThemesHaveDistinctVisualCharacteristics() {
+        val netflix = resolveThemeTokens(AppThemeMode.NETFLIX_CLASSIC)
+        assertEquals(Color(0xFF000000), netflix.background)
+        assertEquals(Color(0xFF141414), netflix.surface)
+        assertEquals(NetflixRed, netflix.primary)
+        assertEquals(Color(0xFFFFFFFF), netflix.onPrimary)
+        assertEquals(4f, netflix.pillCornerRadiusDp, 0.01f)
+
         val expressive = resolveThemeTokens(AppThemeMode.MATERIAL_EXPRESSIVE)
         assertEquals(NetflixRed, expressive.primary)
 

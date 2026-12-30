@@ -150,8 +150,8 @@ class PreferencesStore @Inject constructor(
 
     val appThemeModeFlow: Flow<AppThemeMode> = context.aritraSettingsStore.data.map { prefs ->
         runCatching {
-            AppThemeMode.valueOf(prefs[appThemeModeKey] ?: AppThemeMode.MATERIAL_EXPRESSIVE.name)
-        }.getOrDefault(AppThemeMode.MATERIAL_EXPRESSIVE)
+            AppThemeMode.valueOf(prefs[appThemeModeKey] ?: AppThemeMode.NETFLIX_CLASSIC.name)
+        }.getOrDefault(AppThemeMode.NETFLIX_CLASSIC)
     }
 
     val settingsUpdatedAtFlow: Flow<Long> = context.aritraSettingsStore.data.map { prefs ->
@@ -172,8 +172,8 @@ class PreferencesStore @Inject constructor(
 
     val settingsFlow: Flow<AppSettings> = context.aritraSettingsStore.data.map { prefs ->
         val appThemeMode = runCatching {
-            AppThemeMode.valueOf(prefs[appThemeModeKey] ?: AppThemeMode.MATERIAL_EXPRESSIVE.name)
-        }.getOrDefault(AppThemeMode.MATERIAL_EXPRESSIVE)
+            AppThemeMode.valueOf(prefs[appThemeModeKey] ?: AppThemeMode.NETFLIX_CLASSIC.name)
+        }.getOrDefault(AppThemeMode.NETFLIX_CLASSIC)
 
         val decoder = runCatching {
             DecoderMode.valueOf(prefs[decoderModeKey] ?: DecoderMode.AUTO.name)

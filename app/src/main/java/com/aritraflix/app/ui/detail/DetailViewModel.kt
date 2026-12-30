@@ -326,7 +326,8 @@ class DetailViewModel @Inject constructor(
 
     fun requestPlay(
         episode: Episode?,
-        onLaunchPlayer: (PlaybackRequest) -> Unit
+        onLaunchPlayer: (PlaybackRequest) -> Unit,
+        forceManual: Boolean = false
     ) {
         val details = _uiState.value.details ?: return
         val targetStreamId = resolveStreamLookupId(details, episode)
@@ -349,7 +350,7 @@ class DetailViewModel @Inject constructor(
 
         streamSearchJob = viewModelScope.launch(Dispatchers.IO) {
             val currentSettings = preferencesStore.settingsFlow.first()
-            val mode = currentSettings.streamSelectionMode
+            val mode = if (forceManual) StreamSelectionMode.MANUAL else currentSettings.streamSelectionMode
             val allowP2p = currentSettings.p2pEnabled
             val preferredQuality = currentSettings.defaultStreamQuality
             val cached = addonRepository.getCachedStreams(details.type, targetStreamId)

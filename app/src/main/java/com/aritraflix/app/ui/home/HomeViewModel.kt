@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -94,14 +95,61 @@ class HomeViewModel @Inject constructor(
     }
 
     private val _remoteProgress = MutableStateFlow<List<WatchProgress>>(emptyList())
+    private val _hiddenContinueKeys = MutableStateFlow<Set<String>>(emptySet())
+
+    val watchlistIds: StateFlow<Set<String>> = libraryRepository.observePlaylists()
+        .combine(MutableStateFlow(Unit)) { playlists, _ ->
+            val defaultList = playlists.firstOrNull { it.isDefault } ?: playlists.firstOrNull()
+            defaultList?.items?.map { it.mediaId }?.toSet().orEmpty()
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun toggleMyList(item: CatalogItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                libraryRepository.ensureDefaultWatchlistSeeded()
+                val playlists = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                    libraryRepository.observePlaylists().first { it.isNotEmpty() }
+                }.orEmpty()
+                val target = playlists.firstOrNull { it.isDefault } ?: playlists.firstOrNull() ?: return@runCatching
+                val alreadyIn = target.items.any { it.mediaId == item.id }
+                if (alreadyIn) {
+                    libraryRepository.removeItemFromPlaylist(target.id, item.id)
+                } else {
+                    libraryRepository.addItemToPlaylist(
+                        target.id,
+                        com.aritraflix.app.domain.model.PlaylistItem(
+                            playlistId = target.id,
+                            mediaId = item.id,
+                            mediaType = item.type,
+                            title = item.title,
+                            posterUrl = item.posterUrl,
+                            backdropUrl = item.backdropUrl,
+                            year = item.year,
+                            rating = item.rating,
+                            genres = item.genres,
+                            imdbId = item.id.takeIf { it.startsWith("tt", ignoreCase = true) }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissContinueWatching(entry: WatchProgress) {
+        val key = "${entry.mediaId}:${entry.episodeId.orEmpty()}"
+        _hiddenContinueKeys.value = _hiddenContinueKeys.value + key
+    }
 
     val continueWatching: StateFlow<List<WatchProgress>> =
         combine(
             watchHistoryRepository.observeAllProgress(),
             _remoteProgress,
-            preferencesStore.settingsFlow
-        ) { local, remote, settings ->
-            when (settings.watchProgressSource) {
+            preferencesStore.settingsFlow,
+            _hiddenContinueKeys
+        ) { local, remote, settings, hidden ->
+            val combined = when (settings.watchProgressSource) {
                 WatchProgressSource.NUVIO_SYNC -> local
                 WatchProgressSource.TRAKT, WatchProgressSource.SIMKL -> {
                     val merged = LinkedHashMap<String, WatchProgress>()
@@ -122,6 +170,7 @@ class HomeViewModel @Inject constructor(
                     merged.values.toList()
                 }
             }
+            combined.filterNot { "${it.mediaId}:${it.episodeId.orEmpty()}" in hidden }
         }
             .flowOn(Dispatchers.IO)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

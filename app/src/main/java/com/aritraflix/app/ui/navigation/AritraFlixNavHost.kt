@@ -1,13 +1,15 @@
 package com.aritraflix.app.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,17 +27,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,8 +54,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +63,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.aritraflix.app.domain.model.AppThemeMode
 import com.aritraflix.app.domain.model.MediaType
 import com.aritraflix.app.domain.model.PlaybackRequest
 import com.aritraflix.app.ui.addons.AddonsScreen
@@ -64,21 +74,25 @@ import com.aritraflix.app.ui.player.PlaybackSessionHolder
 import com.aritraflix.app.ui.player.PlayerScreen
 import com.aritraflix.app.ui.search.SearchScreen
 import com.aritraflix.app.ui.settings.SettingsScreen
-import com.aritraflix.app.ui.theme.FloatingNavBg
-import com.aritraflix.app.ui.theme.GlassBorder
-import com.aritraflix.app.ui.theme.NetflixBg
-import com.aritraflix.app.ui.theme.NetflixRed
-import com.aritraflix.app.ui.theme.NetflixTextSecondary
+import com.aritraflix.app.ui.theme.AritraNetflixSplashOverlay
+import com.aritraflix.app.ui.theme.LocalAritraTheme
+import com.aritraflix.app.ui.theme.NetflixDesignSystem
+import com.aritraflix.app.ui.theme.rememberAritraHaptics
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-private enum class BottomTab(val route: String, val label: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Rounded.Home),
-    SEARCH("search", "Search", Icons.Rounded.Search),
-    LIBRARY("library", "Library", Icons.Rounded.VideoLibrary),
-    ADDONS("addons", "Add-ons", Icons.Rounded.Extension),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings)
+private enum class BottomTab(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    SEARCH("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search),
+    LIBRARY("library", "My Hub", Icons.Rounded.Person, Icons.Outlined.Person),
+    ADDONS("addons", "Add-ons", Icons.Rounded.Extension, Icons.Outlined.Extension),
+    SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
 }
 
 @Composable
@@ -90,6 +104,21 @@ fun AritraFlixNavHost(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val showBottomBar = BottomTab.entries.any { it.route == currentRoute }
+    val tokens = LocalAritraTheme.current
+    val isNetflix = tokens.mode == AppThemeMode.NETFLIX_CLASSIC
+
+    // Cold-start ~850ms pure Canvas glowing red 'A' ribbon-zoom reveal (non-blocking).
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    val navigateToTab: (BottomTab) -> Unit = { tab ->
+        if (currentRoute != tab.route) {
+            navController.navigate(tab.route) {
+                popUpTo(BottomTab.HOME.route) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     val openDetail: (MediaType, String, String?) -> Unit = { type, id, addonUrl ->
         val encId = URLEncoder.encode(id, StandardCharsets.UTF_8.name())
@@ -107,15 +136,9 @@ fun AritraFlixNavHost(
         navController.navigate("player")
     }
 
-    val openProfile: () -> Unit = {
-        navController.navigate("profile")
-    }
+    val openProfile: () -> Unit = { navController.navigate("profile") }
+    val openPlayback: () -> Unit = { navController.navigate("playback_settings") }
 
-    val openPlayback: () -> Unit = {
-        navController.navigate("playback_settings")
-    }
-
-    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -124,16 +147,10 @@ fun AritraFlixNavHost(
         NavHost(
             navController = navController,
             startDestination = BottomTab.HOME.route,
-            // Ultra-snappy Material 3 Expressive transitions
-            enterTransition = {
-                fadeIn(animationSpec = tween(120)) + scaleIn(
-                    initialScale = 0.97f,
-                    animationSpec = tween(140)
-                )
-            },
-            exitTransition = { fadeOut(animationSpec = tween(90)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(100)) },
-            popExitTransition = { fadeOut(animationSpec = tween(80)) },
+            enterTransition = { fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) },
+            exitTransition = { fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) },
+            popExitTransition = { fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing)) },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(BottomTab.HOME.route) {
@@ -142,7 +159,8 @@ fun AritraFlixNavHost(
                     onQuickPlay = { type, id, addonUrl -> openDetail(type, id, addonUrl) },
                     onOpenItem = openDetailItem,
                     onOpenProfile = openProfile,
-                    onDirectResume = openPlayer
+                    onDirectResume = openPlayer,
+                    onOpenSearch = { navigateToTab(BottomTab.SEARCH) }
                 )
             }
             composable(BottomTab.SEARCH.route) {
@@ -166,12 +184,32 @@ fun AritraFlixNavHost(
                     onOpenPlayback = openPlayback
                 )
             }
-            composable("profile") {
+            composable(
+                route = "profile",
+                enterTransition = {
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 12 } +
+                        fadeIn(tween(240, easing = FastOutSlowInEasing))
+                },
+                popExitTransition = {
+                    slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 12 } +
+                        fadeOut(tween(180))
+                }
+            ) {
                 com.aritraflix.app.ui.profile.ProfileScreen(
                     onBack = { navController.popBackStack() }
                 )
             }
-            composable("playback_settings") {
+            composable(
+                route = "playback_settings",
+                enterTransition = {
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 12 } +
+                        fadeIn(tween(240, easing = FastOutSlowInEasing))
+                },
+                popExitTransition = {
+                    slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 12 } +
+                        fadeOut(tween(180))
+                }
+            ) {
                 com.aritraflix.app.ui.settings.PlaybackSettingsScreen(
                     onBack = { navController.popBackStack() }
                 )
@@ -182,7 +220,17 @@ fun AritraFlixNavHost(
                     navArgument("type") { type = NavType.StringType },
                     navArgument("id") { type = NavType.StringType },
                     navArgument("addon") { type = NavType.StringType; defaultValue = "" }
-                )
+                ),
+                enterTransition = {
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 10 } +
+                        fadeIn(tween(260, easing = FastOutSlowInEasing))
+                },
+                exitTransition = { fadeOut(tween(140)) },
+                popEnterTransition = { fadeIn(tween(180)) },
+                popExitTransition = {
+                    slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 10 } +
+                        fadeOut(tween(180))
+                }
             ) { entry ->
                 val type = MediaType.fromApi(entry.arguments?.getString("type").orEmpty())
                 val id = URLDecoder.decode(entry.arguments?.getString("id").orEmpty(), StandardCharsets.UTF_8.name())
@@ -196,49 +244,122 @@ fun AritraFlixNavHost(
                     onOpenItem = openDetailItem
                 )
             }
-            composable("player") {
+            composable(
+                route = "player",
+                enterTransition = { fadeIn(tween(180)) },
+                exitTransition = { fadeOut(tween(150)) }
+            ) {
                 PlayerScreen(onExit = { navController.popBackStack() })
             }
         }
 
-        // Soft blurred bottom scrim + floating translucent pill nav bar (strictly 4 tabs)
         if (showBottomBar) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-            ) {
-                val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
-                // Soft ambient gradient scrim for clean separation over scrolled content
+            if (isNetflix) {
+                NetflixBottomNavBar(
+                    currentRoute = currentRoute,
+                    onSelect = navigateToTab,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(110.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.55f to tokens.background.copy(alpha = 0.65f),
-                                1f to tokens.background.copy(alpha = 0.94f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.55f to tokens.background.copy(alpha = 0.65f),
+                                    1f to tokens.background.copy(alpha = 0.94f)
+                                )
                             )
-                        )
+                    )
+                    FloatingPillBottomBar(
+                        currentRoute = currentRoute,
+                        onSelect = navigateToTab,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                    )
+                }
+            }
+        }
+
+        if (showSplash) {
+            AritraNetflixSplashOverlay(
+                onFinished = { showSplash = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun NetflixBottomNavBar(
+    currentRoute: String?,
+    onSelect: (BottomTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberAritraHaptics()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(NetflixDesignSystem.NavBarSurface)
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(thickness = 0.5.dp, color = NetflixDesignSystem.Hairline)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 4.dp)
+        ) {
+            BottomTab.entries.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val tint by animateColorAsState(
+                    targetValue = if (selected) NetflixDesignSystem.TextPrimary else NetflixDesignSystem.NavInactive,
+                    animationSpec = tween(150),
+                    label = "nfTabTint"
                 )
-                FloatingPillBottomBar(
-                    currentRoute = currentRoute,
-                    onSelect = { tab ->
-                        if (currentRoute != tab.route) {
-                            navController.navigate(tab.route) {
-                                popUpTo(BottomTab.HOME.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    },
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 12.dp)
-                )
+                        .weight(1f)
+                        .height(56.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                haptics.navSelect()
+                                onSelect(tab)
+                            }
+                        )
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.label,
+                        tint = tint,
+                        modifier = Modifier.size(23.dp)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = tint,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -250,8 +371,8 @@ private fun FloatingPillBottomBar(
     onSelect: (BottomTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
-    val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
+    val haptics = rememberAritraHaptics()
+    val tokens = LocalAritraTheme.current
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
             color = Color.Transparent,
@@ -299,11 +420,6 @@ private fun FloatingPillBottomBar(
                             animationSpec = tween(180),
                             label = "tabFg"
                         )
-                        val glowAlpha by animateFloatAsState(
-                            targetValue = if (selected) tokens.ambientGlowAlpha.coerceAtLeast(0.08f) else 0f,
-                            animationSpec = tween(220),
-                            label = "tabGlow"
-                        )
                         val scale by animateFloatAsState(
                             targetValue = if (selected) 1.05f else 1f,
                             animationSpec = spring(
@@ -331,22 +447,6 @@ private fun FloatingPillBottomBar(
                                     }
                                 )
                         ) {
-                            // Subtle GPU-friendly soft radial glow underneath active tab indicator
-                            if (glowAlpha > 0.01f) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .background(
-                                            Brush.radialGradient(
-                                                listOf(
-                                                    tokens.primary.copy(alpha = glowAlpha),
-                                                    Color.Transparent
-                                                )
-                                            ),
-                                            shape = RoundedCornerShape(26.dp)
-                                        )
-                                )
-                            }
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
@@ -355,7 +455,7 @@ private fun FloatingPillBottomBar(
                                     .padding(vertical = 9.dp)
                             ) {
                                 Icon(
-                                    imageVector = tab.icon,
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                     contentDescription = tab.label,
                                     tint = fg,
                                     modifier = Modifier.size(22.dp)
@@ -363,7 +463,7 @@ private fun FloatingPillBottomBar(
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = tab.label,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = fg,
                                     maxLines = 1

@@ -285,6 +285,14 @@ enum class AppThemeMode(
     val previewAccentHex: Long,
     val previewBorderHex: Long
 ) {
+    NETFLIX_CLASSIC(
+        displayName = "Netflix Classic (1:1)",
+        shortDescription = "True #000000 canvas, #E50914 red accents & sharp 4dp cinema layout",
+        previewBgHex = 0xFF000000L,
+        previewCardHex = 0xFF141414L,
+        previewAccentHex = 0xFFE50914L,
+        previewBorderHex = 0x26FFFFFFL
+    ),
     MATERIAL_EXPRESSIVE(
         displayName = "Material 3 Expressive",
         shortDescription = "Bold crimson accents, organic pills & deep cinematic dark",
@@ -458,7 +466,7 @@ data class VideoPictureConfig(
 }
 
 data class AppSettings(
-    val appThemeMode: AppThemeMode = AppThemeMode.MATERIAL_EXPRESSIVE,
+    val appThemeMode: AppThemeMode = AppThemeMode.NETFLIX_CLASSIC,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val streamSelectionMode: StreamSelectionMode = StreamSelectionMode.MANUAL,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),

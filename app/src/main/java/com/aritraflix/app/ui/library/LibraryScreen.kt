@@ -101,88 +101,105 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // Header
+            // My AritraFlix (My Netflix) Header
             item(key = "header") {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Library",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = if (connectedNames.isNotEmpty()) {
-                                    "Synced with ${connectedNames.joinToString(" & ")} + Nuvio Library"
-                                } else {
-                                    "Nuvio Library (local) · Connect Trakt/Simkl in Settings"
-                                },
-                                fontSize = 12.sp,
-                                color = NetflixTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Surface(
-                            color = NetflixSurfaceElevated,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, NetflixDivider),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable(enabled = !state.isSyncing) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.syncNow()
-                                }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        Text(
+                            text = "My AritraFlix",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                color = com.aritraflix.app.ui.theme.NetflixDesignSystem.ControlCharcoal,
+                                shape = com.aritraflix.app.ui.theme.NetflixDesignSystem.ButtonShape,
+                                modifier = Modifier
+                                    .clip(com.aritraflix.app.ui.theme.NetflixDesignSystem.ButtonShape)
+                                    .clickable(enabled = !state.isSyncing) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.syncNow()
+                                    }
                             ) {
-                                if (state.isSyncing) {
-                                    CircularProgressIndicator(
-                                        color = NetflixRed,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                } else {
-                                    Icon(Icons.Rounded.Sync, "Sync", tint = Color.White, modifier = Modifier.size(15.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                ) {
+                                    if (state.isSyncing) {
+                                        CircularProgressIndicator(
+                                            color = NetflixRed,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.Sync, "Sync", tint = Color.White, modifier = Modifier.size(15.dp))
+                                    }
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Sync", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
-                                Spacer(Modifier.width(5.dp))
-                                Text("Sync", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            color = NetflixRed,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.showCreatePlaylistDialog(true)
-                                }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            Surface(
+                                color = NetflixRed,
+                                shape = com.aritraflix.app.ui.theme.NetflixDesignSystem.ButtonShape,
+                                modifier = Modifier
+                                    .clip(com.aritraflix.app.ui.theme.NetflixDesignSystem.ButtonShape)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.showCreatePlaylistDialog(true)
+                                    }
                             ) {
-                                Icon(Icons.Rounded.Add, "New playlist", tint = Color.White, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Playlist", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, "New playlist", tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("List", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
 
+                    Spacer(Modifier.height(14.dp))
+                    // Centered My Netflix profile tile
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(NetflixRed)
+                    ) {
+                        com.aritraflix.app.ui.theme.NetflixMonogramA(size = 38.dp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (connectedNames.isNotEmpty()) {
+                            "Synced with ${connectedNames.joinToString(" & ")} + Local"
+                        } else {
+                            "Local Library · Connect Trakt or Simkl in Settings"
+                        },
+                        fontSize = 12.sp,
+                        color = com.aritraflix.app.ui.theme.NetflixDesignSystem.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
                     state.syncMessage?.let { msg ->
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Surface(
-                            color = NetflixSurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, NetflixGreen.copy(alpha = 0.4f)),
+                            color = com.aritraflix.app.ui.theme.NetflixDesignSystem.SurfaceDark,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, NetflixGreen.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -215,7 +232,7 @@ fun LibraryScreen(
                 )
             }
 
-            // Category filter pills
+            // Category filter pills (crisp outlined Netflix pills)
             item(key = "filters") {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -239,10 +256,13 @@ fun LibraryScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color.White,
                                 selectedLabelColor = Color.Black,
-                                containerColor = NetflixSurfaceElevated,
+                                containerColor = Color.Transparent,
                                 labelColor = Color.White
                             ),
-                            border = null,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) Color.White else com.aritraflix.app.ui.theme.NetflixDesignSystem.ChipBorder
+                            ),
                             shape = RoundedCornerShape(50)
                         )
                     }

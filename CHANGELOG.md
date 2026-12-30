@@ -2,6 +2,44 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.1.0] - 2026-12-30
+
+**Complete 1:1 Netflix Mobile UI & Animation Overhaul** built natively in Kotlin and Jetpack Compose over AritraFlix's untouched `libmpv`, `v2.0.6` auto `mediacodec_embed` battery mode, Bit-Perfect IEM audio, Apple Glass subtitles, `NuvioEngine` P2P, and zero-built-in-add-ons architecture.
+
+### Added / Changed (1:1 Netflix Design System & Motion)
+- **`NetflixDesignSystem` & `AppThemeMode.NETFLIX_CLASSIC` Default (`NetflixDesignSystem.kt`, `AritraThemeEngine.kt`, `Theme.kt`, `Models.kt`, `PreferencesStore.kt`, `MainActivity.kt`):**
+  - Exact pitch-black palette (`#000000` canvas, `#141414` / `#181818` / `#262626` surfaces, `#E50914` Netflix Red, solid `#FFFFFF` primary CTA with `#000000` text, `#333333` `@ 0.78f` secondary CTA, `#FFFFFF` / `#B3B3B3` / `#737373` text hierarchy).
+  - Sharp geometry (`4.dp` posters & buttons, `6.dp` cards, `14.dp` Featured Billboard card, `1.dp` translucent outlined category pills) and tight display/title typography.
+  - Set `NETFLIX_CLASSIC` as the default theme across first launch and `Settings → Appearance & Theme` while keeping all 7 existing themes selectable and WCAG-compliant (**8 themes total**).
+- **Iconic Cold-Start Launch Reveal & Transitions (`AritraFlixNavHost.kt`, `NetflixDesignSystem.kt`):**
+  - Non-blocking ~850ms pure Compose `Canvas` glowing crimson **`A`** ribbon-zoom reveal on `#000000` while catalogs load underneath.
+  - Smooth vertical slide-up + fade (`260ms FastOutSlowInEasing`) for Details/Profile/Settings, crisp `180ms` crossfade between bottom tabs, `0.96f` spring poster press scale with haptic feedback, and dark shimmer skeletons (`#1A1A1A` → `#2A2A2A`).
+- **Home Screen (1:1 Modern Netflix Mobile Layout, `HomeScreen.kt`, `HomeViewModel.kt`):**
+  - Dynamic `Palette`-driven ambient top gradient wash animating smoothly into `#000000`.
+  - Sticky translucent top bar (red **`A`** monogram + `"For You"`, Cast, Quick Search, Profile shortcut) transitioning to `#CC000000` on scroll.
+  - Collapsing filter pill row (`TV Shows`, `Movies`, `Categories ▾`) reacting smoothly to scroll direction, plus full-screen dark translucent **Categories** overlay with floating white circular **`X`** close button.
+  - Tall centered `3:4` **Featured Billboard Poster Card** (`14.dp` corners, `1.dp` border) with title logo, dot-separated genres, solid white **`▶ Play`**, and animated **`+ My List` / `✓ My List`** morph button.
+  - **Continue Watching for You** row (`2:3` posters, centered white play ring, razor-thin `#E50914` progress bar, `#181818` bottom strip with `(i)` Info & `⋮` Quick Options menu).
+  - **Top 10 Trending Today** row with oversized hollow/stroked Compose `Canvas` digits (`1`–`10`) and crisp red **`TOP 10`** corner badge, plus tight `8.dp`-spaced standard rows with optional red `"Recently Added"` tags.
+- **Movie & TV Series Details Screen (`DetailScreen.kt`, `DetailViewModel.kt`):**
+  - Top 16:9 media header with Cast + circular Close (`X`) and trailer play trigger.
+  - Title, IMDb match score, year, `#333333` age rating box, runtime, and compact spec badges (`4K`, `HDR`, `Spatial`, `CC`).
+  - Stacked full-width `4.dp` buttons: solid white **`▶ Play` / `Resume`** (with `#E50914` progress bar + remaining time) and `#262626` **`Select Stream / Sources`** (`forceManual = true` always opens the high-contrast stream picker).
+  - Expandable synopsis, `Starring` / `Director` credits, flat action row (`My List`, `Watching`, `Share`, `Trailers`), and **Netflix red top-indicator tabs** (**Episodes** with Season dropdown + 16:9 rows, **More Like This** 3-column grid, **Trailers & More** with Cast & Info card).
+- **Search, My AritraFlix & Bottom Navigation (`SearchScreen.kt`, `SearchViewModel.kt`, `LibraryScreen.kt`, `AritraFlixNavHost.kt`):**
+  - Full-width `#262626` search bar with idle **"Recommended TV Shows & Movies"** 16:9 list (white circular Play icons) and instant `flatMapLatest` **3-column "Top Results"** grid with shimmer skeleton.
+  - **My AritraFlix** hub with centered profile tile, crisp `4.dp` Sync/List controls, Watch Stats dashboard, and outlined filter pills.
+  - Sleek `#121212` Netflix bottom navigation bar with hairline top divider and 5 destinations (**Home**, **Search**, **My Hub**, **Add-ons**, **Settings**).
+- **Netflix-Style Video Player HUD (`PlayerScreen.kt`, `MpvPlayerController.kt`):**
+  - Restyled purely above the untouched `libmpv` `SurfaceView`: centered title/episode top bar with Aspect Ratio, `Direct`/`HW`/`Copy`/`SW` badge, and Cast; **`↺ 10`** / Play-Pause / **`10 ↻`** center transport; animated rotating double-tap ripple overlays; left/right vertical translucent Brightness & Volume bars; **`Screen Locked — Tap to Unlock`** pill; and bottom utility row (**`Speed (1x)`**, **`Lock`**, **`Audio`**, **`Subtitles`** with **`Style (Glass)`** shortcut, **`Video Effect`**, **`Streams`**).
+
+### Zero-Regression Preservation
+- Keeps **100%** of `v2.0.6` smart auto `vo=mediacodec_embed` + `hwdec=mediacodec` battery optimization, `vo=gpu` fallback & watchdog recovery, `ao=audiotrack,opensles`, Bit-Perfect USB-DAC / IEM & HDMI passthrough audio, live GLSL Video Effects + sliders + Hold-to-Compare, Apple Glass Compose subtitles, `NuvioEngine` + `TrackerListManager`, zero built-in add-ons/plugins, instant Search, TMDB enrichment, and foreground-only 15-min sync completely intact.
+
+### Tests & Docs
+- Updated `ThemeEngineAndContrastTest` for all 8 themes including `NETFLIX_CLASSIC` contrast & geometry checks.
+- Bumped `versionCode` to `42` (`versionName = "2.1.0"`) and updated `PROGRESS.md`, `README.md`, and `docs/index.html`.
+
 ## [v2.0.6] - 2026-12-30
 
 **Ultra-low battery drain & cool playback release:** Switches clean playback automatically to **`vo=mediacodec_embed` + `hwdec=mediacodec`** (VLC/Netflix/YouTube-style direct hardware video plane with **zero OpenGL ES rendering, zero YUV→RGB fragment shaders, and zero CPU copy**), based directly on upstream `mpv-android` / `mpv` / `stremio-bugs` findings, while keeping every `v2.0.5` feature intact with seamless automatic switching to `vo=gpu` when needed.

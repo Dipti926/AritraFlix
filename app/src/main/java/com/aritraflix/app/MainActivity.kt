@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val themeMode by preferencesStore.appThemeModeFlow.collectAsStateWithLifecycle(
-                initialValue = AppThemeMode.MATERIAL_EXPRESSIVE
+                initialValue = AppThemeMode.NETFLIX_CLASSIC
             )
             AritraFlixTheme(themeMode = themeMode) {
                 AritraFlixNavHost(

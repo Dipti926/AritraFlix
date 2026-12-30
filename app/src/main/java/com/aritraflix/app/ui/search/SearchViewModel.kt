@@ -29,7 +29,8 @@ import javax.inject.Inject
 data class SearchUiState(
     val query: String = "",
     val isSearching: Boolean = false,
-    val results: List<CatalogItem> = emptyList()
+    val results: List<CatalogItem> = emptyList(),
+    val recommended: List<CatalogItem> = emptyList()
 )
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -44,6 +45,17 @@ class SearchViewModel @Inject constructor(
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val cached = runCatching { addonRepository.getCachedHomeCatalogRows() }.getOrDefault(emptyList())
+            val recs = cached.asSequence()
+                .flatMap { it.items.asSequence() }
+                .distinctBy { "${it.type.apiValue}:${it.id}" }
+                .take(24)
+                .toList()
+            if (recs.isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(recommended = recs)
+            }
+        }
         viewModelScope.launch {
             val debouncedQuery = queryFlow
                 .map { it.trim() }

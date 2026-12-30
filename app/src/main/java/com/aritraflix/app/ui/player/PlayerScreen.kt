@@ -54,14 +54,18 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -272,6 +276,19 @@ fun PlayerScreen(
     var showStreamInfoDialog by remember { mutableStateOf(false) }
     var liveMediaInfo by remember { mutableStateOf<PlaybackMediaInfo?>(null) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
+    var isScreenLocked by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var doubleTapSide by remember { mutableIntStateOf(0) } // -1 left, +1 right, 0 none
+    var doubleTapTick by remember { mutableIntStateOf(0) }
+    var activeVerticalAxis by remember { mutableStateOf(DragAxis.NONE) }
+
+    LaunchedEffect(doubleTapTick) {
+        if (doubleTapTick > 0) {
+            delay(650L)
+            doubleTapSide = 0
+        }
+    }
 
     LaunchedEffect(styleAdjustPreviewTick) {
         if (styleAdjustPreviewTick > 0) {
@@ -530,29 +547,35 @@ fun PlayerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(showAudioPanel, playerState.durationMs) {
+                .pointerInput(showAudioPanel, playerState.durationMs, isScreenLocked) {
                     detectTapGestures(
                         onTap = {
-                            if (showAudioPanel) showAudioPanel = false
-                            else {
+                            if (isScreenLocked) {
+                                showControls = true
+                                controlsInteractionTick += 1
+                            } else if (showAudioPanel) {
+                                showAudioPanel = false
+                            } else {
                                 showControls = !showControls
                                 if (showControls) controlsInteractionTick += 1
                             }
                         },
                         onDoubleTap = { offset ->
-                            if (showAudioPanel) return@detectTapGestures
+                            if (showAudioPanel || isScreenLocked) return@detectTapGestures
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (offset.x < size.width / 2f) {
                                 controller.seekRelative(-10_000L)
-                                gestureHudText = "⏪ -10s"
+                                doubleTapSide = -1
+                                doubleTapTick += 1
                             } else {
                                 controller.seekRelative(10_000L)
-                                gestureHudText = "⏩ +10s"
+                                doubleTapSide = 1
+                                doubleTapTick += 1
                             }
                         }
                     )
                 }
-                .pointerInput(showAudioPanel, playerState.durationMs) {
+                .pointerInput(showAudioPanel, playerState.durationMs, isScreenLocked) {
                     var axis = DragAxis.NONE
                     var accumX = 0f
                     var accumY = 0f
@@ -564,12 +587,12 @@ fun PlayerScreen(
                             dragSeekStartPosMs = playerState.positionMs
                             dragSeekTargetPosMs = playerState.positionMs
                             dragSeekDeltaMs = 0L
-                            if (startOffset.x < size.width / 2f) {
+                            if (!isScreenLocked && startOffset.x < size.width / 2f) {
                                 brightnessFraction = readInitialBrightness(activity, context)
                             }
                         },
                         onDrag = { change, dragAmount ->
-                            if (showAudioPanel) return@detectDragGestures
+                            if (showAudioPanel || isScreenLocked) return@detectDragGestures
                             change.consume()
                             accumX += dragAmount.x
                             accumY += dragAmount.y
@@ -577,14 +600,17 @@ fun PlayerScreen(
                                 axis = when {
                                     abs(accumX) > abs(accumY) * 1.15f -> {
                                         isDragSeeking = true
+                                        activeVerticalAxis = DragAxis.NONE
                                         DragAxis.HORIZONTAL_SEEK
                                     }
                                     change.position.x < size.width / 2f -> {
                                         isAdjustingVerticalGesture = true
+                                        activeVerticalAxis = DragAxis.LEFT_BRIGHTNESS
                                         DragAxis.LEFT_BRIGHTNESS
                                     }
                                     else -> {
                                         isAdjustingVerticalGesture = true
+                                        activeVerticalAxis = DragAxis.RIGHT_VOLUME
                                         DragAxis.RIGHT_VOLUME
                                     }
                                 }
@@ -592,7 +618,6 @@ fun PlayerScreen(
                             when (axis) {
                                 DragAxis.HORIZONTAL_SEEK -> {
                                     val dur = playerState.durationMs.coerceAtLeast(1L)
-                                    // Full screen width drag = 180 seconds (3 minutes) proportional smooth scrubbing
                                     val msPerPx = 180_000f / size.width.coerceAtLeast(1)
                                     val delta = (accumX * msPerPx).toLong()
                                     val target = (dragSeekStartPosMs + delta).coerceIn(0L, dur)
@@ -611,14 +636,14 @@ fun PlayerScreen(
                                         lp.screenBrightness = brightnessFraction
                                         w.attributes = lp
                                     }
-                                    gestureHudText = "Brightness ${(brightnessFraction * 100f).roundToInt().coerceIn(0, 100)}%"
+                                    gestureHudText = null
                                 }
                                 DragAxis.RIGHT_VOLUME -> {
                                     val delta = -dragAmount.y / (size.height.coerceAtLeast(1) * 0.72f)
                                     volumeFraction = (volumeFraction + delta).coerceIn(0f, 1f)
                                     val targetVol = (volumeFraction * maxVolume).toInt().coerceIn(0, maxVolume)
                                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-                                    gestureHudText = "Volume ${(volumeFraction * 100).toInt()}%"
+                                    gestureHudText = null
                                 }
                                 DragAxis.NONE -> Unit
                             }
@@ -630,11 +655,13 @@ fun PlayerScreen(
                             }
                             isDragSeeking = false
                             isAdjustingVerticalGesture = false
+                            activeVerticalAxis = DragAxis.NONE
                             axis = DragAxis.NONE
                         },
                         onDragCancel = {
                             isDragSeeking = false
                             isAdjustingVerticalGesture = false
+                            activeVerticalAxis = DragAxis.NONE
                             axis = DragAxis.NONE
                         }
                     )
@@ -777,9 +804,157 @@ fun PlayerScreen(
             }
         }
 
-        // Player Controls HUD (auto-hides in 3 seconds!)
+        // Netflix Double-Tap Animated Rotating Arrow Ripple (-10s left / +10s right)
         AnimatedVisibility(
-            visible = showControls && !showAudioPanel && !showSubtitleStyleDialog && resolvedPlaybackUrl != null && err == null,
+            visible = doubleTapSide != 0,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier
+                .align(if (doubleTapSide < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 56.dp)
+        ) {
+            val isBack = doubleTapSide < 0
+            val rot by animateFloatAsState(
+                targetValue = if (isBack) -35f else 35f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "doubleTapRot"
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.42f), CircleShape)
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
+            ) {
+                Icon(
+                    imageVector = if (isBack) Icons.Rounded.Replay10 else Icons.Rounded.Forward10,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .graphicsLayer { rotationZ = rot }
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (isBack) "−10s" else "+10s",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Left-Side Vertical Translucent Brightness Bar (Netflix Style)
+        AnimatedVisibility(
+            visible = activeVerticalAxis == DragAxis.LEFT_BRIGHTNESS,
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 28.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.56f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 10.dp, vertical = 14.dp)
+            ) {
+                Icon(Icons.Rounded.Brightness6, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .width(6.dp)
+                        .height(126.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height((126f * brightnessFraction.coerceIn(0.02f, 1f)).dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                    )
+                }
+            }
+        }
+
+        // Right-Side Vertical Translucent Volume Bar (Netflix Style)
+        AnimatedVisibility(
+            visible = activeVerticalAxis == DragAxis.RIGHT_VOLUME,
+            enter = fadeIn(tween(100)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 28.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.56f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 10.dp, vertical = 14.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .width(6.dp)
+                        .height(126.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height((126f * volumeFraction.coerceIn(0f, 1f)).dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                    )
+                }
+            }
+        }
+
+        // Screen Locked Pill (tapping unlocks cleanly)
+        AnimatedVisibility(
+            visible = isScreenLocked && showControls && resolvedPlaybackUrl != null && err == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 32.dp)
+        ) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.78f),
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isScreenLocked = false
+                        controlsInteractionTick += 1
+                    }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp)
+                ) {
+                    Icon(Icons.Rounded.LockOpen, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Screen Locked — Tap to Unlock",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // 1:1 Netflix Player Controls HUD (auto-hides in 3 seconds!)
+        AnimatedVisibility(
+            visible = showControls && !isScreenLocked && !showAudioPanel && !showSubtitleStyleDialog && resolvedPlaybackUrl != null && err == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -789,56 +964,67 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.78f),
-                            0.35f to Color.Transparent,
+                            0f to Color.Black.copy(alpha = 0.80f),
+                            0.30f to Color.Transparent,
                             0.65f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.88f)
+                            1f to Color.Black.copy(alpha = 0.90f)
                         )
                     )
             ) {
-                // Top Bar
+                // Top Bar: Back | Centered Title & Episode | Aspect Ratio + Direct/HW Badge + Cast
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                         .align(Alignment.TopCenter)
                 ) {
                     IconButton(onClick = exitPlayer) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(req.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = req.title,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         val metaLine = buildString {
                             req.subtitle?.let { append(it).append(" · ") }
-                            append(if (playerState.activeDecoderIsHardware) "HW" else "SW")
-                            if (playerState.fellBackToSoftware) append(" (auto)")
-                            if (playerState.nightMode != NightMode.OFF) append(" · Night: ${playerState.nightMode.label}")
+                            append(
+                                when {
+                                    settings.decoderMode == DecoderMode.SOFTWARE || playerState.fellBackToSoftware -> "SW"
+                                    settings.decoderMode == DecoderMode.HARDWARE -> "Copy"
+                                    playerState.activeVideoOutput == "mediacodec_embed" -> "Direct"
+                                    else -> "HW"
+                                }
+                            )
+                            if (playerState.nightMode != NightMode.OFF) append(" · Night")
                             if (playerState.audioAmplificationDb != 0) append(" · ${MpvOptionsBuilder.formatAmplificationDb(playerState.audioAmplificationDb)}")
                             if (req.stream.isP2p && activeTorrentStats.isActive && !settings.hideTorrentStats) {
                                 append(" · ${FormatUtils.formatSpeed(activeTorrentStats.downloadSpeedBps)} · ${activeTorrentStats.seeds}s")
                             }
                         }
-                        Text(metaLine, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 1)
+                        Text(
+                            text = metaLine,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-
-                    // Stream Info ("Stats") Button
-                    IconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controlsInteractionTick += 1
-                        liveMediaInfo = controller.readMediaInfo(req, activeTorrentStats)
-                        showStreamInfoDialog = true
-                    }) {
-                        Icon(Icons.Rounded.Info, "Stream Info", tint = Color.White)
-                    }
-
-                    // Aspect / Scale toggle pill (instant proportional Fit / Fill / Zoom / Auto!)
+                    // Aspect Ratio Toggle (Fit / Fill)
                     Surface(
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(4.dp),
                         modifier = Modifier
                             .padding(end = 6.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(4.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 controlsInteractionTick += 1
@@ -853,123 +1039,17 @@ fun PlayerScreen(
                         Text(
                             text = playerState.videoScaleMode.label.uppercase(),
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
                     }
-
-                    // Dedicated Picture pill (1-tap Morphe presets + Brightness / Contrast / Saturation!)
-                    val pictureActive = !pictureConfig.isNeutral
+                    // Decoder Toggle Badge (Direct / HW / Copy / SW)
                     Surface(
-                        color = if (pictureActive) Color.White else Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(4.dp),
                         modifier = Modifier
-                            .padding(end = 6.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                controlsInteractionTick += 1
-                                activePanelTab = PanelTab.PICTURE
-                                showAudioPanel = true
-                            }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Brightness6,
-                                contentDescription = "Picture (Brightness, Contrast, Saturation)",
-                                tint = if (pictureActive) Color.Black else Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Picture",
-                                color = if (pictureActive) Color.Black else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // Live Video Effects Sheet pill (native //!HOOK MAIN shaders, Intensity slider, Hold to Compare Original)
-                    val effectActive = pictureConfig.preset != com.aritraflix.app.domain.model.VideoPicturePreset.OFF
-                    Surface(
-                        color = if (effectActive) Color.White else Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                controlsInteractionTick += 1
-                                showAudioPanel = false
-                                showVideoEffectSheet = true
-                            }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                androidx.compose.material.icons.Icons.Rounded.AutoFixHigh,
-                                contentDescription = "Video effects",
-                                tint = if (effectActive) Color.Black else Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(3.dp))
-                            Text(
-                                text = "FX",
-                                color = if (effectActive) Color.Black else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // Audio / Sync Panel pill
-                    val audioActive = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0
-                    Surface(
-                        color = if (audioActive) Color.White else Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                controlsInteractionTick += 1
-                                activePanelTab = PanelTab.AUDIO
-                                showAudioPanel = true
-                            }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.GraphicEq,
-                                contentDescription = "Audio & Sync",
-                                tint = if (audioActive) Color.Black else Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Audio",
-                                color = if (audioActive) Color.Black else Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    // Decoder Toggle
-                    Surface(
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(4.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 controlsInteractionTick += 1
@@ -984,31 +1064,25 @@ fun PlayerScreen(
                                 else -> "HW"
                             },
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
                     }
                     IconButton(onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         controlsInteractionTick += 1
-                        showTracksDialog = true
+                        liveMediaInfo = controller.readMediaInfo(req, activeTorrentStats)
+                        showStreamInfoDialog = true
                     }) {
-                        Icon(Icons.Rounded.Subtitles, "Tracks", tint = Color.White)
-                    }
-                    IconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controlsInteractionTick += 1
-                        showSubtitleStyleDialog = true
-                    }) {
-                        Icon(Icons.Rounded.Tune, "Subtitle Style", tint = Color.White)
+                        Icon(Icons.Rounded.Cast, "Stream Info / Cast", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
 
-                // Center Play/Pause & Seek Buttons
+                // Center Transport: Replay 10 | Large Play/Pause | Forward 10
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(54.dp),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
                     IconButton(
@@ -1019,7 +1093,7 @@ fun PlayerScreen(
                         },
                         modifier = Modifier.size(56.dp)
                     ) {
-                        Icon(Icons.Rounded.FastRewind, "Rewind ${settings.seekIntervalSeconds}s", tint = Color.White, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.Replay10, "Rewind ${settings.seekIntervalSeconds}s", tint = Color.White, modifier = Modifier.size(40.dp))
                     }
                     IconButton(
                         onClick = {
@@ -1030,13 +1104,13 @@ fun PlayerScreen(
                             }
                             controller.togglePlayPause()
                         },
-                        modifier = Modifier.size(68.dp)
+                        modifier = Modifier.size(72.dp)
                     ) {
                         Icon(
                             imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "Play/Pause",
                             tint = Color.White,
-                            modifier = Modifier.size(52.dp)
+                            modifier = Modifier.size(58.dp)
                         )
                     }
                     IconButton(
@@ -1047,29 +1121,106 @@ fun PlayerScreen(
                         },
                         modifier = Modifier.size(56.dp)
                     ) {
-                        Icon(Icons.Rounded.FastForward, "Forward ${settings.seekIntervalSeconds}s", tint = Color.White, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.Forward10, "Forward ${settings.seekIntervalSeconds}s", tint = Color.White, modifier = Modifier.size(40.dp))
                     }
                 }
 
-                // Bottom Netflix-Style Seekbar
-                NetflixSeekBar(
-                    positionMs = playerState.positionMs,
-                    durationMs = playerState.durationMs,
-                    bufferedFraction = if (req.stream.isP2p) {
-                        (activeTorrentStats.progressPercent / 100f).coerceIn(0f, 1f)
-                    } else if (playerState.durationMs > 0L) {
-                        (playerState.bufferedPositionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-                    } else 0f,
-                    onUserInteraction = { controlsInteractionTick += 1 },
-                    onSeekCommit = { targetMs ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controller.seekTo(targetMs)
-                    },
+                // Bottom Netflix Red Scrubber + Utility Icon/Label Row
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 18.dp)
-                )
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    NetflixSeekBar(
+                        positionMs = playerState.positionMs,
+                        durationMs = playerState.durationMs,
+                        bufferedFraction = if (req.stream.isP2p) {
+                            (activeTorrentStats.progressPercent / 100f).coerceIn(0f, 1f)
+                        } else if (playerState.durationMs > 0L) {
+                            (playerState.bufferedPositionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else 0f,
+                        onUserInteraction = { controlsInteractionTick += 1 },
+                        onSeekCommit = { targetMs ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            controller.seekTo(targetMs)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val effectActive = pictureConfig.preset != com.aritraflix.app.domain.model.VideoPicturePreset.OFF
+                    val audioActive = playerState.nightMode != NightMode.OFF || playerState.audioAmplificationDb != 0
+                    val speedLabel = if (abs(playbackSpeed - 1.0f) < 0.01f) "Speed (1x)" else "Speed (${playbackSpeed}x)"
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                    ) {
+                        NetflixPlayerUtilAction(
+                            icon = Icons.Rounded.Speed,
+                            label = speedLabel,
+                            active = abs(playbackSpeed - 1.0f) > 0.01f,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                showSpeedDialog = true
+                            }
+                        )
+                        NetflixPlayerUtilAction(
+                            icon = Icons.Rounded.Lock,
+                            label = "Lock",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isScreenLocked = true
+                                showControls = true
+                                controlsInteractionTick += 1
+                            }
+                        )
+                        NetflixPlayerUtilAction(
+                            icon = Icons.Rounded.GraphicEq,
+                            label = "Audio",
+                            active = audioActive,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                activePanelTab = PanelTab.AUDIO
+                                showAudioPanel = true
+                            }
+                        )
+                        NetflixPlayerUtilAction(
+                            icon = Icons.Rounded.Subtitles,
+                            label = "Subtitles",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                showTracksDialog = true
+                            }
+                        )
+                        NetflixPlayerUtilAction(
+                            icon = Icons.Rounded.AutoFixHigh,
+                            label = "Video Effect",
+                            active = effectActive,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                showAudioPanel = false
+                                showVideoEffectSheet = true
+                            }
+                        )
+                        NetflixPlayerUtilAction(
+                            icon = Icons.Rounded.Info,
+                            label = "Streams",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controlsInteractionTick += 1
+                                liveMediaInfo = controller.readMediaInfo(req, activeTorrentStats)
+                                showStreamInfoDialog = true
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -1428,8 +1579,67 @@ fun PlayerScreen(
                     }
                 }
             },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showTracksDialog = false
+                        showSubtitleStyleDialog = true
+                    }
+                ) {
+                    Text("Style (Glass)", color = NetflixRed, fontWeight = FontWeight.Bold)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { showTracksDialog = false }) { Text("Close", color = Color.White) }
+            }
+        )
+    }
+
+    if (showSpeedDialog) {
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        com.aritraflix.app.ui.components.AritraAlertDialog(
+            onDismissRequest = { showSpeedDialog = false },
+            title = { Text("Playback Speed", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    speeds.forEach { sp ->
+                        val selected = abs(playbackSpeed - sp) < 0.01f
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackSpeed = sp
+                                    controller.setPlaybackSpeed(sp)
+                                    showSpeedDialog = false
+                                }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackSpeed = sp
+                                    controller.setPlaybackSpeed(sp)
+                                    showSpeedDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = NetflixRed)
+                            )
+                            Text(
+                                text = if (sp == 1.0f) "1.0x (Normal)" else "${sp}x",
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.80f),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSpeedDialog = false }) {
+                    Text("Close", color = Color.White)
+                }
             }
         )
     }
@@ -1743,5 +1953,33 @@ private fun restoreSystemBrightness(activity: Activity?) {
     if (lp.screenBrightness >= 0f) {
         lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = lp
+    }
+}
+
+@Composable
+private fun NetflixPlayerUtilAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    val fg = if (active) NetflixRed else Color.White
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

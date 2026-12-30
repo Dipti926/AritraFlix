@@ -131,11 +131,11 @@ data class AritraThemeTokens(
     val isAmoled: Boolean = false
 )
 
-val LocalAritraTheme = staticCompositionLocalOf { resolveThemeTokens(AppThemeMode.MATERIAL_EXPRESSIVE) }
-val LocalAppThemeMode = staticCompositionLocalOf { AppThemeMode.MATERIAL_EXPRESSIVE }
+val LocalAritraTheme = staticCompositionLocalOf { resolveThemeTokens(AppThemeMode.NETFLIX_CLASSIC) }
+val LocalAppThemeMode = staticCompositionLocalOf { AppThemeMode.NETFLIX_CLASSIC }
 
 /**
- * Pure-Kotlin resolver returning complete, high-contrast theme tokens for all 7 [AppThemeMode]s.
+ * Pure-Kotlin resolver returning complete, high-contrast theme tokens for all 8 [AppThemeMode]s.
  */
 fun resolveThemeTokens(
     mode: AppThemeMode,
@@ -143,6 +143,39 @@ fun resolveThemeTokens(
     wallpaperScheme: ColorScheme? = null
 ): AritraThemeTokens {
     return when (mode) {
+        AppThemeMode.NETFLIX_CLASSIC -> AritraThemeTokens(
+            mode = AppThemeMode.NETFLIX_CLASSIC,
+            background = NetflixDesignSystem.CanvasBlack,
+            surface = NetflixDesignSystem.SurfaceDark,
+            surfaceContainerLow = NetflixDesignSystem.SurfaceDark,
+            surfaceContainer = NetflixDesignSystem.SurfaceDark,
+            surfaceContainerHigh = NetflixDesignSystem.SurfaceElevated,
+            surfaceContainerHighest = NetflixDesignSystem.ControlCharcoal,
+            modalBackground = NetflixDesignSystem.SurfaceDark,
+            cardBackground = NetflixDesignSystem.SurfaceDark,
+            cardBorder = Color.White.copy(alpha = 0.12f),
+            cardBorderWidthDp = 0.75f,
+            cardCornerRadiusDp = 6f,
+            pillCornerRadiusDp = 4f,
+            topHighlightAlpha = 0f,
+            ambientGlowAlpha = 0f,
+            blurRadiusDp = 0f,
+            navBarBackground = NetflixDesignSystem.NavBarSurface,
+            navBarBorder = Color.White.copy(alpha = 0.12f),
+            primary = NetflixDesignSystem.Red,
+            onPrimary = Color.White,
+            primaryContainer = Color(0xFF32070A),
+            onPrimaryContainer = Color.White,
+            secondaryContainer = NetflixDesignSystem.ControlCharcoal,
+            onSecondaryContainer = Color.White,
+            onBackground = NetflixDesignSystem.TextPrimary,
+            onSurface = NetflixDesignSystem.TextPrimary,
+            onSurfaceVariant = NetflixDesignSystem.TextSecondary,
+            outline = Color.White.copy(alpha = 0.35f),
+            outlineVariant = Color.White.copy(alpha = 0.12f),
+            isAmoled = true
+        )
+
         AppThemeMode.MATERIAL_EXPRESSIVE -> expressiveTokens(mode)
 
         AppThemeMode.DYNAMIC_SCREEN -> {

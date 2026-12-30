@@ -97,17 +97,21 @@ fun PosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     progressFraction: Float? = null,
-    fillWidth: Boolean = false
+    fillWidth: Boolean = false,
+    recentlyAdded: Boolean = false,
+    showTitle: Boolean = true,
+    showRatingBadge: Boolean = true
 ) {
     val haptics = com.aritraflix.app.ui.theme.rememberAritraHaptics()
     val tokens = LocalAritraTheme.current
+    val isNetflix = tokens.mode == com.aritraflix.app.domain.model.AppThemeMode.NETFLIX_CLASSIC
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = when {
-            pressed -> 0.95f
-            focused -> 1.05f
+            pressed -> 0.96f
+            focused -> 1.04f
             else -> 1f
         },
         animationSpec = spring(
@@ -116,11 +120,11 @@ fun PosterCard(
         ),
         label = "posterScale"
     )
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = if (isNetflix) RoundedCornerShape(4.dp) else RoundedCornerShape(24.dp)
 
     Column(
         modifier = modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(152.dp))
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(if (isNetflix) 114.dp else 152.dp))
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -136,11 +140,15 @@ fun PosterCard(
             color = tokens.cardBackground,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = cardShape,
-            shadowElevation = if (pressed || tokens.isAmoled) 2.dp else 6.dp,
-            border = BorderStroke(
-                width = tokens.cardBorderWidthDp.dp,
-                color = if (focused || pressed) tokens.onSurface.copy(alpha = 0.28f) else tokens.cardBorder
-            ),
+            shadowElevation = if (isNetflix || pressed || tokens.isAmoled) 0.dp else 6.dp,
+            border = if (isNetflix) {
+                if (focused || pressed) BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)) else null
+            } else {
+                BorderStroke(
+                    width = tokens.cardBorderWidthDp.dp,
+                    color = if (focused || pressed) tokens.onSurface.copy(alpha = 0.28f) else tokens.cardBorder
+                )
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
@@ -158,17 +166,10 @@ fun PosterCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
+                            .background(Color.White.copy(alpha = if (isNetflix) 0.08f else 0.14f))
                     )
                 }
-                if (item.rating != null && item.rating > 0.0) {
+                if (showRatingBadge && !isNetflix && item.rating != null && item.rating > 0.0) {
                     Surface(
                         color = Color.Black.copy(alpha = 0.74f),
                         contentColor = com.aritraflix.app.ui.theme.WarmGold,
@@ -187,37 +188,60 @@ fun PosterCard(
                         )
                     }
                 }
+                if (recentlyAdded) {
+                    Surface(
+                        color = com.aritraflix.app.ui.theme.NetflixDesignSystem.Red,
+                        shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 10.dp)
+                    ) {
+                        Text(
+                            text = "Recently Added",
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 if (progressFraction != null && progressFraction > 0.02f) {
                     LinearProgressIndicator(
                         progress = { progressFraction.coerceIn(0f, 1f) },
-                        color = tokens.primary,
+                        color = com.aritraflix.app.ui.theme.NetflixDesignSystem.Red,
                         trackColor = Color.White.copy(alpha = 0.25f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(4.dp)
+                            .height(if (isNetflix) 3.dp else 4.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.height(9.dp))
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        item.year?.let { year ->
-            Spacer(Modifier.height(1.dp))
+        if (showTitle) {
+            Spacer(Modifier.height(if (isNetflix) 5.dp else 9.dp))
             Text(
-                text = year.toString(),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = if (isNetflix) 12.sp else 14.sp),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = if (isNetflix) 1.dp else 4.dp)
             )
+            if (!isNetflix) {
+                item.year?.let { year ->
+                    Spacer(Modifier.height(1.dp))
+                    Text(
+                        text = year.toString(),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
         }
     }
 }
