@@ -60,7 +60,7 @@
 <details>
 <summary><strong>Full technical specs &amp; engine details</strong></summary>
 
-- **Exclusively libmpv (`0.5.1` / `mpv 0.40.0` + `libplacebo 7.351.0`):** **Zero ExoPlayer / Media3 dependencies.** Supports Hardware (`MediaCodec`), Software (`FFmpeg/mpv`), and `Auto (HW → SW fallback)` decoding, `gpu-next` HDR &amp; tone-mapping (`bt.2446a` / `hable` / `clip`), proportional `Auto` / `Fit` / `Fill` / `Zoom` / `16:9` / `Original` scaling (zero stretch), native `//!HOOK MAIN` **Video Effect** shaders (20 built-in presets + custom GLSL hooks), real-time **Picture** sliders (**Brightness**, **Contrast**, **Saturation**), Night Mode EQ (`Off` / `Light` / `Medium` / `Strong`) + Amplification (`-6 dB` to `+12 dB`), **Audio &amp; Subtitle Sync**, live **Stream Info** dialog (resolution, FPS, codec, bitrate, channels, sample rate, dropped frames, swarm speed), and a **Netflix-style seekbar** with live floating scrub preview and remaining-time toggle.
+- **Exclusively libmpv (`0.5.1` / `mpv 0.40.0` + `libplacebo 7.351.0`):** **Zero ExoPlayer / Media3 dependencies.** Supports Hardware (`MediaCodec`), Software (`FFmpeg/mpv`), and `Auto (HW → SW fallback)` decoding, `vo=gpu` OpenGL ES HDR &amp; tone-mapping (`bt.2446a` / `hable` / `clip`), proportional `Auto` / `Fit` / `Fill` / `Zoom` / `16:9` / `Original` scaling (zero stretch), native `//!HOOK MAIN` **Video Effect** shaders (20 built-in presets + custom GLSL hooks), real-time **Picture** sliders (**Brightness**, **Contrast**, **Saturation**), Night Mode EQ (`Off` / `Light` / `Medium` / `Strong`) + Amplification (`-6 dB` to `+12 dB`), **Audio &amp; Subtitle Sync**, live **Stream Info** dialog (resolution, FPS, codec, bitrate, channels, sample rate, dropped frames, swarm speed), and a **Netflix-style seekbar** with live floating scrub preview and remaining-time toggle.
 - **Plain, Crisp Nuvio-Style Subtitles:** Zero drop-shadow ghosts and zero background box clutter — Compose Apple Glass overlay + native `libass 0.17.4` fallback for PGS/VobSub/ASS with Font (`Default`, `Sans`, `Serif`, `Mono`), **Bold** toggle, Size, Color presets, Outline (`0–4`), Vertical Offset, and live `±0.100s` Sync. Changing subtitle style inside the player updates instantaneously without reloading `libmpv` or losing your playback timestamp, paused state, or selected audio/subtitle tracks.
 - **Nuvio P2P Streaming Engine (`v0.1.9`):** Native sequential torrent streaming (`arm64-v8a` & `armeabi-v7a`) behind a foreground `TorrentEngineService` with an embedded local HTTP `Range` loopback proxy, fast public tracker boost, configurable pre-buffer threshold, and **Auto (Best Seed)** ranking that filters out dead `0`-seed torrents.
 - **Stremio & Nuvio Add-on Protocol:** Full HTTP support (`manifest.json`, `/catalog`, `/meta`, `/stream`, `/subtitles`). Pre-configures **Nuvio Catalog** as the default home source; add, toggle, reorder, or remove any compatible add-on manifest URL.
@@ -106,9 +106,9 @@
 
 ### Download
 
-1. Grab the signed **v2.0.0 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
-   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v2.0.0-arm64-v8a.apk`
-   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v2.0.0-armeabi-v7a.apk`
+1. Grab the signed **v2.0.1 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
+   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v2.0.1-arm64-v8a.apk`
+   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v2.0.1-armeabi-v7a.apk`
    - **Verify integrity:** `SHA256SUMS.txt` is attached to every release.
 2. Requires **Android 14 (API 34) or Android 15/16+**.
 3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your profile, add-ons, playlists, or watch history.
@@ -136,7 +136,7 @@ Works locally out of the box with no login required. No ads, no analytics, no te
 
 <details>
 <summary><strong>Does AritraFlix use ExoPlayer or Media3?</strong></summary>
-No. AritraFlix uses <strong>libmpv 0.5.1 (mpv 0.40.0) exclusively</strong> for broad codec compatibility (HEVC, AV1, Hi10p, AC3/EAC3/DTS, ASS/SRT/PGS subtitles), <code>gpu-next</code> HDR tone-mapping, native GLSL hook shaders, software fallback, and Night Mode DSP.
+No. AritraFlix uses <strong>libmpv 0.5.1 (mpv 0.40.0) exclusively</strong> for broad codec compatibility (HEVC, AV1, Hi10p, AC3/EAC3/DTS, ASS/SRT/PGS subtitles), <code>vo=gpu</code> OpenGL ES HDR tone-mapping, native GLSL hook shaders, software fallback, and Night Mode DSP.
 </details>
 
 <details>
@@ -193,7 +193,7 @@ cd AritraFlix
 
 AritraFlix stands on the shoulders of incredible open-source projects and communities:
 
-- **[mpv / libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)** — Exclusive cross-format media engine (`dev.jdtech.mpv:libmpv:0.5.1`, `mpv 0.40.0`, `FFmpeg 7.1.1`, `libplacebo 7.351.0`, `libass 0.17.4`) powering playback, `gpu-next` HDR, native shader hooks, HW/SW decoding, and subtitles.
+- **[mpv / libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)** — Exclusive cross-format media engine (`dev.jdtech.mpv:libmpv:0.5.1`, `mpv 0.40.0`, `FFmpeg 7.1.1`, `libplacebo 7.351.0`, `libass 0.17.4`) powering playback, `vo=gpu` OpenGL ES HDR, native shader hooks, HW/SW decoding, and subtitles.
 - **[Nuvio Ecosystem](https://catalog.nuvio.tv/)** — Default catalog protocol and native **Nuvio Engine v0.1.9** powering fast sequential P2P streaming.
 - **[Stremio Add-on SDK](https://github.com/Stremio/stremio-addon-sdk)** — Open add-on HTTP manifest, catalog, meta, stream, and subtitle protocol.
 - **[Clash-Projects/aperture](https://github.com/Clash-Projects/aperture)** — Major inspiration for this repository's clean dark showcase homepage layout and adaptive visual system.

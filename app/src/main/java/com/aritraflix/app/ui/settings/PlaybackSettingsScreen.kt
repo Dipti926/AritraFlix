@@ -442,7 +442,7 @@ fun PlaybackSettingsScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "libmpv AudioTrack/AAudio with DRC disabled preserves full dynamic range",
+                            text = "libmpv AudioTrack with DRC disabled preserves full dynamic range",
                             color = NetflixTextSecondary,
                             fontSize = 12.sp
                         )

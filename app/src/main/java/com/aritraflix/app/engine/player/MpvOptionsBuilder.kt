@@ -36,12 +36,12 @@ data class VideoTrackSnapshot(
 )
 
 /**
- * Pure-Kotlin builder & helper suite for `libmpv` (`mpv 0.40.0` + `libplacebo` `gpu-next`).
+ * Pure-Kotlin builder & helper suite for `libmpv` (`mpv 0.40.0` + `vo=gpu`).
  *
- * Covers hardware/software decoding & device workarounds (Samsung AAudio, Pixel 11 zero-copy),
- * HDR tone-mapping, native subtitle styling, proportional Fit/Fill/Zoom/16:9/Original scaling,
- * HTTP header formatting, Night Mode EQ / amplification math, track-list JSON parsing, and
- * gradual brightness gesture calculations.
+ * Covers hardware/software decoding & device workarounds (AudioTrack avoiding broken libmpv 0.5.1
+ * AAudio, safe `mediacodec-copy` avoiding AImageReader deadlocks), HDR tone-mapping, native
+ * subtitle styling, proportional Fit/Fill/Zoom/16:9/Original scaling, HTTP header formatting,
+ * Night Mode EQ / amplification math, track-list JSON parsing, and gradual brightness gestures.
  */
 object MpvOptionsBuilder {
 
@@ -78,13 +78,12 @@ object MpvOptionsBuilder {
         audioDecoderMode: AudioDecoderMode,
         manufacturer: String = ""
     ): String {
-        // Samsung devices have a known AAudio seek freeze (mpv-android#1283); force audiotrack.
+        // Never use aaudio on libmpv 0.5.1 (broken ao_aaudio reset/pause freezes video on frame 0).
         if (manufacturer.equals("samsung", ignoreCase = true) || audioDecoderMode == AudioDecoderMode.SYSTEM) {
             return "audiotrack"
         }
         return when (audioDecoderMode) {
-            AudioDecoderMode.FFMPEG -> "audiotrack,opensles"
-            AudioDecoderMode.AUTO -> "aaudio,audiotrack"
+            AudioDecoderMode.FFMPEG, AudioDecoderMode.AUTO -> "audiotrack,opensles"
             AudioDecoderMode.SYSTEM -> "audiotrack"
         }
     }
@@ -100,32 +99,30 @@ object MpvOptionsBuilder {
             model.startsWith("Pixel 11", ignoreCase = true)
         if (isPixel11) return "mediacodec-copy"
         return when (decoderMode) {
-            DecoderMode.AUTO -> "mediacodec,mediacodec-copy"
-            DecoderMode.HARDWARE -> "mediacodec"
+            DecoderMode.AUTO -> "mediacodec-copy"
+            DecoderMode.HARDWARE -> "mediacodec-copy,mediacodec"
             DecoderMode.SOFTWARE -> "no"
         }
     }
 
     fun resolveHdrOptions(
         hdrMode: HdrHandlingMode,
-        displaySupportsHdr: Boolean
+        @Suppress("UNUSED_PARAMETER") displaySupportsHdr: Boolean
     ): Map<String, String> = when (hdrMode) {
         HdrHandlingMode.AUTO -> linkedMapOf(
-            "target-colorspace-hint" to if (displaySupportsHdr) "yes" else "no",
             "tone-mapping" to "bt.2446a",
-            "hdr-compute-peak" to "yes",
+            "hdr-compute-peak" to "no",
             "gamut-mapping-mode" to "perceptual"
         )
         HdrHandlingMode.FILMIC_TONE_MAP -> linkedMapOf(
-            "target-colorspace-hint" to "no",
             "tone-mapping" to "hable",
-            "hdr-compute-peak" to "yes",
+            "hdr-compute-peak" to "no",
             "gamut-mapping-mode" to "perceptual"
         )
         HdrHandlingMode.NATIVE_HDR_PASSTHROUGH -> linkedMapOf(
-            "target-colorspace-hint" to "yes",
             "tone-mapping" to "clip",
-            "hdr-compute-peak" to "no"
+            "hdr-compute-peak" to "no",
+            "gamut-mapping-mode" to "clip"
         )
     }
 
@@ -173,12 +170,13 @@ object MpvOptionsBuilder {
         displaySupportsHdr: Boolean = false,
         bitPerfectMode: Boolean = true,
         manufacturer: String = "",
-        model: String = ""
+        model: String = "",
+        displayRefreshRate: Float = 0f
     ): Map<String, String> {
         val (maxBytesMb, maxBackBytesMb) = resolveCacheSizeMb(bufferSizeMb, isLoopbackStream)
         val opts = linkedMapOf(
             "profile" to "fast",
-            "vo" to "gpu-next",
+            "vo" to "gpu",
             "gpu-context" to "android",
             "opengl-es" to "yes",
             "ao" to resolveAudioOutput(audioDecoderMode, manufacturer),
@@ -190,6 +188,8 @@ object MpvOptionsBuilder {
             "demuxer-max-bytes" to "${maxBytesMb}MiB",
             "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
             "force-window" to "no",
+            "idle" to "yes",
+            "video-sync" to "audio",
             "keep-open" to "always",
             "save-position-on-quit" to "no",
             "ytdl" to "no",
@@ -203,6 +203,9 @@ object MpvOptionsBuilder {
             "sub-shadow-offset" to "0",
             "sub-back-color" to "#00000000"
         )
+        if (displayRefreshRate.isFinite() && displayRefreshRate in 20f..240f) {
+            opts["display-fps-override"] = String.format(java.util.Locale.US, "%.2f", displayRefreshRate)
+        }
         if (audioPassthrough) {
             opts["audio-spdif"] = "ac3,eac3,dts,dts-hd,truehd"
         }

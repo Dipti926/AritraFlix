@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import android.view.SurfaceHolder
+import android.view.WindowManager
 import com.aritraflix.app.BuildConfig
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
@@ -53,6 +54,7 @@ data class PlayerRuntimeState(
     val isBuffering: Boolean = true,
     val bufferingPercent: Float = 0f,
     val positionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val activeDecoderIsHardware: Boolean = true,
     val fellBackToSoftware: Boolean = false,
@@ -77,15 +79,15 @@ data class PlayerRuntimeState(
 )
 
 /**
- * Lifecycle-safe, ANR-resistant `libmpv` (`mpv 0.40.0` + `libplacebo` `gpu-next`) controller.
+ * Lifecycle-safe, ANR-resistant `libmpv` (`mpv 0.40.0` + `vo=gpu`) controller.
  *
  * - Runs all post-init `MPVLib` calls sequentially on [MpvCallQueue] so stalled decoders or
  *   network drops never freeze the UI thread.
- * - Uses native `vo=gpu-next` (`libplacebo`) on a `SurfaceView` for zero-copy HDR tone-mapping,
- *   native `//!HOOK MAIN` GLSL shaders (never distorting subtitles), instant subtitle styling,
- *   and `Surface.setFrameRate` matching.
- * - Applies Night Mode EQ and dialogue amplification via Android hardware DSP (`Equalizer` and
- *   `LoudnessEnhancer`) bound to mpv's `audioSessionId`, with mpv `volume` (`0..200`) fallback.
+ * - Uses native `vo=gpu` + `audiotrack,opensles` on a `SurfaceView` for smooth playback, HDR
+ *   tone-mapping, native `//!HOOK MAIN` GLSL shaders (never distorting subtitles), and
+ *   `Surface.setFrameRate` matching.
+ * - Lazily attaches Android hardware DSP (`Equalizer` and `LoudnessEnhancer`) to mpv's
+ *   `audiotrack-session-id` only when Night Mode, IEM voicing, or positive boost are enabled.
  */
 class MpvPlayerController(
     private val context: Context,
@@ -103,7 +105,7 @@ class MpvPlayerController(
     initialIemStereoMode: IemStereoMode = IemStereoMode.PURE_STEREO,
     initialBitPerfectMode: Boolean = true,
     initialAllowVolumeBoost: Boolean = false
-) : MPVLib.EventObserver, AudioManager.OnAudioFocusChangeListener {
+) : MPVLib.EventObserver, MPVLib.LogObserver, AudioManager.OnAudioFocusChangeListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val callQueue = MpvCallQueue("aritraflix-mpv")
@@ -117,6 +119,17 @@ class MpvPlayerController(
 
     @Volatile
     private var isSurfaceAttachedOnMpvThread = false
+
+    @Volatile
+    private var hasValidSurface = false
+
+    @Volatile
+    private var hasPendingMediaLoad = false
+
+    private var voDisabledForDetach = false
+
+    @Volatile
+    private var userPaused = false
 
     @Volatile
     private var controlsVisibleHint = true
@@ -140,7 +153,6 @@ class MpvPlayerController(
 
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String> = emptyMap()
-    private var currentExternalSubtitles: List<SubtitleTrack> = emptyList()
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var usingHardwareNow = true
     private var hasAttemptedAutoSwFallback = false
@@ -149,9 +161,8 @@ class MpvPlayerController(
     private var mediaTitleHint: String? = null
 
     private var pendingStartPositionMs = 0L
+    @Volatile
     private var lastKnownPositionMs = 0L
-    private var pendingExternalSubtitlesToAdd: List<SubtitleTrack> = emptyList()
-    private val addedExternalSubtitleKeys = LinkedHashSet<String>()
     private var selectedAudioTrackId: Int? = null
     private var selectedAudioTrackName: String? = null
     private var selectedSubtitleTrackId: Int? = null
@@ -168,6 +179,8 @@ class MpvPlayerController(
     private var bitPerfectMode = initialBitPerfectMode
     private var allowVolumeBoost = initialAllowVolumeBoost
     private var effectivePassthrough = audioPassthrough
+    private var lastAppliedPassthrough = audioPassthrough
+    private var lastAppliedMpvVolume = 100
     private var videoScaleMode = initialVideoScaleMode
     private var hdrHandlingMode = initialHdrMode
     private var pictureConfig = VideoPictureConfig()
@@ -194,7 +207,15 @@ class MpvPlayerController(
         override fun surfaceCreated(holder: SurfaceHolder) {
             if (isReleased) return
             currentSurface = holder.surface
+            hasValidSurface = true
+            val rect = holder.surfaceFrame
+            if (rect != null && rect.width() > 0 && rect.height() > 0) {
+                surfaceWidth = rect.width()
+                surfaceHeight = rect.height()
+            }
             ensureMpvInitialized()
+            val initialW = surfaceWidth
+            val initialH = surfaceHeight
             callQueue.post("attachSurface") {
                 withMpv {
                     if (isSurfaceAttachedOnMpvThread) {
@@ -204,14 +225,25 @@ class MpvPlayerController(
                     if (holder.surface.isValid) {
                         MPVLib.attachSurface(holder.surface)
                         isSurfaceAttachedOnMpvThread = true
-                        MPVLib.setOptionString("force-window", "yes")
-                        MPVLib.setOptionString("vo", "gpu-next")
+                        if (initialW > 1 && initialH > 1) {
+                            MPVLib.setPropertyString("android-surface-size", "${initialW}x$initialH")
+                        }
+                        MPVLib.setPropertyString("force-window", "yes")
+                        if (voDisabledForDetach) {
+                            MPVLib.setPropertyString("vo", "gpu")
+                            voDisabledForDetach = false
+                        }
                     }
                 }
             }
-            val fps = _state.value.videoFps
-            if (fps > 1f) applySurfaceFrameRate(fps)
-            applyScaleModeNow()
+            if (hasPendingMediaLoad && currentUrl != null) {
+                hasPendingMediaLoad = false
+                loadCurrentMedia(startPosMs = pendingStartPositionMs, useHw = usingHardwareNow)
+            } else {
+                val fps = _state.value.videoFps
+                if (fps > 1f) applySurfaceFrameRate(fps)
+                applyScaleModeNow()
+            }
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -230,12 +262,14 @@ class MpvPlayerController(
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+            hasValidSurface = false
             currentSurface = null
             lastAppliedFps = 0f
             callQueue.post("detachSurface") {
                 withMpv {
-                    MPVLib.setOptionString("vo", "null")
-                    MPVLib.setOptionString("force-window", "no")
+                    MPVLib.setPropertyString("vo", "null")
+                    voDisabledForDetach = true
+                    MPVLib.setPropertyString("force-window", "no")
                     if (isSurfaceAttachedOnMpvThread) {
                         MPVLib.detachSurface()
                         isSurfaceAttachedOnMpvThread = false
@@ -271,6 +305,7 @@ class MpvPlayerController(
             File(cacheDir, "shaders").mkdirs()
             File(cacheDir, "subs").mkdirs()
             writeFontsConf(configDir, File(context.cacheDir, "fontconfig").apply { mkdirs() })
+            ensureSubfontFallback(configDir)
 
             try {
                 MPVLib.create(context.applicationContext)
@@ -298,12 +333,14 @@ class MpvPlayerController(
                     displaySupportsHdr = displaySupportsHdr,
                     bitPerfectMode = bitPerfectMode,
                     manufacturer = Build.MANUFACTURER.orEmpty(),
-                    model = Build.MODEL.orEmpty()
+                    model = Build.MODEL.orEmpty(),
+                    displayRefreshRate = readDisplayRefreshRate()
                 )
                 initialOpts.forEach { (k, v) -> MPVLib.setOptionString(k, v) }
 
                 MPVLib.init()
                 MPVLib.addObserver(this)
+                MPVLib.addLogObserver(this)
 
                 // Observe reactive properties needed for UI, tracks, HDR detection, and smoothness.
                 val observed = arrayOf(
@@ -314,7 +351,7 @@ class MpvPlayerController(
                     "eof-reached" to MPVLib.MPV_FORMAT_FLAG,
                     "time-pos" to MPVLib.MPV_FORMAT_DOUBLE,
                     "duration" to MPVLib.MPV_FORMAT_DOUBLE,
-                    "demuxer-cache-time" to MPVLib.MPV_FORMAT_DOUBLE,
+                    "demuxer-cache-time" to MPVLib.MPV_FORMAT_INT64,
                     "video-params/w" to MPVLib.MPV_FORMAT_INT64,
                     "video-params/h" to MPVLib.MPV_FORMAT_INT64,
                     "video-params/primaries" to MPVLib.MPV_FORMAT_STRING,
@@ -329,8 +366,6 @@ class MpvPlayerController(
                     .getOrDefault(AudioManager.ERROR)
                 if (audioSessionId != AudioManager.ERROR) {
                     MPVLib.setPropertyInt("audiotrack-session-id", audioSessionId)
-                    MPVLib.setPropertyInt("aaudio-session-id", audioSessionId)
-                    initAudioEffects(audioSessionId)
                 }
 
                 requestAudioFocus()
@@ -340,6 +375,7 @@ class MpvPlayerController(
                 true
             } catch (t: Throwable) {
                 Log.e(TAG, "libmpv init failed", t)
+                runCatching { MPVLib.removeLogObserver(this) }
                 runCatching { MPVLib.removeObserver(this) }
                 runCatching { MPVLib.destroy() }
                 mpvInitializedGlobally = false
@@ -347,6 +383,34 @@ class MpvPlayerController(
                 mpvReady = false
                 postError("Failed to configure libmpv: ${t.message ?: "unexpected error"}")
                 false
+            }
+        }
+    }
+
+    private fun readDisplayRefreshRate(): Float {
+        return runCatching {
+            val rate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.display?.mode?.refreshRate
+            } else {
+                @Suppress("DEPRECATION")
+                (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.refreshRate
+            }
+            if (rate != null && rate.isFinite() && rate in 20f..240f) rate else 60f
+        }.getOrDefault(60f)
+    }
+
+    private fun ensureSubfontFallback(configDir: File) {
+        val target = File(configDir, "subfont.ttf")
+        if (target.exists() && target.length() > 0L) return
+        val candidates = listOf(
+            File("/system/fonts/Roboto-Regular.ttf"),
+            File("/system/fonts/NotoSans-Regular.ttf"),
+            File("/system/fonts/DroidSans.ttf")
+        )
+        val source = candidates.firstOrNull { it.exists() && it.canRead() } ?: return
+        runCatching {
+            source.inputStream().use { input ->
+                FileOutputStream(target).use { output -> input.copyTo(output) }
             }
         }
     }
@@ -379,25 +443,19 @@ class MpvPlayerController(
         runCatching { configFile.writeText(xml) }
     }
 
-    private fun initAudioEffects(sessionId: Int) {
-        releaseAudioEffects()
-        runCatching {
-            equalizer = Equalizer(0, sessionId).apply { enabled = false }
-        }.onFailure {
-            Log.w(TAG, "Equalizer init skipped: ${it.message}")
-        }
-        runCatching {
-            loudnessEnhancer = LoudnessEnhancer(sessionId).apply { enabled = false }
-        }.onFailure {
-            Log.w(TAG, "LoudnessEnhancer init skipped: ${it.message}")
-        }
+    private fun releaseEqualizer() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+    }
+
+    private fun releaseLoudnessEnhancer() {
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
     }
 
     private fun releaseAudioEffects() {
-        runCatching { equalizer?.release() }
-        equalizer = null
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
+        releaseEqualizer()
+        releaseLoudnessEnhancer()
     }
 
     private fun requestAudioFocus() {
@@ -448,7 +506,7 @@ class MpvPlayerController(
         headers: Map<String, String>,
         decoderMode: DecoderMode,
         startPositionMs: Long,
-        externalSubtitles: List<SubtitleTrack>,
+        @Suppress("UNUSED_PARAMETER") externalSubtitles: List<SubtitleTrack>,
         initialAudioTrackId: Int? = null,
         initialAudioTrackName: String? = null,
         initialSubtitleTrackId: Int? = null,
@@ -463,14 +521,13 @@ class MpvPlayerController(
         }
         currentUrl = url
         currentHeaders = headers
-        currentExternalSubtitles = externalSubtitles
-        pendingExternalSubtitlesToAdd = externalSubtitles
-        addedExternalSubtitleKeys.clear()
         currentDecoderMode = decoderMode
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
         hasAttemptedAutoSwFallback = false
         sawFileLoaded = false
         sawEofReached = false
+        userPaused = false
+        hasPendingMediaLoad = false
         mediaTitleHint = titleHint
 
         pendingStartPositionMs = startPositionMs.coerceAtLeast(0L)
@@ -499,6 +556,7 @@ class MpvPlayerController(
             errorMessage = null,
             hasEnded = false,
             positionMs = pendingStartPositionMs,
+            bufferedPositionMs = 0L,
             audioDelayMs = audioDelayMs,
             isHdrContent = hdrFromHint,
             activeDecoderIsHardware = usingHardwareNow,
@@ -506,7 +564,11 @@ class MpvPlayerController(
         )
 
         if (!ensureMpvInitialized()) return
-        loadCurrentMedia(startPosMs = pendingStartPositionMs, useHw = usingHardwareNow)
+        if (hasValidSurface) {
+            loadCurrentMedia(startPosMs = pendingStartPositionMs, useHw = usingHardwareNow)
+        } else {
+            hasPendingMediaLoad = true
+        }
     }
 
     private fun loadCurrentMedia(startPosMs: Long, useHw: Boolean) {
@@ -614,9 +676,12 @@ class MpvPlayerController(
             customBody = pictureConfig.customShaderBody
         )
         if (shaderText == null) {
+            val hadShader = lastShaderFilePath != null
             lastShaderFilePath = null
-            callQueue.post("clearShaders") {
-                if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString("glsl-shaders", "")
+            if (hadShader) {
+                callQueue.post("clearShaders") {
+                    if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString("glsl-shaders", "")
+                }
             }
             return
         }
@@ -812,6 +877,8 @@ class MpvPlayerController(
     fun setPassthroughEffective(enabled: Boolean) {
         if (isReleased) return
         effectivePassthrough = enabled
+        if (enabled == lastAppliedPassthrough) return
+        lastAppliedPassthrough = enabled
         callQueue.post("audioSpdif") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString(
                 "audio-spdif",
@@ -829,19 +896,23 @@ class MpvPlayerController(
             allowVolumeBoost = allowVolumeBoost
         )
         val combinedBands = MpvOptionsBuilder.computeCombinedBandGainsDb(mode, iemMode)
+        val needsEq = mode != NightMode.OFF || iemMode != IemStereoMode.PURE_STEREO
 
-        // 1. Hardware DSP Equalizer for Night Mode + IEM stereo voicing
-        val eq = equalizer
-        if (eq != null) {
-            runCatching {
-                val range = eq.bandLevelRange
-                val minMb = range[0].toInt()
-                val maxMb = range[1].toInt()
-                val bandCount = eq.numberOfBands.toInt()
-                val isoFreqs = intArrayOf(60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000)
-                if (mode == NightMode.OFF && iemMode == IemStereoMode.PURE_STEREO) {
-                    eq.enabled = false
-                } else {
+        // 1. Lazily attach hardware DSP Equalizer only when Night Mode or IEM stereo voicing is active
+        if (!needsEq) {
+            releaseEqualizer()
+        } else if (audioSessionId != AudioManager.ERROR) {
+            val eq = equalizer ?: runCatching { Equalizer(0, audioSessionId) }
+                .onFailure { Log.w(TAG, "Equalizer init skipped: ${it.message}") }
+                .getOrNull()
+                ?.also { equalizer = it }
+            if (eq != null) {
+                runCatching {
+                    val range = eq.bandLevelRange
+                    val minMb = range[0].toInt()
+                    val maxMb = range[1].toInt()
+                    val bandCount = eq.numberOfBands.toInt()
+                    val isoFreqs = intArrayOf(60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000)
                     for (band in 0 until bandCount) {
                         val centerHz = eq.getCenterFreq(band.toShort()) / 1000
                         var bestIdx = 0
@@ -857,24 +928,28 @@ class MpvPlayerController(
                         eq.setBandLevel(band.toShort(), gainMb.toShort())
                     }
                     eq.enabled = true
+                }.onFailure {
+                    Log.w(TAG, "Equalizer update skipped: ${it.message}")
                 }
-            }.onFailure {
-                Log.w(TAG, "Equalizer update skipped: ${it.message}")
             }
         }
 
-        // 2. LoudnessEnhancer for positive boost (capped safely at 0 dB in Bit-Perfect mode), fallback to mpv volume
+        // 2. Lazily attach LoudnessEnhancer only for positive boost (capped at 0 dB in Bit-Perfect mode)
         var enhancerApplied = false
-        val enhancer = loudnessEnhancer
-        if (enhancer != null) {
-            runCatching {
-                if (effectiveAmpDb > 0) {
+        if (effectiveAmpDb <= 0) {
+            releaseLoudnessEnhancer()
+        } else if (audioSessionId != AudioManager.ERROR) {
+            val enhancer = loudnessEnhancer ?: runCatching { LoudnessEnhancer(audioSessionId) }
+                .onFailure { Log.w(TAG, "LoudnessEnhancer init skipped: ${it.message}") }
+                .getOrNull()
+                ?.also { loudnessEnhancer = it }
+            if (enhancer != null) {
+                runCatching {
                     enhancer.setTargetGain(effectiveAmpDb * 100)
                     enhancer.enabled = true
                     enhancerApplied = true
-                } else {
-                    enhancer.setTargetGain(0)
-                    enhancer.enabled = false
+                }.onFailure {
+                    Log.w(TAG, "LoudnessEnhancer update skipped: ${it.message}")
                 }
             }
         }
@@ -884,8 +959,11 @@ class MpvPlayerController(
             effectiveAmpDb > 0 && !enhancerApplied -> MpvOptionsBuilder.computeMpvVolumeForAmpDb(effectiveAmpDb, bitPerfectMode, allowVolumeBoost)
             else -> 100
         }
-        callQueue.post("setVolume") {
-            if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyInt("volume", mpvVolume)
+        if (mpvVolume != lastAppliedMpvVolume) {
+            lastAppliedMpvVolume = mpvVolume
+            callQueue.post("setVolume") {
+                if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyInt("volume", mpvVolume)
+            }
         }
     }
 
@@ -958,6 +1036,7 @@ class MpvPlayerController(
 
     fun pause() {
         if (isReleased) return
+        userPaused = true
         callQueue.post("pause") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyBoolean("pause", true)
         }
@@ -966,6 +1045,7 @@ class MpvPlayerController(
 
     fun play() {
         if (isReleased) return
+        userPaused = false
         callQueue.post("play") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyBoolean("pause", false)
         }
@@ -1001,7 +1081,7 @@ class MpvPlayerController(
         val decLabel = buildString {
             append(if (_state.value.activeDecoderIsHardware) "Hardware (MediaCodec)" else "Software (FFmpeg/mpv)")
             if (_state.value.fellBackToSoftware) append(" · auto-fallback")
-            append(" · gpu-next")
+            append(" · gpu")
         }
         return PlaybackMediaInfo(
             title = request.title,
@@ -1028,6 +1108,17 @@ class MpvPlayerController(
 
     // ---- MPVLib.EventObserver ----
 
+    override fun logMessage(prefix: String, level: Int, text: String) {
+        val msg = text.trim()
+        if (msg.isEmpty()) return
+        when {
+            level <= MPVLib.MPV_LOG_LEVEL_ERROR && level > MPVLib.MPV_LOG_LEVEL_NONE ->
+                Log.e("AritraMpv", "[$prefix] $msg")
+            level == MPVLib.MPV_LOG_LEVEL_WARN ->
+                Log.w("AritraMpv", "[$prefix] $msg")
+        }
+    }
+
     override fun eventProperty(property: String) {}
 
     override fun event(eventId: Int) {
@@ -1041,12 +1132,8 @@ class MpvPlayerController(
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
                     sawFileLoaded = true
                     _state.value = _state.value.copy(isBuffering = false, errorMessage = null)
-                    val pendingSubs = pendingExternalSubtitlesToAdd
-                    pendingExternalSubtitlesToAdd = emptyList()
-                    pendingSubs.forEach { sub ->
-                        if (addedExternalSubtitleKeys.add(sub.url)) {
-                            addExternalSubtitle(sub.url, selectNow = false)
-                        }
+                    callQueue.post("resetStart") {
+                        withMpv { MPVLib.setPropertyString("start", "none") }
                     }
                     applyScaleModeNow()
                 }
@@ -1076,6 +1163,11 @@ class MpvPlayerController(
                 MPVLib.MPV_EVENT_VIDEO_RECONFIG -> applyScaleModeNow()
                 MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
                     _state.value = _state.value.copy(isBuffering = false)
+                    if (!userPaused) {
+                        callQueue.post("ensurePlaying") {
+                            withMpv { MPVLib.setPropertyBoolean("pause", false) }
+                        }
+                    }
                 }
                 else -> Unit
             }
@@ -1101,6 +1193,7 @@ class MpvPlayerController(
             if (isReleased || activeMpvOwner !== this) return@post
             when (property) {
                 "cache-buffering-state" -> _state.value = _state.value.copy(bufferingPercent = value.toFloat().coerceIn(0f, 100f))
+                "demuxer-cache-time" -> _state.value = _state.value.copy(bufferedPositionMs = (value * 1000L).coerceAtLeast(0L))
                 "video-params/w" -> {
                     val w = value.toInt()
                     if (w > 0 && w != _state.value.videoWidth) {
@@ -1120,19 +1213,24 @@ class MpvPlayerController(
     }
 
     override fun eventProperty(property: String, value: Double) {
+        if (isReleased || activeMpvOwner !== this) return
+        if (property == "time-pos") {
+            val posMs = (value * 1000.0).toLong().coerceAtLeast(0L)
+            lastKnownPositionMs = posMs
+            val now = SystemClock.elapsedRealtime()
+            val minInterval = if (controlsVisibleHint || composeOverlayActive) 200L else 500L
+            if (now - lastPositionEmitElapsedMs < minInterval) return
+            lastPositionEmitElapsedMs = now
+            mainHandler.post {
+                if (!isReleased && activeMpvOwner === this) {
+                    _state.value = _state.value.copy(positionMs = posMs)
+                }
+            }
+            return
+        }
         mainHandler.post {
             if (isReleased || activeMpvOwner !== this) return@post
             when (property) {
-                "time-pos" -> {
-                    val posMs = (value * 1000.0).toLong().coerceAtLeast(0L)
-                    lastKnownPositionMs = posMs
-                    val now = SystemClock.elapsedRealtime()
-                    val minInterval = if (controlsVisibleHint) 250L else 500L
-                    if (now - lastPositionEmitElapsedMs >= minInterval) {
-                        lastPositionEmitElapsedMs = now
-                        _state.value = _state.value.copy(positionMs = posMs)
-                    }
-                }
                 "duration" -> {
                     val durMs = (value * 1000.0).toLong().coerceAtLeast(0L)
                     if (durMs > 0L && durMs != _state.value.durationMs) {
@@ -1252,6 +1350,9 @@ class MpvPlayerController(
         abandonAudioFocus()
         releaseAudioEffects()
         currentSurface = null
+        hasValidSurface = false
+        hasPendingMediaLoad = false
+        runCatching { MPVLib.removeLogObserver(this) }
         runCatching { MPVLib.removeObserver(this) }
         callQueue.close {
             synchronized(mpvLifecycleLock) {

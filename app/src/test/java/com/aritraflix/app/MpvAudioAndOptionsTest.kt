@@ -61,21 +61,26 @@ class MpvAudioAndOptionsTest {
             hdrMode = HdrHandlingMode.AUTO,
             displaySupportsHdr = true,
             manufacturer = "OnePlus",
-            model = "CPH2581"
+            model = "CPH2581",
+            displayRefreshRate = 120f
         )
 
-        assertEquals("gpu-next", opts["vo"])
+        assertEquals("gpu", opts["vo"])
         assertEquals("no", opts["tls-verify"])
-        assertEquals("aaudio,audiotrack", opts["ao"])
-        assertEquals("mediacodec,mediacodec-copy", opts["hwdec"])
+        assertEquals("audiotrack,opensles", opts["ao"])
+        assertEquals("mediacodec-copy", opts["hwdec"])
+        assertEquals("yes", opts["idle"])
+        assertEquals("audio", opts["video-sync"])
+        assertEquals("120.00", opts["display-fps-override"])
         assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
         assertEquals("0", opts["ad-lavc-ac3drc"])
         assertEquals("no", opts["replaygain"])
         assertEquals("no", opts["audio-pitch-correction"])
         assertEquals("hi", opts["alang"])
         assertEquals("en", opts["slang"])
-        assertEquals("yes", opts["target-colorspace-hint"])
+        assertNull(opts["target-colorspace-hint"])
         assertEquals("bt.2446a", opts["tone-mapping"])
+        assertEquals("no", opts["hdr-compute-peak"])
         assertEquals("serif", opts["sub-font"])
         assertEquals("#FFFFD54F", opts["sub-color"])
         assertEquals("yes", opts["sub-bold"])
@@ -89,23 +94,35 @@ class MpvAudioAndOptionsTest {
         assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.AUTO, manufacturer = "samsung"))
         assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.FFMPEG, manufacturer = "Samsung"))
         assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.SYSTEM, manufacturer = "Google"))
+        assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.AUTO, manufacturer = "Google"))
         assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.FFMPEG, manufacturer = "Google"))
 
+        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "Google", model = "Pixel 11 Pro"))
+        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("no", MpvOptionsBuilder.resolveHwdec(DecoderMode.SOFTWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
-        assertEquals("mediacodec", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
+        assertEquals("mediacodec-copy,mediacodec", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
     }
 
     @Test
     fun hdrOptionsAndDetectionWorkCorrectly() {
+        val auto = MpvOptionsBuilder.resolveHdrOptions(HdrHandlingMode.AUTO, displaySupportsHdr = true)
+        assertNull(auto["target-colorspace-hint"])
+        assertEquals("bt.2446a", auto["tone-mapping"])
+        assertEquals("no", auto["hdr-compute-peak"])
+        assertEquals("perceptual", auto["gamut-mapping-mode"])
+
         val filmic = MpvOptionsBuilder.resolveHdrOptions(HdrHandlingMode.FILMIC_TONE_MAP, displaySupportsHdr = true)
-        assertEquals("no", filmic["target-colorspace-hint"])
+        assertNull(filmic["target-colorspace-hint"])
         assertEquals("hable", filmic["tone-mapping"])
+        assertEquals("no", filmic["hdr-compute-peak"])
+        assertEquals("perceptual", filmic["gamut-mapping-mode"])
 
         val passthrough = MpvOptionsBuilder.resolveHdrOptions(HdrHandlingMode.NATIVE_HDR_PASSTHROUGH, displaySupportsHdr = false)
-        assertEquals("yes", passthrough["target-colorspace-hint"])
+        assertNull(passthrough["target-colorspace-hint"])
         assertEquals("clip", passthrough["tone-mapping"])
         assertEquals("no", passthrough["hdr-compute-peak"])
+        assertEquals("clip", passthrough["gamut-mapping-mode"])
 
         assertTrue(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.2020", gamma = "bt.1886", sigPeak = 1.0))
         assertTrue(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.709", gamma = "pq", sigPeak = 1.0))

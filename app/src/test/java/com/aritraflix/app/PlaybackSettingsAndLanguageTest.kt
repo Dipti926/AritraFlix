@@ -68,7 +68,7 @@ class PlaybackSettingsAndLanguageTest {
             audioDecoderMode = AudioDecoderMode.SYSTEM,
             bitPerfectMode = true
         )
-        assertEquals("gpu-next", opts["vo"])
+        assertEquals("gpu", opts["vo"])
         assertEquals("audiotrack", opts["ao"])
         assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
         assertEquals("0", opts["ad-lavc-ac3drc"])

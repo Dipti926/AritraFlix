@@ -2,6 +2,29 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.1] - 2026-12-30
+
+Hotfix resolving the **single-frame playback freeze and stutter** reported in `v2.0.0` by fixing `libmpv 0.5.1` audio output, video output, hardware decoding, surface lifecycle ordering, external subtitle loading, and display refresh-rate pacing.
+
+### Fixed
+- **AudioTrack default replacing buggy `libmpv 0.5.1` AAudio (`MpvOptionsBuilder`, `MpvPlayerController`, `PlaybackSettingsScreen`):**
+  - Switched `ao` from `aaudio,audiotrack` to `audiotrack,opensles` (and `audiotrack` on Samsung / System decoder mode) so broken `ao_aaudio` `reset()`/`set_pause()` paths no longer freeze video synced to the audio clock on frame 0 across Android 14–16 devices.
+  - Removed `aaudio-session-id` and made Android `Equalizer` / `LoudnessEnhancer` attachment lazy (instantiated only when Night Mode, IEM voicing, or positive boost are enabled) to prevent interfering with normal stereo/PCM playback.
+  - Deduplicated `audio-spdif` and `volume` property updates to avoid unnecessary mpv audio reloads.
+- **Stable `vo=gpu` + `hdr-compute-peak=no` (`MpvOptionsBuilder`, `MpvPlayerController`):**
+  - Switched video output from `gpu-next` (`libplacebo 7.351.0` missing the GL sync object leak fix) to battle-tested `vo=gpu` with `idle=yes`, `video-sync=audio`, and `display-fps-override` matching the device's real refresh rate.
+  - Removed `target-colorspace-hint` and kept `hdr-compute-peak=no` across all HDR handling modes (`bt.2446a`, `hable`, `clip`) to eliminate GLES 3.0 stalls while preserving `//!HOOK MAIN` video effects and HDR tone-mapping.
+- **Safe `mediacodec-copy` hardware decoding (`MpvOptionsBuilder`):**
+  - Changed `AUTO` decoder mode to `mediacodec-copy` and `HARDWARE` mode to `mediacodec-copy,mediacodec` to avoid `mpv v0.40.0` `AImageReader` (`maxImages=5`) zero-copy surface-reconfig deadlocks during Portrait → Landscape transitions.
+- **Surface-ready `loadfile` ordering & blocking `sub-add` removal (`MpvPlayerController`):**
+  - Deferred initial `loadfile` until `surfaceCreated()` attaches the `Surface` (`wid`) and sets `android-surface-size`, prevented redundant `vo` reinitialization on first attach, and reset `start` to `"none"` on `MPV_EVENT_FILE_LOADED`.
+  - Removed the blocking `sub-add` HTTP loop on `MPV_EVENT_FILE_LOADED` (external SRT/VTT/ASS tracks already render via Compose `StyledSubtitleOverlay`).
+  - Added `MPVLib.LogObserver` forwarding warnings/errors to logcat (`AritraMpv`), added `subfont.ttf` system-font fallback, ensured unpause on `MPV_EVENT_PLAYBACK_RESTART` when not user-paused, skipped redundant empty `glsl-shaders` writes, and throttled `time-pos` before posting to the main thread.
+- **Removed forced 60Hz refresh-rate cap & wired seekbar buffer (`PlayerScreen`):**
+  - Removed `window.attributes.preferredRefreshRate = 60f` so 120Hz/LTPO displays smoothly match cinema cadence via `Surface.setFrameRate` without 3:2 pulldown judder.
+  - Observed `demuxer-cache-time` (`INT64`) and wired `bufferedPositionMs` into `NetflixSeekBar` for non-P2P streams.
+- **Tests & Docs:** Updated `MpvAudioAndOptionsTest` and `PlaybackSettingsAndLanguageTest` for `vo=gpu`, `audiotrack,opensles`, `mediacodec-copy`, `display-fps-override`, and `hdr-compute-peak=no`; bumped `versionCode` to `36` and `versionName` to `2.0.1`.
+
 ## [v2.0.0] - 2026-12-30
 
 Major playback engine upgrade: migrates **AritraFlix** from **LibVLC (`3.7.8`)** to **`libmpv` (`dev.jdtech.mpv:libmpv:0.5.1` / `mpv 0.40.0` + `libplacebo 7.351.0` + `FFmpeg 7.1.1` + `libass 0.17.4`)** with Android 15/16+ 16 KB page-size compatibility (`useLegacyPackaging = false`, pure-Java `MPVLib` wrapper for Kotlin 2.0.21 & Android SDK 36 compatibility), while preserving every non-player feature, theme, add-on runtime, `AudiophileAudioEngine` (Bit-Perfect USB-DAC / IEM / HDMI passthrough safety), and gesture UX intact.
