@@ -87,6 +87,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -237,18 +238,6 @@ fun PlayerScreen(
     // Suppress mpv native subtitle draw whenever Compose StyledSubtitleOverlay renders active SRT/VTT/ASS cues
     LaunchedEffect(overlayCues) {
         controller.setComposeOverlayActive(overlayCues.isNotEmpty())
-    }
-
-    // Event-driven Auto-Skip Intro (piggybacks on existing mpv position updates, zero timers)
-    LaunchedEffect(playerState.positionMs, settings.autoSkipIntro, settings.skipIntroDurationSeconds) {
-        if (settings.autoSkipIntro && !hasAutoSkippedIntro && req.episodeId != null) {
-            val pos = playerState.positionMs
-            val introMs = settings.skipIntroDurationSeconds.coerceIn(10, 180) * 1000L
-            if (pos in 2_000L..12_000L && playerState.durationMs > introMs + 60_000L) {
-                hasAutoSkippedIntro = true
-                controller.seekTo(introMs)
-            }
-        }
     }
 
     // Sync persisted audio and aspect preferences once DataStore emits (never apply default placeholder values!)
@@ -470,7 +459,16 @@ fun PlayerScreen(
         )
     }
 
-    LaunchedEffect(playerState.positionMs, playerState.durationMs, playerState.isPlaying) {
+    val positionSec = playerState.positionMs / 1_000L
+    LaunchedEffect(positionSec, playerState.durationMs, playerState.isPlaying, settings.autoSkipIntro, settings.skipIntroDurationSeconds) {
+        if (settings.autoSkipIntro && !hasAutoSkippedIntro && req.episodeId != null) {
+            val pos = playerState.positionMs
+            val introMs = settings.skipIntroDurationSeconds.coerceIn(10, 180) * 1000L
+            if (pos in 2_000L..12_000L && playerState.durationMs > introMs + 60_000L) {
+                hasAutoSkippedIntro = true
+                controller.seekTo(introMs)
+            }
+        }
         viewModel.onPlaybackProgress(req, playerState.positionMs, playerState.durationMs, playerState.isPlaying)
     }
 
@@ -643,12 +641,13 @@ fun PlayerScreen(
         )
 
         // Live Compose subtitle overlay collecting unified PlayerViewModel.subtitleStyle StateFlow
-        val activeCue by remember(overlayCues, playerState.positionMs, subtitleStyle.delayMs) {
+        val currentPositionMs by rememberUpdatedState(playerState.positionMs)
+        val activeCue by remember(overlayCues, subtitleStyle.delayMs) {
             derivedStateOf {
                 if (overlayCues.isEmpty()) null
                 else SubtitleCueParser.findActiveCue(
                     cues = overlayCues,
-                    positionMs = playerState.positionMs,
+                    positionMs = currentPositionMs,
                     delayMs = subtitleStyle.delayMs
                 )
             }
@@ -979,7 +978,7 @@ fun PlayerScreen(
                         Text(
                             text = when (settings.decoderMode) {
                                 DecoderMode.AUTO -> "HW"
-                                DecoderMode.HARDWARE -> "HW+"
+                                DecoderMode.HARDWARE -> "Copy"
                                 DecoderMode.SOFTWARE -> "SW"
                             },
                             color = Color.White,
@@ -1274,8 +1273,12 @@ fun PlayerScreen(
                         fontSize = 13.sp,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("gpu" to "GPU (Stable)", "gpu-next" to "GPU-Next (HDR)").forEach { (vo, label) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "gpu" to "GPU (Cool)",
+                            "mediacodec_embed" to "Direct HW",
+                            "gpu-next" to "GPU-Next"
+                        ).forEach { (vo, label) ->
                             val selected = playerState.activeVideoOutput == vo
                             Surface(
                                 color = if (selected) tokens.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1291,13 +1294,20 @@ fun PlayerScreen(
                                 Text(
                                     text = label,
                                     color = if (selected) tokens.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                                 )
                             }
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Direct HW bypasses OpenGL like VLC (coolest battery). Use GPU (Cool) for embedded subs, FX shaders, or picture sliders.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {

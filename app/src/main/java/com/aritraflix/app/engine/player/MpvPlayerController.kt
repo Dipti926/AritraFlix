@@ -145,6 +145,18 @@ class MpvPlayerController(
     @Volatile
     private var lastPositionEmitElapsedMs = 0L
 
+    @Volatile
+    private var lastCacheEmitElapsedMs = 0L
+
+    @Volatile
+    private var lastCacheTimeSec = -1L
+
+    @Volatile
+    private var lastBufferingPct = -1L
+
+    @Volatile
+    private var lastAppliedDumbMode: String? = null
+
     private var currentSurface: Surface? = null
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -161,7 +173,7 @@ class MpvPlayerController(
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var usingHardwareNow = true
     private var hasAttemptedAutoSwFallback = false
-    private var activeHwdecMode = "mediacodec-copy"
+    private var activeHwdecMode = "mediacodec,mediacodec-copy"
     private var watchdogGeneration = 0
     private var watchdogLastPosMs = -1L
     private var watchdogRunnable: Runnable? = null
@@ -201,6 +213,7 @@ class MpvPlayerController(
     private var lastVideoSnapshot = VideoTrackSnapshot()
     private var lastPrimaries: String? = null
     private var lastGamma: String? = null
+    @Volatile
     private var lastSigPeak: Double? = null
 
     private val _state = MutableStateFlow(
@@ -595,10 +608,10 @@ class MpvPlayerController(
         sawEofReached = false
         val isLoopback = MpvOptionsBuilder.isLoopbackUrl(url)
         val (maxMb, backMb) = MpvOptionsBuilder.resolveCacheSizeMb(videoBufferSizeMb, isLoopback)
-        val hwdec = if (useHw) {
-            MpvOptionsBuilder.resolveHwdec(currentDecoderMode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
-        } else {
-            "no"
+        val hwdec = when {
+            !useHw -> "no"
+            activeVideoOutput == "mediacodec_embed" -> "mediacodec,mediacodec-copy"
+            else -> MpvOptionsBuilder.resolveHwdec(currentDecoderMode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
         }
         activeHwdecMode = hwdec
         stopStallWatchdog()
@@ -648,9 +661,26 @@ class MpvPlayerController(
             MPVLib.command(arrayOf("loadfile", url, "replace"))
             MPVLib.setPropertyBoolean("pause", false)
         }
+        applyGpuDumbModeNow()
         applyShaderNow(force = true)
         applyAudioProcessingNow()
         applyScaleModeNow()
+    }
+
+    private fun applyGpuDumbModeNow() {
+        val next = MpvOptionsBuilder.resolveGpuDumbMode(
+            videoOutput = activeVideoOutput,
+            effectActive = !bypassOriginal && pictureConfig.preset != VideoPicturePreset.OFF,
+            isHdrContent = _state.value.isHdrContent,
+            pictureIsNeutral = bypassOriginal || pictureConfig.isNeutral
+        )
+        if (next == lastAppliedDumbMode) return
+        lastAppliedDumbMode = next
+        callQueue.post("gpuDumbMode") {
+            if (!isReleased && mpvReady && activeMpvOwner === this) {
+                runCatching { MPVLib.setPropertyString("gpu-dumb-mode", next) }
+            }
+        }
     }
 
     fun setPictureConfig(config: VideoPictureConfig, bypassOriginal: Boolean = false) {
@@ -660,6 +690,8 @@ class MpvPlayerController(
         val prevConfig = this.pictureConfig
         this.pictureConfig = clamped
         this.bypassOriginal = bypassOriginal
+
+        applyGpuDumbModeNow()
 
         val (b, c, s) = MpvOptionsBuilder.mapPictureSlidersToMpv(
             clamped.brightness,
@@ -821,15 +853,27 @@ class MpvPlayerController(
 
     fun switchVideoOutput(vo: String) {
         if (isReleased) return
-        val normalized = if (vo == "gpu-next") "gpu-next" else "gpu"
+        val normalized = when (vo) {
+            "gpu-next" -> "gpu-next"
+            "mediacodec_embed" -> "mediacodec_embed"
+            else -> "gpu"
+        }
         if (normalized == activeVideoOutput && !voDisabledForDetach) return
         activeVideoOutput = normalized
+        if (normalized == "mediacodec_embed" && activeHwdecMode == "no") {
+            activeHwdecMode = "mediacodec,mediacodec-copy"
+            usingHardwareNow = true
+        }
         callQueue.post("switchVo") {
             withMpv {
+                if (normalized == "mediacodec_embed") {
+                    MPVLib.setPropertyString("hwdec", "mediacodec,mediacodec-copy")
+                }
                 MPVLib.setPropertyString("vo", normalized)
                 voDisabledForDetach = false
             }
         }
+        applyGpuDumbModeNow()
         _state.value = _state.value.copy(activeVideoOutput = normalized, errorMessage = null)
     }
 
@@ -1153,6 +1197,7 @@ class MpvPlayerController(
     // ---- MPVLib.EventObserver ----
 
     override fun logMessage(prefix: String, level: Int, text: String) {
+        if (level > MPVLib.MPV_LOG_LEVEL_WARN || level <= MPVLib.MPV_LOG_LEVEL_NONE) return
         val msg = text.trim()
         if (msg.isEmpty()) return
         when {
@@ -1279,24 +1324,48 @@ class MpvPlayerController(
     }
 
     override fun eventProperty(property: String, value: Long) {
-        mainHandler.post {
-            if (isReleased || activeMpvOwner !== this) return@post
-            when (property) {
-                "cache-buffering-state" -> _state.value = _state.value.copy(bufferingPercent = value.toFloat().coerceIn(0f, 100f))
-                "demuxer-cache-time" -> _state.value = _state.value.copy(bufferedPositionMs = (value * 1000L).coerceAtLeast(0L))
-                "video-params/w" -> {
-                    val w = value.toInt()
-                    if (w > 0 && w != _state.value.videoWidth) {
-                        _state.value = _state.value.copy(videoWidth = w, visibleWidth = w)
-                        applyScaleModeNow()
+        if (isReleased || activeMpvOwner !== this) return
+        when (property) {
+            "cache-buffering-state" -> {
+                val pct = value.coerceIn(0L, 100L)
+                if (!controlsVisibleHint && !_state.value.isBuffering) return
+                val now = SystemClock.elapsedRealtime()
+                if (abs(pct - lastBufferingPct) < 2L && now - lastCacheEmitElapsedMs < 1_000L) return
+                lastBufferingPct = pct
+                lastCacheEmitElapsedMs = now
+                mainHandler.post {
+                    if (!isReleased && activeMpvOwner === this) {
+                        _state.value = _state.value.copy(bufferingPercent = pct.toFloat())
                     }
                 }
-                "video-params/h" -> {
-                    val h = value.toInt()
-                    if (h > 0 && h != _state.value.videoHeight) {
-                        _state.value = _state.value.copy(videoHeight = h, visibleHeight = h)
-                        applyScaleModeNow()
+            }
+            "demuxer-cache-time" -> {
+                val sec = value.coerceAtLeast(0L)
+                if (!controlsVisibleHint) return
+                val now = SystemClock.elapsedRealtime()
+                if (abs(sec - lastCacheTimeSec) < 2L && now - lastCacheEmitElapsedMs < 1_000L) return
+                lastCacheTimeSec = sec
+                lastCacheEmitElapsedMs = now
+                mainHandler.post {
+                    if (!isReleased && activeMpvOwner === this) {
+                        _state.value = _state.value.copy(bufferedPositionMs = sec * 1000L)
                     }
+                }
+            }
+            "video-params/w" -> mainHandler.post {
+                if (isReleased || activeMpvOwner !== this) return@post
+                val w = value.toInt()
+                if (w > 0 && w != _state.value.videoWidth) {
+                    _state.value = _state.value.copy(videoWidth = w, visibleWidth = w)
+                    applyScaleModeNow()
+                }
+            }
+            "video-params/h" -> mainHandler.post {
+                if (isReleased || activeMpvOwner !== this) return@post
+                val h = value.toInt()
+                if (h > 0 && h != _state.value.videoHeight) {
+                    _state.value = _state.value.copy(videoHeight = h, visibleHeight = h)
+                    applyScaleModeNow()
                 }
             }
         }
@@ -1308,12 +1377,27 @@ class MpvPlayerController(
             val posMs = (value * 1000.0).toLong().coerceAtLeast(0L)
             lastKnownPositionMs = posMs
             val now = SystemClock.elapsedRealtime()
-            val minInterval = if (controlsVisibleHint || composeOverlayActive) 200L else 500L
+            val minInterval = when {
+                controlsVisibleHint -> 250L
+                composeOverlayActive -> 300L
+                else -> 1_000L
+            }
             if (now - lastPositionEmitElapsedMs < minInterval) return
             lastPositionEmitElapsedMs = now
             mainHandler.post {
                 if (!isReleased && activeMpvOwner === this) {
                     _state.value = _state.value.copy(positionMs = posMs)
+                }
+            }
+            return
+        }
+        if (property == "video-params/sig-peak") {
+            val prevPeak = lastSigPeak
+            if (prevPeak != null && abs(value - prevPeak) < 0.1) return
+            mainHandler.post {
+                if (!isReleased && activeMpvOwner === this) {
+                    lastSigPeak = value
+                    updateHdrFromVideoParams()
                 }
             }
             return
@@ -1326,10 +1410,6 @@ class MpvPlayerController(
                     if (durMs > 0L && durMs != _state.value.durationMs) {
                         _state.value = _state.value.copy(durationMs = durMs)
                     }
-                }
-                "video-params/sig-peak" -> {
-                    lastSigPeak = value
-                    updateHdrFromVideoParams()
                 }
                 "container-fps" -> {
                     val fps = value.toFloat()
@@ -1368,6 +1448,7 @@ class MpvPlayerController(
             MpvOptionsBuilder.isHdrStreamMetadata(lastVideoSnapshot.codec, mediaTitleHint, lastGamma)
         if (detected != _state.value.isHdrContent) {
             _state.value = _state.value.copy(isHdrContent = detected)
+            applyGpuDumbModeNow()
             if (pictureConfig.preset != VideoPicturePreset.OFF && !bypassOriginal) {
                 applyShaderNow(force = false)
             }
@@ -1445,9 +1526,10 @@ class MpvPlayerController(
             if (!_state.value.activeDecoderIsHardware && activeHwdecMode == "no") return@Runnable
 
             when {
-                activeHwdecMode.contains("mediacodec,") -> {
-                    Log.w(TAG, "Watchdog: time-pos stalled at ${currentPosMs}ms on $activeHwdecMode; stepping down to mediacodec-copy")
+                activeVideoOutput == "mediacodec_embed" || activeHwdecMode.contains("mediacodec,") -> {
+                    Log.w(TAG, "Watchdog: time-pos stalled at ${currentPosMs}ms on vo=$activeVideoOutput hwdec=$activeHwdecMode; stepping down to vo=gpu + mediacodec-copy")
                     activeHwdecMode = "mediacodec-copy"
+                    activeVideoOutput = "gpu"
                     usingHardwareNow = true
                     callQueue.post("watchdogCopyFallback") {
                         if (!isReleased && mpvReady && activeMpvOwner === this) {
@@ -1456,13 +1538,14 @@ class MpvPlayerController(
                             runCatching { MPVLib.setPropertyBoolean("pause", false) }
                         }
                     }
-                    activeVideoOutput = "gpu"
+                    applyGpuDumbModeNow()
                     _state.value = _state.value.copy(activeVideoOutput = "gpu", activeDecoderIsHardware = true)
                     scheduleStallWatchdog()
                 }
                 activeHwdecMode != "no" -> {
                     Log.w(TAG, "Watchdog: time-pos stalled at ${currentPosMs}ms on $activeHwdecMode; falling back to software (hwdec=no)")
                     activeHwdecMode = "no"
+                    activeVideoOutput = "gpu"
                     usingHardwareNow = false
                     hasAttemptedAutoSwFallback = true
                     callQueue.post("watchdogSwFallback") {
@@ -1472,7 +1555,7 @@ class MpvPlayerController(
                             runCatching { MPVLib.setPropertyBoolean("pause", false) }
                         }
                     }
-                    activeVideoOutput = "gpu"
+                    applyGpuDumbModeNow()
                     _state.value = _state.value.copy(
                         activeVideoOutput = "gpu",
                         activeDecoderIsHardware = false,

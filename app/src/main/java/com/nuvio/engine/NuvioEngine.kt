@@ -435,7 +435,7 @@ public class NuvioEngine private constructor(
 
     public companion object {
         private const val STATUS_OK = 0
-        private const val EVENT_POLL_INTERVAL_MILLISECONDS = 20L
+        private const val EVENT_POLL_INTERVAL_MILLISECONDS = 100L
         private const val NATIVE_STATS_VALUE_COUNT = 53
         private const val NATIVE_STREAM_STATS_VALUE_COUNT = 20
         private const val MAXIMUM_MAGNET_BYTES = 16 * 1024

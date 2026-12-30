@@ -296,7 +296,7 @@ fun PlaybackSettingsScreen(
                             labelFor = { mode ->
                                 when (mode) {
                                     DecoderMode.AUTO -> "HW"
-                                    DecoderMode.HARDWARE -> "HW+"
+                                    DecoderMode.HARDWARE -> "Copy"
                                     DecoderMode.SOFTWARE -> "SW"
                                 }
                             },

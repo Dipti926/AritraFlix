@@ -56,21 +56,22 @@ object MpvOptionsBuilder {
 
     /**
      * Maps the user's MB buffer preset (`25`, `50`, `75`, `100`) to `(demuxerMaxBytesMb, demuxerMaxBackBytesMb)`.
+     * Kept lean on mobile to avoid continuous high-power Wi-Fi/5G burst prefetching and hot RAM.
      */
     fun resolveCacheSizeMb(bufferSizeMb: Int, isLoopbackStream: Boolean): Pair<Int, Int> {
         if (isLoopbackStream) {
             return when {
-                bufferSizeMb <= 25 -> 16 to 8
-                bufferSizeMb <= 50 -> 24 to 12
-                bufferSizeMb <= 75 -> 36 to 16
-                else -> 48 to 24
+                bufferSizeMb <= 25 -> 12 to 6
+                bufferSizeMb <= 50 -> 16 to 8
+                bufferSizeMb <= 75 -> 24 to 12
+                else -> 32 to 16
             }
         }
         return when {
-            bufferSizeMb <= 25 -> 32 to 16
-            bufferSizeMb <= 50 -> 64 to 32
-            bufferSizeMb <= 75 -> 96 to 48
-            else -> 128 to 64
+            bufferSizeMb <= 25 -> 24 to 12
+            bufferSizeMb <= 50 -> 32 to 16
+            bufferSizeMb <= 75 -> 48 to 24
+            else -> 64 to 32
         }
     }
 
@@ -105,10 +106,11 @@ object MpvOptionsBuilder {
             model.startsWith("Pixel 11", ignoreCase = true)
         if (isPixel11) return "mediacodec-copy"
         return when (decoderMode) {
-            // Safe default: mediacodec-copy avoids Adreno/MediaTek surface-reuse deadlocks and frame-1 freezes.
-            DecoderMode.AUTO -> "mediacodec-copy"
-            // Opt-in HW+ zero-copy with automatic fallback to mediacodec-copy.
-            DecoderMode.HARDWARE -> "mediacodec,mediacodec-copy"
+            // Battery-saving zero-copy default: avoids copying every 1080p/4K frame through CPU RAM.
+            // The 2.5s stall watchdog automatically drops to mediacodec-copy -> no if a stream stalls.
+            DecoderMode.AUTO -> "mediacodec,mediacodec-copy"
+            // Explicit compatibility mode (mediacodec-copy) for OEM drivers where zero-copy misbehaves.
+            DecoderMode.HARDWARE -> "mediacodec-copy"
             DecoderMode.SOFTWARE -> "no"
         }
     }
@@ -165,6 +167,21 @@ object MpvOptionsBuilder {
         }
     }
 
+    /**
+     * Enables `mpv`'s ultra-light single-pass GLES renderer (`gpu-dumb-mode=yes`) whenever `vo=gpu`
+     * has no active GLSL shader effect, neutral picture sliders, and SDR content — avoiding
+     * expensive intermediate FBO render targets and multi-pass tone-mapping shaders.
+     */
+    fun resolveGpuDumbMode(
+        videoOutput: String,
+        effectActive: Boolean,
+        isHdrContent: Boolean,
+        pictureIsNeutral: Boolean
+    ): String {
+        if (videoOutput != "gpu") return "no"
+        return if (!effectActive && !isHdrContent && pictureIsNeutral) "yes" else "no"
+    }
+
     fun buildInitialOptions(
         subtitleStyle: SubtitleStyle,
         isLoopbackStream: Boolean = false,
@@ -178,11 +195,17 @@ object MpvOptionsBuilder {
         displaySupportsHdr: Boolean = false,
         bitPerfectMode: Boolean = true,
         experimentalGpuNext: Boolean = false,
+        videoOutputOverride: String? = null,
+        gpuDumbMode: Boolean = true,
         manufacturer: String = "",
         model: String = "",
         @Suppress("UNUSED_PARAMETER") displayRefreshRate: Float = 0f
     ): Map<String, String> {
         val (maxBytesMb, maxBackBytesMb) = resolveCacheSizeMb(bufferSizeMb, isLoopbackStream)
+        val vo = when (videoOutputOverride) {
+            "mediacodec_embed", "gpu-next", "gpu" -> videoOutputOverride
+            else -> if (experimentalGpuNext) "gpu-next" else "gpu"
+        }
         val opts = linkedMapOf(
             "scale" to "bilinear",
             "dscale" to "bilinear",
@@ -191,22 +214,26 @@ object MpvOptionsBuilder {
             "correct-downscaling" to "no",
             "linear-downscaling" to "no",
             "sigmoid-upscaling" to "no",
+            "opengl-pbo" to "no",
             "framedrop" to "vo",
-            "vo" to if (experimentalGpuNext) "gpu-next" else "gpu",
+            "vo" to vo,
             "gpu-context" to "android",
             "opengl-es" to "yes",
+            "gpu-dumb-mode" to if (vo == "gpu" && gpuDumbMode) "yes" else "no",
             "target-contrast" to "inf",
             "ao" to resolveAudioOutput(audioDecoderMode, manufacturer),
             "hwdec" to resolveHwdec(decoderMode, manufacturer, model),
             "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
+            "vd-lavc-dr" to "yes",
+            "vd-lavc-threads" to "4",
+            "ad-lavc-threads" to "2",
             "tls-verify" to "no",
             "cache" to "yes",
             "cache-pause-initial" to "yes",
-            "cache-pause-wait" to "1",
+            "cache-pause-wait" to "0",
             "demuxer-max-bytes" to "${maxBytesMb}MiB",
             "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
-            "demuxer-lavf-o" to "fflags=+genpts",
-            "hr-seek" to "yes",
+            "hr-seek" to "default",
             "hr-seek-framedrop" to "yes",
             "initial-audio-sync" to "yes",
             "force-window" to "yes",
@@ -240,8 +267,11 @@ object MpvOptionsBuilder {
         return opts
     }
 
+    private val hdrWordRegex = Regex("""\b(hdr10\+|hdr10|hdr|hlg|dovi|dv|pq|smpte2084|st2084|arib-std-b67)\b""")
+
     /**
-     * Heuristic HDR detection from codec/profile strings and optional title/filename tags.
+     * Strict HDR detection from codec/profile/title tags (ignores SDR 10-bit / x265 Main10 files
+     * so we don't falsely force OLED HDR brightness boost or disable `gpu-dumb-mode`).
      */
     fun isHdrStreamMetadata(
         codec: String?,
@@ -252,21 +282,9 @@ object MpvOptionsBuilder {
             .joinToString(" ")
             .lowercase()
         if (combined.isBlank()) return false
-        return combined.contains("hdr10") ||
-            combined.contains("hdr10+") ||
-            combined.contains("hdr") ||
-            combined.contains("hlg") ||
-            combined.contains("dolby vision") ||
-            combined.contains("dovi") ||
-            combined.contains("dv.") ||
-            combined.contains("main 10") ||
-            combined.contains("main10") ||
-            combined.contains("smpte2084") ||
-            combined.contains("st2084") ||
-            combined.contains("arib-std-b67") ||
-            combined.contains("pq") ||
-            combined.contains("10bit") ||
-            combined.contains("10-bit")
+        return combined.contains("dolby vision") ||
+            combined.contains("hdr10") ||
+            hdrWordRegex.containsMatchIn(combined)
     }
 
     fun isHdrMpvTransfer(

@@ -441,6 +441,12 @@ class TorrentEngine @Inject constructor(
             TorrentProfile.FAST -> NuvioTorrentProfile.Fast
         }
 
+        val (uploadMode, uploadLimitBps) = when (profile) {
+            TorrentProfile.SOFT -> NuvioUploadMode.Disabled to 0L
+            TorrentProfile.BALANCED -> NuvioUploadMode.Limited to 64L * 1024L
+            TorrentProfile.FAST -> NuvioUploadMode.Limited to 256L * 1024L
+        }
+
         val created = NuvioEngine.create(
             NuvioEngineConfig(
                 dataDirectory = stateDir,
@@ -449,7 +455,8 @@ class TorrentEngine @Inject constructor(
                 storageMode = storageMode,
                 memoryStorageCapacityBytes = computeMemoryStorageBytes(),
                 torrentProfile = nuvioProfile,
-                uploadMode = NuvioUploadMode.Unlimited,
+                uploadMode = uploadMode,
+                uploadLimitBytesPerSecond = uploadLimitBps,
                 streamInactivityTimeoutMilliseconds = 0
             )
         )
@@ -534,8 +541,8 @@ class TorrentEngine @Inject constructor(
 
     companion object {
         private const val METADATA_TIMEOUT_MS = 45_000L
-        private const val STATS_POLL_BUFFERING_MS = 500L
-        private const val STATS_POLL_ACTIVE_MS = 1_000L
+        private const val STATS_POLL_BUFFERING_MS = 1_000L
+        private const val STATS_POLL_ACTIVE_MS = 3_000L
         private const val BACKGROUND_IDLE_SHUTDOWN_MS = 60_000L
         private const val MAX_MAGNET_BYTES = 15_000
         private val btihRegex = Regex("""btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})""", RegexOption.IGNORE_CASE)

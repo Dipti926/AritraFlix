@@ -13,9 +13,9 @@ enum class MediaType(val apiValue: String, val displayLabel: String) {
 }
 
 enum class DecoderMode(val label: String, val description: String) {
-    AUTO("HW (Compatible / mediacodec-copy)", "Recommended default — avoids Adreno/MediaTek surface-reuse freezes and black frames."),
-    HARDWARE("HW+ (Zero-Copy / mediacodec)", "Lowest CPU/battery via direct MediaCodec surface (auto-falls back to mediacodec-copy on stall)."),
-    SOFTWARE("SW (Software)", "Maximum compatibility for Hi10p, 4K HDR, and exotic streams.")
+    AUTO("HW (Zero-Copy / Cool)", "Recommended default — lowest battery & heat via direct MediaCodec surface (auto-falls back on stall)."),
+    HARDWARE("HW (Copy / Compatible)", "Uses mediacodec-copy if zero-copy stalls or flickers on your device driver (uses more battery)."),
+    SOFTWARE("SW (Software)", "Maximum compatibility for Hi10p and exotic streams (capped to 4 CPU threads).")
 }
 
 enum class StreamSelectionMode(val label: String, val description: String) {

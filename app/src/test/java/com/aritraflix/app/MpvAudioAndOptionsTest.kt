@@ -28,13 +28,13 @@ class MpvAudioAndOptionsTest {
 
     @Test
     fun cacheSizesScaleForLoopbackVsRemote() {
-        assertEquals(16 to 8, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = true))
-        assertEquals(24 to 12, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = true))
-        assertEquals(48 to 24, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = true))
+        assertEquals(12 to 6, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = true))
+        assertEquals(16 to 8, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = true))
+        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = true))
 
-        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
-        assertEquals(64 to 32, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
-        assertEquals(128 to 64, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
+        assertEquals(24 to 12, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
+        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
+        assertEquals(64 to 32, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
     }
 
     @Test
@@ -66,21 +66,26 @@ class MpvAudioAndOptionsTest {
         )
 
         assertEquals("gpu", opts["vo"])
+        assertEquals("yes", opts["gpu-dumb-mode"])
         assertEquals("bilinear", opts["scale"])
+        assertEquals("no", opts["opengl-pbo"])
+        assertEquals("yes", opts["vd-lavc-dr"])
+        assertEquals("4", opts["vd-lavc-threads"])
+        assertEquals("2", opts["ad-lavc-threads"])
         assertNull(opts["profile"])
         assertEquals("no", opts["tls-verify"])
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("mediacodec-copy", opts["hwdec"])
+        assertEquals("mediacodec,mediacodec-copy", opts["hwdec"])
         assertEquals("yes", opts["idle"])
         assertEquals("yes", opts["force-window"])
         assertEquals("no", opts["keep-open"])
         assertEquals("audio", opts["video-sync"])
         assertNull(opts["display-fps-override"])
-        assertEquals("yes", opts["hr-seek"])
+        assertEquals("default", opts["hr-seek"])
         assertEquals("yes", opts["hr-seek-framedrop"])
-        assertEquals("fflags=+genpts", opts["demuxer-lavf-o"])
+        assertNull(opts["demuxer-lavf-o"])
         assertEquals("yes", opts["initial-audio-sync"])
-        assertEquals("1", opts["cache-pause-wait"])
+        assertEquals("0", opts["cache-pause-wait"])
         assertEquals("inf", opts["target-contrast"])
         assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
         assertEquals("0", opts["ad-lavc-ac3drc"])
@@ -115,8 +120,17 @@ class MpvAudioAndOptionsTest {
             experimentalGpuNext = true
         )
         assertEquals("gpu-next", safeOpts["vo"])
-        assertEquals("mediacodec,mediacodec-copy", safeOpts["hwdec"])
+        assertEquals("no", safeOpts["gpu-dumb-mode"])
+        assertEquals("mediacodec-copy", safeOpts["hwdec"])
         assertEquals("", safeOpts["audio-spdif"])
+
+        val directOpts = MpvOptionsBuilder.buildInitialOptions(
+            subtitleStyle = style,
+            videoOutputOverride = "mediacodec_embed",
+            gpuDumbMode = true
+        )
+        assertEquals("mediacodec_embed", directOpts["vo"])
+        assertEquals("no", directOpts["gpu-dumb-mode"])
     }
 
     @Test
@@ -130,11 +144,17 @@ class MpvAudioAndOptionsTest {
         assertEquals("audiotrack,opensles", MpvOptionsBuilder.sanitizeAudioOutput("aaudio,audiotrack"))
         assertEquals("audiotrack", MpvOptionsBuilder.sanitizeAudioOutput("audiotrack"))
 
-        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
+        assertEquals("mediacodec,mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("no", MpvOptionsBuilder.resolveHwdec(DecoderMode.SOFTWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
-        assertEquals("mediacodec,mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
+        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
+
+        assertEquals("yes", MpvOptionsBuilder.resolveGpuDumbMode("gpu", effectActive = false, isHdrContent = false, pictureIsNeutral = true))
+        assertEquals("no", MpvOptionsBuilder.resolveGpuDumbMode("gpu", effectActive = true, isHdrContent = false, pictureIsNeutral = true))
+        assertEquals("no", MpvOptionsBuilder.resolveGpuDumbMode("gpu", effectActive = false, isHdrContent = true, pictureIsNeutral = true))
+        assertEquals("no", MpvOptionsBuilder.resolveGpuDumbMode("gpu", effectActive = false, isHdrContent = false, pictureIsNeutral = false))
+        assertEquals("no", MpvOptionsBuilder.resolveGpuDumbMode("mediacodec_embed", effectActive = false, isHdrContent = false, pictureIsNeutral = true))
     }
 
     @Test
@@ -164,7 +184,7 @@ class MpvAudioAndOptionsTest {
         assertFalse(MpvOptionsBuilder.isHdrMpvTransfer(primaries = "bt.709", gamma = "bt.1886", sigPeak = 1.0))
 
         assertTrue(MpvOptionsBuilder.isHdrStreamMetadata("hevc", "Dune.2160p.HDR10.DV", null))
-        assertTrue(MpvOptionsBuilder.isHdrStreamMetadata("hevc", "Main 10", null))
+        assertFalse(MpvOptionsBuilder.isHdrStreamMetadata("hevc", "Anime.1080p.x265.10bit.Main 10", null))
         assertFalse(MpvOptionsBuilder.isHdrStreamMetadata("h264", "High@L4.1 1080p", null))
     }
 

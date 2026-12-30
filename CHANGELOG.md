@@ -2,6 +2,29 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.4] - 2026-12-30
+
+Battery-saving & thermal optimization release bringing **`libmpv` playback power draw and phone temperature way down** toward VLC levels with **zero regressions** to any feature.
+
+### Fixed (High Battery Drain & Overheating)
+- **Zero-Copy Hardware Decoding Restored as Default (`MpvOptionsBuilder`, `Models`, `PlaybackSettingsScreen`, `PlayerScreen`):**
+  - Switched `DecoderMode.AUTO` (`HW`) from `mediacodec-copy` back to **zero-copy `mediacodec,mediacodec-copy`**, eliminating continuous per-frame 1080p/4K CPU RAM copies and GPU re-uploads that caused heavy heat and battery drain in `v2.0.3`.
+  - Kept **`Copy`** (`mediacodec-copy`) selectable for compatibility and as the automatic step-down inside the 2.5s stall watchdog.
+- **Dynamic Single-Pass `gpu-dumb-mode=yes` & VLC-Style `Direct HW` (`MpvOptionsBuilder`, `MpvPlayerController`, `PlayerScreen`):**
+  - Automatically enables **`gpu-dumb-mode=yes`** on `vo=gpu` whenever Video Effects are `OFF`, picture sliders are neutral, and content is SDR — eliminating intermediate FBO passes and heavy shader overhead. Automatically switches to `gpu-dumb-mode=no` the instant an FX shader, slider adjustment, or confirmed HDR stream is active.
+  - Added an opt-in **`Direct HW`** (`vo=mediacodec_embed`) renderer pill in the player **Decoder** dialog, bypassing OpenGL ES completely straight to the hardware display compositor like VLC (lowest wattage & heat; falls back automatically via the watchdog if a codec isn't supported).
+- **Lean, Cool `mpv` Options (`MpvOptionsBuilder`):**
+  - Added `vd-lavc-dr=yes`, `vd-lavc-threads=4`, `ad-lavc-threads=2`, `opengl-pbo=no`, `hr-seek=default`, `cache-pause-wait=0`, removed unnecessary `demuxer-lavf-o=fflags=+genpts`, and trimmed demuxer caches (`12/6`–`32/16 MiB` loopback, `24/12`–`64/32 MiB` remote).
+  - Tightened `isHdrStreamMetadata()` so SDR 10-bit / `Main 10` x265 releases no longer falsely trigger OLED HDR brightness boost or disable `gpu-dumb-mode`.
+- **Cut Main-Thread, JNI & Compose Wakeups (`MpvPlayerController`, `PlayerScreen`):**
+  - Fixed a bug where passing `playerState.positionMs` as a `remember()` key recreated `derivedStateOf` and re-ran subtitle cue lookup on every tick (now uses `rememberUpdatedState`).
+  - Consolidated Auto-Skip Intro into a single 1Hz (`positionSec`) progress `LaunchedEffect`.
+  - Gated `cache-buffering-state` and `demuxer-cache-time` behind `controlsVisibleHint`/`isBuffering` with 1s throttling, ignored tiny `< 0.1` `sig-peak` flicker before `mainHandler.post`, relaxed `time-pos` emissions to `1s` when HUD & Compose subtitles are hidden (`300ms` overlay / `250ms` controls), and added an early return before `text.trim()` in `logMessage()`.
+- **Eliminated P2P Upload Radio TX Heat & Excess Polling (`TorrentEngine`, `NuvioEngine`):**
+  - Replaced `NuvioUploadMode.Unlimited` with battery-friendly caps (**`Disabled`** on Soft, **`64 KiB/s`** on Balanced default, **`256 KiB/s`** on Fast).
+  - Relaxed torrent stats polling (`500ms`/`1s` → **`1s`/`3s`**) and `NuvioEngine` JNI event polling (`20ms`/50Hz → **`100ms`/10Hz** — 5× fewer wakeups).
+- **Tests & Docs:** Updated `MpvAudioAndOptionsTest` and `PlaybackSettingsAndLanguageTest`, bumped `versionCode` to `39`, `versionName` to `2.0.4`, and updated `PROGRESS.md`, `PROJECT.md`, `README.md`, and `docs/index.html`.
+
 ## [v2.0.3] - 2026-12-30
 
 Stabilizes **`libmpv` video playback** (eliminating first-frame freezes, black screens, and seek stalls with automatic watchdog recovery) and dramatically accelerates **P2P torrent swarm discovery** with daily-updated **`ngosang/trackerslist` domain + IP-based public trackers**.
