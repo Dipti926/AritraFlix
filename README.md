@@ -164,7 +164,7 @@ Those flagship frames highlight AritraFlix's edge-to-edge dark UI, floating glas
 <details>
 <summary><strong>Requirements &amp; Gradle commands</strong></summary>
 
-Requires **JDK 17**, **Gradle 8.8**, and **Android SDK 36** (`minSdk 34`, `targetSdk 35`).
+Requires **JDK 17**, **Gradle 8.8**, and **Android SDK 37** (`minSdk 34`, `targetSdk 35`).
 
 ```bash
 git clone https://github.com/Dipti926/AritraFlix.git

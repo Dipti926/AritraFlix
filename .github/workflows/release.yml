@@ -43,10 +43,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK 36 & Build Tools 35.0.0
+      - name: Install Android SDK 37 & Build Tools 35.0.0
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-36 build-tools;35.0.0'
+          packages: 'platforms;android-37 build-tools;35.0.0'
 
       - name: Set up Gradle 8.8
         uses: gradle/actions/setup-gradle@v4

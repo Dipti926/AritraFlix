@@ -43,7 +43,7 @@ fun signingProp(propKey: String, envKey: String): String? =
 
 android {
     namespace = "com.aritraflix.app"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
