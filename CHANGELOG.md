@@ -2,6 +2,42 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.6] - 2026-12-30
+
+**Ultra-low battery drain & cool playback release:** Switches clean playback automatically to **`vo=mediacodec_embed` + `hwdec=mediacodec`** (VLC/Netflix/YouTube-style direct hardware video plane with **zero OpenGL ES rendering, zero YUV→RGB fragment shaders, and zero CPU copy**), based directly on upstream `mpv-android` / `mpv` / `stremio-bugs` findings, while keeping every `v2.0.5` feature intact with seamless automatic switching to `vo=gpu` when needed.
+
+### Added / Changed (Maximum Battery & Thermal Reduction)
+- **Smart Auto `vo=mediacodec_embed` Direct Hardware Overlay (`MpvOptionsBuilder.resolveSmartVideoOutput`, `MpvPlayerController`):**
+  - Eliminates the #1 cause of mobile GPU wakeups & heat confirmed by `mpv-android` maintainer (`mpv-android#1320`, `mpv-player/mpv` Discussion `#14199`, `stremio-bugs#2709`/`#2968`): `vo=gpu` wakes the GPU for OpenGL ES fragment shading and framebuffer swaps on every video frame (24–60×/sec), whereas `vo=mediacodec_embed` + `hwdec=mediacodec` outputs decoded frames directly to Android's dedicated DPU/HWC hardware plane just like VLC.
+  - Strictly sets `hwdec=mediacodec` whenever `vo=mediacodec_embed` is active (never silently dropping to `mediacodec-copy` behind an embed surface).
+  - Keeps **every feature working** by seamlessly switching to `vo=gpu` whenever:
+    - A Video Effect preset is active or Brightness/Contrast/Saturation sliders are non-neutral.
+    - Embedded or `mpv`-rendered external subtitles are active (Apple Glass Compose overlay subtitles stay on **`mediacodec_embed`**!).
+    - `ZOOM` or `16:9` aspect override is selected.
+    - `HARDWARE` (`mediacodec-copy`), `SOFTWARE`, or `Pixel 11` (Tensor G6) is in use.
+    - `GPU-Next` is opted in.
+  - Multi-layer automatic fallback to `vo=gpu` + `mediacodec-copy` on:
+    - `vo`/`mediacodec_embed` error logs in `logMessage`.
+    - `hwdec-current == "no"` after `MPV_EVENT_VIDEO_RECONFIG` (software-decoded streams).
+    - `2.5s` playback stall watchdog.
+- **Player UI Renderer Clarity (`PlayerScreen`):**
+  - Fixed `LaunchedEffect(settings.experimentalGpuNextEnabled)` to call `controller.setExperimentalGpuNext(...)` instead of forcing `userManualVoOverride = "gpu"` on initial load, so Auto (Eco) `mediacodec_embed` activates out of the box.
+  - Top bar decoder badge displays **`Direct`** when `vo=mediacodec_embed` is active.
+  - Decoder dialog adds an **`Auto (Eco)`** pill alongside **`Direct HW`**, **`GPU (Cool)`**, and **`GPU-Next`**, showing the active renderer live.
+- **Deeper `mpv` CPU/GPU/Audio C-State Sleep & Background Wakeup Cuts:**
+  - `MpvOptionsBuilder`: `deband=no`, `interpolation=no`, `gpu-shader-cache=yes`, `video-timing-offset=0.05`, `audio-buffer=0.5`, `hwdec-extra-frames=6`, `vd-lavc-fast=yes`, `ad-lavc-downmix=yes`, `sub-ass-force-margins=no`, `sub-ass-vsfilter-aspect-compat=no`, `cache-secs=20`, `demuxer-thread=yes`.
+  - `MpvPlayerController`: relaxed idle `time-pos` UI updates (controls & Compose overlay subs hidden) from `1s` → **`2s` (`0.5 Hz`)**.
+  - `TorrentEngine`: relaxed stats polling from `1s`/`3s` → **`1.5s` buffering / `5s` active**.
+  - `TorrentEngineService`: throttled foreground notification updates from `2s` → **`5s`**.
+  - `NuvioEngine`: lowered native event poll cadence from `100ms` → **`150ms`** (7.5× fewer JNI wakeups than original `20ms`).
+
+### Preserved
+- **Zero regressions** to all `v2.0.5`-verified features: Bit-Perfect USB-DAC audio (`Audiocular D07`), `Rich Cinema IEM` EQ, `Binaural Spatial`, `Night Mode / Dialogue Enhancement`, `200%` volume boost, stronger Video Effects presets & live Brightness/Contrast/Saturation sliders, daily `ngosang/trackerslist` tracker updates, zero built-in add-ons/plugins, and signed `< 50 MB` APKs.
+
+### Tests & Docs
+- Updated `MpvAudioAndOptionsTest` with assertions for all new low-power options, strict `hwdec=mediacodec` on `mediacodec_embed`, and `smartVideoOutputPicksDirectHwOnlyWhenClean` covering all 12 routing conditions.
+- Bumped `versionCode` to `41` (`versionName = "2.0.6"`) and updated `PROGRESS.md`, `README.md`, and `docs/index.html`.
+
 ## [v2.0.5] - 2026-12-30
 
 Fixes non-working **IEM/USB-DAC audio controls, Dialogue Enhancement, and `200%` volume boost**, makes **Video Effects presets & live Color/Saturation/Contrast controls visibly effective**, and trims **even more playback battery drain & heat**.

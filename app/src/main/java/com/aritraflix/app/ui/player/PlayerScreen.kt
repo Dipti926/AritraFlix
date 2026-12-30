@@ -22,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -206,7 +207,7 @@ fun PlayerScreen(
     val playerState by controller.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(settings.experimentalGpuNextEnabled) {
-        controller.switchVideoOutput(if (settings.experimentalGpuNextEnabled) "gpu-next" else "gpu")
+        controller.setExperimentalGpuNext(settings.experimentalGpuNextEnabled)
     }
 
     LaunchedEffect(settings.bitPerfectUsbEnabled, settings.audioPassthrough, settings.iemStereoMode, settings.allowVolumeBoost) {
@@ -976,10 +977,11 @@ fun PlayerScreen(
                             }
                     ) {
                         Text(
-                            text = when (settings.decoderMode) {
-                                DecoderMode.AUTO -> "HW"
-                                DecoderMode.HARDWARE -> "Copy"
-                                DecoderMode.SOFTWARE -> "SW"
+                            text = when {
+                                settings.decoderMode == DecoderMode.SOFTWARE || playerState.fellBackToSoftware -> "SW"
+                                settings.decoderMode == DecoderMode.HARDWARE -> "Copy"
+                                playerState.activeVideoOutput == "mediacodec_embed" -> "Direct"
+                                else -> "HW"
                             },
                             color = Color.White,
                             fontSize = 11.sp,
@@ -1274,13 +1276,21 @@ fun PlayerScreen(
                         fontSize = 13.sp,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
                         listOf(
-                            "gpu" to "GPU (Cool)",
+                            "auto" to "Auto (Eco)",
                             "mediacodec_embed" to "Direct HW",
+                            "gpu" to "GPU (Cool)",
                             "gpu-next" to "GPU-Next"
                         ).forEach { (vo, label) ->
-                            val selected = playerState.activeVideoOutput == vo
+                            val selected = if (vo == "auto") {
+                                playerState.autoVideoOutputEnabled
+                            } else {
+                                !playerState.autoVideoOutputEnabled && playerState.activeVideoOutput == vo
+                            }
                             Surface(
                                 color = if (selected) tokens.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 shape = RoundedCornerShape(50),
@@ -1288,7 +1298,11 @@ fun PlayerScreen(
                                     .clip(RoundedCornerShape(50))
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        controller.switchVideoOutput(vo)
+                                        if (vo == "auto") {
+                                            controller.setAutoVideoOutput()
+                                        } else {
+                                            controller.switchVideoOutput(vo)
+                                        }
                                         showDecoderDialog = false
                                     }
                             ) {
@@ -1305,7 +1319,7 @@ fun PlayerScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Direct HW bypasses OpenGL like VLC (coolest battery). Use GPU (Cool) for embedded subs, FX shaders, or picture sliders.",
+                        "Active: ${playerState.activeVideoOutput}. Auto (Eco) uses Direct HW (zero OpenGL, coolest battery like VLC) and switches seamlessly to GPU for embedded subs, FX shaders, sliders, or Zoom.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

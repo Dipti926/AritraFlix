@@ -56,6 +56,7 @@ data class PlayerRuntimeState(
     val durationMs: Long = 0L,
     val activeDecoderIsHardware: Boolean = true,
     val activeVideoOutput: String = "gpu",
+    val autoVideoOutputEnabled: Boolean = true,
     val fellBackToSoftware: Boolean = false,
     val errorMessage: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
@@ -78,13 +79,14 @@ data class PlayerRuntimeState(
 )
 
 /**
- * Lifecycle-safe, ANR-resistant `libmpv` (`mpv 0.40.0` + `vo=gpu`) controller.
+ * Lifecycle-safe, ANR-resistant `libmpv` (`mpv 0.40.0`) controller.
  *
  * - Runs all post-init `MPVLib` calls sequentially on [MpvCallQueue] so stalled decoders or
  *   network drops never freeze the UI thread.
- * - Uses native `vo=gpu` (live-switchable to `gpu-next`) + `audiotrack,opensles` on a `SurfaceView`
- *   for smooth playback, HDR tone-mapping, native `//!HOOK MAIN` GLSL shaders (never distorting
- *   subtitles), and `Surface.setFrameRate` matching.
+ * - Automatically selects `vo=mediacodec_embed` + `hwdec=mediacodec` (zero OpenGL ES, dedicated
+ *   DPU/HWC hardware video plane matching VLC/Netflix) whenever FX shaders, picture sliders,
+ *   embedded mpv subtitles, and ZOOM/16:9 overrides are inactive; switches seamlessly to
+ *   `vo=gpu` (or opt-in `gpu-next`) whenever any feature needs OpenGL ES or if embed fails.
  * - Runs real-time audio DSP (`Rich Cinema IEM`, `Binaural Spatial`, `Night Mode` dialogue boost,
  *   soft `alimiter`, and `40%..200%` volume) natively via `mpv` `lavfi` filters so USB-C DACs,
  *   wired IEMs, Bluetooth, and speakers all receive genuine processing (and `af=""` in Pure Stereo).
@@ -128,7 +130,36 @@ class MpvPlayerController(
     private var hasPendingMediaLoad = false
 
     @Volatile
-    private var activeVideoOutput = if (initialExperimentalGpuNext) "gpu-next" else "gpu"
+    private var experimentalGpuNextEnabled = initialExperimentalGpuNext
+
+    @Volatile
+    private var userManualVoOverride: String? = if (initialExperimentalGpuNext) "gpu-next" else null
+
+    @Volatile
+    private var embedFailedForCurrentMedia = false
+
+    @Volatile
+    private var hasSelectedEmbeddedSub = false
+
+    @Volatile
+    private var sawVideoReconfig = false
+
+    @Volatile
+    private var activeVideoOutput = MpvOptionsBuilder.resolveSmartVideoOutput(
+        decoderMode = DecoderMode.AUTO,
+        experimentalGpuNext = initialExperimentalGpuNext,
+        effectActive = false,
+        pictureIsNeutralSliders = true,
+        needsEmbeddedSubtitles = false,
+        videoScaleMode = initialVideoScaleMode,
+        embedFailed = false,
+        fellBackToSoftware = false,
+        manufacturer = Build.MANUFACTURER.orEmpty(),
+        model = Build.MODEL.orEmpty()
+    )
+
+    @Volatile
+    private var lastAppliedVo: String? = null
 
     private var voDisabledForDetach = false
 
@@ -174,7 +205,7 @@ class MpvPlayerController(
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var usingHardwareNow = true
     private var hasAttemptedAutoSwFallback = false
-    private var activeHwdecMode = "mediacodec,mediacodec-copy"
+    private var activeHwdecMode = if (activeVideoOutput == "mediacodec_embed") "mediacodec" else "mediacodec,mediacodec-copy"
     private var watchdogGeneration = 0
     private var watchdogLastPosMs = -1L
     private var watchdogRunnable: Runnable? = null
@@ -223,7 +254,8 @@ class MpvPlayerController(
             audioAmplificationDb = audioAmplificationDb,
             nightMode = nightMode,
             videoScaleMode = videoScaleMode,
-            activeVideoOutput = activeVideoOutput
+            activeVideoOutput = activeVideoOutput,
+            autoVideoOutputEnabled = userManualVoOverride == null
         )
     )
     val state: StateFlow<PlayerRuntimeState> = _state.asStateFlow()
@@ -259,6 +291,7 @@ class MpvPlayerController(
                         }
                         MPVLib.setPropertyString("force-window", "yes")
                         MPVLib.setPropertyString("vo", vo)
+                        lastAppliedVo = vo
                         MPVLib.setPropertyString("vid", "auto")
                         voDisabledForDetach = false
                         if (refreshPausedFrame) {
@@ -351,6 +384,9 @@ class MpvPlayerController(
                 MPVLib.setOptionString("gpu-shader-cache-dir", cacheDir.path)
                 MPVLib.setOptionString("icc-cache-dir", cacheDir.path)
 
+                val desiredVo = userManualVoOverride ?: computeDesiredVideoOutput()
+                activeVideoOutput = desiredVo
+                lastAppliedVo = desiredVo
                 val initialOpts = MpvOptionsBuilder.buildInitialOptions(
                     subtitleStyle = subtitleStyle,
                     isLoopbackStream = MpvOptionsBuilder.isLoopbackUrl(currentUrl),
@@ -363,12 +399,14 @@ class MpvPlayerController(
                     hdrMode = hdrHandlingMode,
                     displaySupportsHdr = displaySupportsHdr,
                     bitPerfectMode = bitPerfectMode,
-                    experimentalGpuNext = (activeVideoOutput == "gpu-next"),
+                    experimentalGpuNext = (desiredVo == "gpu-next"),
+                    videoOutputOverride = desiredVo,
                     manufacturer = Build.MANUFACTURER.orEmpty(),
                     model = Build.MODEL.orEmpty(),
                     displayRefreshRate = readDisplayRefreshRate()
                 )
                 initialOpts.forEach { (k, v) -> MPVLib.setOptionString(k, v) }
+                activeHwdecMode = initialOpts["hwdec"] ?: activeHwdecMode
 
                 MPVLib.init()
                 MPVLib.addObserver(this)
@@ -535,6 +573,10 @@ class MpvPlayerController(
         currentDecoderMode = decoderMode
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
         hasAttemptedAutoSwFallback = false
+        embedFailedForCurrentMedia = false
+        sawVideoReconfig = false
+        hasSelectedEmbeddedSub = initialSubtitleTrackId != null && initialSubtitleTrackId >= 0
+        userManualVoOverride = if (experimentalGpuNextEnabled) "gpu-next" else null
         sawFileLoaded = false
         sawEofReached = false
         userPaused = false
@@ -562,6 +604,9 @@ class MpvPlayerController(
             colorTransferHint = null
         )
 
+        val targetVo = userManualVoOverride ?: computeDesiredVideoOutput(fellBackToSoftwareOverride = false)
+        activeVideoOutput = targetVo
+
         _state.value = _state.value.copy(
             isBuffering = true,
             errorMessage = null,
@@ -571,6 +616,8 @@ class MpvPlayerController(
             audioDelayMs = audioDelayMs,
             isHdrContent = hdrFromHint,
             activeDecoderIsHardware = usingHardwareNow,
+            activeVideoOutput = targetVo,
+            autoVideoOutputEnabled = userManualVoOverride == null,
             fellBackToSoftware = false
         )
 
@@ -585,12 +632,15 @@ class MpvPlayerController(
     private fun loadCurrentMedia(startPosMs: Long, useHw: Boolean) {
         val url = currentUrl ?: return
         sawFileLoaded = false
+        sawVideoReconfig = false
         sawEofReached = false
         val isLoopback = MpvOptionsBuilder.isLoopbackUrl(url)
         val (maxMb, backMb) = MpvOptionsBuilder.resolveCacheSizeMb(videoBufferSizeMb, isLoopback)
+        val targetVo = userManualVoOverride ?: computeDesiredVideoOutput(fellBackToSoftwareOverride = !useHw)
+        activeVideoOutput = targetVo
         val hwdec = when {
             !useHw -> "no"
-            activeVideoOutput == "mediacodec_embed" -> "mediacodec,mediacodec-copy"
+            targetVo == "mediacodec_embed" -> "mediacodec"
             else -> MpvOptionsBuilder.resolveHwdec(currentDecoderMode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
         }
         activeHwdecMode = hwdec
@@ -602,6 +652,11 @@ class MpvPlayerController(
             MPVLib.setPropertyString("demuxer-max-bytes", "${maxMb}MiB")
             MPVLib.setPropertyString("demuxer-max-back-bytes", "${backMb}MiB")
             MPVLib.setPropertyString("hwdec", hwdec)
+            if (targetVo != lastAppliedVo || voDisabledForDetach) {
+                MPVLib.setPropertyString("vo", targetVo)
+                lastAppliedVo = targetVo
+                voDisabledForDetach = false
+            }
             MPVLib.setPropertyString("vid", "auto")
             MPVLib.setPropertyString("user-agent", ua ?: "AritraFlix/${BuildConfig.VERSION_NAME}")
             MPVLib.setPropertyString("referrer", ref.orEmpty())
@@ -641,10 +696,94 @@ class MpvPlayerController(
             MPVLib.command(arrayOf("loadfile", url, "replace"))
             MPVLib.setPropertyBoolean("pause", false)
         }
+        _state.value = _state.value.copy(
+            activeVideoOutput = targetVo,
+            autoVideoOutputEnabled = userManualVoOverride == null
+        )
         applyGpuDumbModeNow()
         applyShaderNow(force = true)
         applyAudioProcessingNow()
         applyScaleModeNow()
+    }
+
+    private fun computeDesiredVideoOutput(
+        fellBackToSoftwareOverride: Boolean = _state.value.fellBackToSoftware
+    ): String = MpvOptionsBuilder.resolveSmartVideoOutput(
+        decoderMode = currentDecoderMode,
+        experimentalGpuNext = experimentalGpuNextEnabled,
+        effectActive = !bypassOriginal && pictureConfig.preset != VideoPicturePreset.OFF,
+        pictureIsNeutralSliders = bypassOriginal || pictureConfig.isNeutralSliders,
+        needsEmbeddedSubtitles = !composeOverlayActive && hasSelectedEmbeddedSub,
+        videoScaleMode = videoScaleMode,
+        embedFailed = embedFailedForCurrentMedia,
+        fellBackToSoftware = fellBackToSoftwareOverride,
+        manufacturer = Build.MANUFACTURER.orEmpty(),
+        model = Build.MODEL.orEmpty()
+    )
+
+    private fun reconcileSmartVideoOutput() {
+        if (isReleased || userManualVoOverride != null) return
+        val desiredVo = computeDesiredVideoOutput()
+        if (desiredVo == activeVideoOutput && !voDisabledForDetach) return
+        applyVideoOutputInternal(desiredVo, keepManualOverride = false)
+    }
+
+    private fun applyVideoOutputInternal(targetVo: String, keepManualOverride: Boolean) {
+        activeVideoOutput = targetVo
+        val targetHwdec = when {
+            !usingHardwareNow || _state.value.fellBackToSoftware -> "no"
+            targetVo == "mediacodec_embed" -> "mediacodec"
+            else -> MpvOptionsBuilder.resolveHwdec(currentDecoderMode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
+        }
+        activeHwdecMode = targetHwdec
+        callQueue.post("switchVo") {
+            withMpv {
+                MPVLib.setPropertyString("hwdec", targetHwdec)
+                MPVLib.setPropertyString("vo", targetVo)
+                lastAppliedVo = targetVo
+                voDisabledForDetach = false
+                if (!userPaused && sawFileLoaded) {
+                    MPVLib.setPropertyBoolean("pause", false)
+                }
+            }
+        }
+        applyGpuDumbModeNow()
+        val fps = _state.value.videoFps
+        if (fps > 1f) applySurfaceFrameRate(fps)
+        _state.value = _state.value.copy(
+            activeVideoOutput = targetVo,
+            autoVideoOutputEnabled = !keepManualOverride,
+            errorMessage = null
+        )
+    }
+
+    private fun fallbackFromEmbedToGpu(reason: String) {
+        if (isReleased || embedFailedForCurrentMedia || activeVideoOutput != "mediacodec_embed") return
+        Log.w(TAG, "Falling back from mediacodec_embed to vo=gpu + mediacodec-copy: $reason")
+        embedFailedForCurrentMedia = true
+        if (userManualVoOverride == "mediacodec_embed") {
+            userManualVoOverride = null
+        }
+        activeVideoOutput = "gpu"
+        activeHwdecMode = "mediacodec-copy"
+        usingHardwareNow = true
+        callQueue.post("embedFallback") {
+            withMpv {
+                MPVLib.setPropertyString("hwdec", "mediacodec-copy")
+                MPVLib.setPropertyString("vo", "gpu")
+                lastAppliedVo = "gpu"
+                voDisabledForDetach = false
+                if (!userPaused && sawFileLoaded) {
+                    MPVLib.setPropertyBoolean("pause", false)
+                }
+            }
+        }
+        applyGpuDumbModeNow()
+        _state.value = _state.value.copy(
+            activeVideoOutput = "gpu",
+            autoVideoOutputEnabled = userManualVoOverride == null,
+            activeDecoderIsHardware = true
+        )
     }
 
     private fun applyGpuDumbModeNow() {
@@ -671,6 +810,7 @@ class MpvPlayerController(
         this.pictureConfig = clamped
         this.bypassOriginal = bypassOriginal
 
+        reconcileSmartVideoOutput()
         applyGpuDumbModeNow()
 
         val (rawB, rawC, rawS) = MpvOptionsBuilder.mapPictureSlidersToMpv(
@@ -787,8 +927,10 @@ class MpvPlayerController(
     }
 
     fun setComposeOverlayActive(active: Boolean) {
+        if (composeOverlayActive == active) return
         composeOverlayActive = active
         if (isReleased) return
+        reconcileSmartVideoOutput()
         callQueue.post("subVisibility") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyBoolean("sub-visibility", !active)
         }
@@ -800,6 +942,10 @@ class MpvPlayerController(
 
     fun addExternalSubtitle(uriString: String, selectNow: Boolean = true) {
         if (isReleased || uriString.isBlank()) return
+        if (selectNow && !composeOverlayActive) {
+            hasSelectedEmbeddedSub = true
+            reconcileSmartVideoOutput()
+        }
         callQueue.post("subAdd") {
             if (isReleased || !mpvReady || activeMpvOwner !== this) return@post
             val resolved = resolveSubtitlePathForMpv(uriString) ?: return@post
@@ -836,16 +982,52 @@ class MpvPlayerController(
         currentDecoderMode = mode
         usingHardwareNow = mode != DecoderMode.SOFTWARE
         hasAttemptedAutoSwFallback = false
-        val hwdec = MpvOptionsBuilder.resolveHwdec(mode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
-        activeHwdecMode = hwdec
-        callQueue.post("hwdec") {
-            if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString("hwdec", hwdec)
+        val desiredVo = userManualVoOverride ?: computeDesiredVideoOutput(fellBackToSoftwareOverride = false)
+        val hwdec = when {
+            !usingHardwareNow -> "no"
+            desiredVo == "mediacodec_embed" -> "mediacodec"
+            else -> MpvOptionsBuilder.resolveHwdec(mode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
         }
+        activeHwdecMode = hwdec
         _state.value = _state.value.copy(
             activeDecoderIsHardware = usingHardwareNow,
             fellBackToSoftware = false,
             errorMessage = null
         )
+        if (userManualVoOverride == null && (desiredVo != activeVideoOutput || voDisabledForDetach)) {
+            applyVideoOutputInternal(desiredVo, keepManualOverride = false)
+        } else {
+            callQueue.post("hwdec") {
+                if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString("hwdec", hwdec)
+            }
+        }
+    }
+
+    fun setExperimentalGpuNext(enabled: Boolean) {
+        if (isReleased) return
+        if (experimentalGpuNextEnabled == enabled) return
+        experimentalGpuNextEnabled = enabled
+        if (enabled) {
+            userManualVoOverride = "gpu-next"
+            applyVideoOutputInternal("gpu-next", keepManualOverride = true)
+        } else {
+            userManualVoOverride = null
+            val desired = computeDesiredVideoOutput()
+            applyVideoOutputInternal(desired, keepManualOverride = false)
+        }
+    }
+
+    fun setAutoVideoOutput() {
+        if (isReleased) return
+        userManualVoOverride = null
+        embedFailedForCurrentMedia = false
+        experimentalGpuNextEnabled = false
+        val desired = computeDesiredVideoOutput()
+        if (desired == activeVideoOutput && !voDisabledForDetach) {
+            _state.value = _state.value.copy(autoVideoOutputEnabled = true)
+        } else {
+            applyVideoOutputInternal(desired, keepManualOverride = false)
+        }
     }
 
     fun switchVideoOutput(vo: String) {
@@ -855,23 +1037,18 @@ class MpvPlayerController(
             "mediacodec_embed" -> "mediacodec_embed"
             else -> "gpu"
         }
-        if (normalized == activeVideoOutput && !voDisabledForDetach) return
-        activeVideoOutput = normalized
-        if (normalized == "mediacodec_embed" && activeHwdecMode == "no") {
-            activeHwdecMode = "mediacodec,mediacodec-copy"
-            usingHardwareNow = true
-        }
-        callQueue.post("switchVo") {
-            withMpv {
-                if (normalized == "mediacodec_embed") {
-                    MPVLib.setPropertyString("hwdec", "mediacodec,mediacodec-copy")
-                }
-                MPVLib.setPropertyString("vo", normalized)
-                voDisabledForDetach = false
+        userManualVoOverride = normalized
+        if (normalized == "mediacodec_embed") {
+            embedFailedForCurrentMedia = false
+            if (activeHwdecMode == "no") {
+                usingHardwareNow = true
             }
         }
-        applyGpuDumbModeNow()
-        _state.value = _state.value.copy(activeVideoOutput = normalized, errorMessage = null)
+        if (normalized == activeVideoOutput && !voDisabledForDetach) {
+            _state.value = _state.value.copy(activeVideoOutput = normalized, autoVideoOutputEnabled = false, errorMessage = null)
+            return
+        }
+        applyVideoOutputInternal(normalized, keepManualOverride = true)
     }
 
     fun selectAudioTrack(id: Int) {
@@ -889,8 +1066,10 @@ class MpvPlayerController(
         if (isReleased) return
         selectedSubtitleTrackId = id
         selectedSubtitleTrackName = _state.value.subtitleTracks.firstOrNull { it.id == id }?.name
+        hasSelectedEmbeddedSub = id >= 0
         pendingRestoreSubtitle = false
         appliedInitialSubtitlePref = true
+        reconcileSmartVideoOutput()
         callQueue.post("selectSid") {
             if (isReleased || !mpvReady || activeMpvOwner !== this) return@post
             MPVLib.setPropertyString("sid", if (id >= 0) id.toString() else "no")
@@ -1013,6 +1192,7 @@ class MpvPlayerController(
     fun setVideoScaleMode(mode: VideoScaleMode) {
         if (isReleased) return
         videoScaleMode = mode
+        reconcileSmartVideoOutput()
         applyScaleModeNow()
     }
 
@@ -1164,12 +1344,23 @@ class MpvPlayerController(
                 Log.e("AritraMpv", "[$prefix] $msg")
                 val lowerPrefix = prefix.lowercase()
                 val lowerMsg = msg.lowercase()
+                val isEmbedVoError = activeVideoOutput == "mediacodec_embed" &&
+                    (lowerPrefix.contains("vo") || lowerPrefix.contains("mediacodec") || lowerMsg.contains("mediacodec_embed")) &&
+                    (lowerMsg.contains("failed") || lowerMsg.contains("error") || lowerMsg.contains("cannot") ||
+                        lowerMsg.contains("could not") || lowerMsg.contains("no hardware"))
                 val isShaderError = (lowerPrefix.contains("vo") || lowerPrefix.contains("glsl") ||
                     lowerPrefix.contains("shader") || lowerPrefix.contains("libplacebo")) &&
                     (lowerMsg.contains("shader") || lowerMsg.contains("glsl") ||
                         lowerMsg.contains("hook") || lowerMsg.contains("compile"))
                 val isAudioFilterError = (lowerPrefix.contains("af") || lowerPrefix.contains("lavfi")) &&
                     (lowerMsg.contains("error") || lowerMsg.contains("failed") || lowerMsg.contains("cannot") || lowerMsg.contains("invalid"))
+                if (isEmbedVoError && !isReleased && mpvReady) {
+                    mainHandler.post {
+                        if (!isReleased && mpvReady && activeMpvOwner === this) {
+                            fallbackFromEmbedToGpu("[$prefix] $msg")
+                        }
+                    }
+                }
                 if (isAudioFilterError && lastAppliedAudioFilter.isNotEmpty() && !isReleased && mpvReady) {
                     Log.w(TAG, "Audio filter error detected; clearing af to keep audio playing.")
                     lastAppliedAudioFilter = ""
@@ -1208,6 +1399,7 @@ class MpvPlayerController(
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> {
                     sawFileLoaded = false
+                    sawVideoReconfig = false
                     sawEofReached = false
                     stopStallWatchdog()
                 }
@@ -1251,7 +1443,10 @@ class MpvPlayerController(
                         )
                     }
                 }
-                MPVLib.MPV_EVENT_VIDEO_RECONFIG -> applyScaleModeNow()
+                MPVLib.MPV_EVENT_VIDEO_RECONFIG -> {
+                    sawVideoReconfig = true
+                    applyScaleModeNow()
+                }
                 MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
                     _state.value = _state.value.copy(isBuffering = false)
                     if (!userPaused) {
@@ -1350,7 +1545,7 @@ class MpvPlayerController(
             val minInterval = when {
                 controlsVisibleHint -> 250L
                 composeOverlayActive -> 300L
-                else -> 1_000L
+                else -> 2_000L
             }
             if (now - lastPositionEmitElapsedMs < minInterval) return
             lastPositionEmitElapsedMs = now
@@ -1408,6 +1603,9 @@ class MpvPlayerController(
                 "hwdec-current" -> {
                     val isHw = value.isNotBlank() && value != "no"
                     _state.value = _state.value.copy(activeDecoderIsHardware = isHw)
+                    if (!isHw && sawVideoReconfig && activeVideoOutput == "mediacodec_embed") {
+                        fallbackFromEmbedToGpu("hwdec-current=$value")
+                    }
                 }
             }
         }
@@ -1452,22 +1650,39 @@ class MpvPlayerController(
             if (match != null && !match.isSelected) selectAudioTrack(match.id)
         }
 
+        var subChangedByPref = false
         if (pendingRestoreSubtitle && subTracks.isNotEmpty()) {
             val match = subTracks.firstOrNull { selectedSubtitleTrackId != null && it.id == selectedSubtitleTrackId }
                 ?: subTracks.firstOrNull { !selectedSubtitleTrackName.isNullOrBlank() && it.name.equals(selectedSubtitleTrackName, true) }
             if (match != null) {
                 pendingRestoreSubtitle = false
-                if (!match.isSelected) selectSubtitleTrack(match.id)
+                if (!match.isSelected) {
+                    selectSubtitleTrack(match.id)
+                    subChangedByPref = true
+                }
             }
         } else if (!appliedInitialSubtitlePref && subTracks.isNotEmpty()) {
             appliedInitialSubtitlePref = true
             when (preferredSubtitleLanguage) {
-                "off" -> selectSubtitleTrack(-1)
+                "off" -> {
+                    selectSubtitleTrack(-1)
+                    subChangedByPref = true
+                }
                 "auto" -> Unit
                 else -> {
                     val match = subTracks.firstOrNull { it.id >= 0 && PlaybackLanguageOptions.matchesLanguage(it.name, preferredSubtitleLanguage) }
-                    if (match != null && !match.isSelected) selectSubtitleTrack(match.id)
+                    if (match != null && !match.isSelected) {
+                        selectSubtitleTrack(match.id)
+                        subChangedByPref = true
+                    }
                 }
+            }
+        }
+        if (!subChangedByPref) {
+            val selectedNonEmptySub = subTracks.any { it.id >= 0 && it.isSelected }
+            if (selectedNonEmptySub != hasSelectedEmbeddedSub) {
+                hasSelectedEmbeddedSub = selectedNonEmptySub
+                reconcileSmartVideoOutput()
             }
         }
     }
@@ -1496,7 +1711,11 @@ class MpvPlayerController(
             if (!_state.value.activeDecoderIsHardware && activeHwdecMode == "no") return@Runnable
 
             when {
-                activeVideoOutput == "mediacodec_embed" || activeHwdecMode.contains("mediacodec,") -> {
+                activeVideoOutput == "mediacodec_embed" -> {
+                    fallbackFromEmbedToGpu("watchdog time-pos stalled at ${currentPosMs}ms")
+                    scheduleStallWatchdog()
+                }
+                activeHwdecMode.contains("mediacodec,") -> {
                     Log.w(TAG, "Watchdog: time-pos stalled at ${currentPosMs}ms on vo=$activeVideoOutput hwdec=$activeHwdecMode; stepping down to vo=gpu + mediacodec-copy")
                     activeHwdecMode = "mediacodec-copy"
                     activeVideoOutput = "gpu"
@@ -1505,6 +1724,7 @@ class MpvPlayerController(
                         if (!isReleased && mpvReady && activeMpvOwner === this) {
                             runCatching { MPVLib.setPropertyString("hwdec", "mediacodec-copy") }
                             runCatching { MPVLib.setPropertyString("vo", "gpu") }
+                            lastAppliedVo = "gpu"
                             runCatching { MPVLib.setPropertyBoolean("pause", false) }
                         }
                     }
@@ -1522,6 +1742,7 @@ class MpvPlayerController(
                         if (!isReleased && mpvReady && activeMpvOwner === this) {
                             runCatching { MPVLib.setPropertyString("hwdec", "no") }
                             runCatching { MPVLib.setPropertyString("vo", "gpu") }
+                            lastAppliedVo = "gpu"
                             runCatching { MPVLib.setPropertyBoolean("pause", false) }
                         }
                     }

@@ -182,6 +182,41 @@ object MpvOptionsBuilder {
         return if (!effectActive && !isHdrContent && pictureIsNeutral) "yes" else "no"
     }
 
+    /**
+     * Picks the lowest-power `mpv` video output automatically (matching VLC/Netflix hardware plane):
+     * - Returns `"mediacodec_embed"` (zero OpenGL ES, zero GPU shading, dedicated DPU/HWC layer!)
+     *   whenever hardware zero-copy is active and no FX shaders, picture sliders, embedded mpv
+     *   subtitles, or ZOOM/16:9 overrides need `vo=gpu`.
+     * - Falls back seamlessly to `"gpu"` (or `"gpu-next"` if opted in) whenever any feature needs
+     *   OpenGL ES or if `mediacodec_embed` failed on the current stream / device (e.g., Pixel 11).
+     */
+    fun resolveSmartVideoOutput(
+        decoderMode: DecoderMode,
+        experimentalGpuNext: Boolean,
+        effectActive: Boolean,
+        pictureIsNeutralSliders: Boolean,
+        needsEmbeddedSubtitles: Boolean,
+        videoScaleMode: VideoScaleMode,
+        embedFailed: Boolean,
+        fellBackToSoftware: Boolean,
+        manufacturer: String = "",
+        model: String = ""
+    ): String {
+        if (experimentalGpuNext) return "gpu-next"
+        val isPixel11 = manufacturer.equals("Google", ignoreCase = true) &&
+            model.startsWith("Pixel 11", ignoreCase = true)
+        val canUseDirectHw = decoderMode == DecoderMode.AUTO &&
+            !isPixel11 &&
+            !embedFailed &&
+            !fellBackToSoftware &&
+            !effectActive &&
+            pictureIsNeutralSliders &&
+            !needsEmbeddedSubtitles &&
+            videoScaleMode != VideoScaleMode.ZOOM &&
+            videoScaleMode != VideoScaleMode.RATIO_16_9
+        return if (canUseDirectHw) "mediacodec_embed" else "gpu"
+    }
+
     fun buildInitialOptions(
         subtitleStyle: SubtitleStyle,
         isLoopbackStream: Boolean = false,
@@ -206,40 +241,57 @@ object MpvOptionsBuilder {
             "mediacodec_embed", "gpu-next", "gpu" -> videoOutputOverride
             else -> if (experimentalGpuNext) "gpu-next" else "gpu"
         }
+        val hwdec = if (vo == "mediacodec_embed") {
+            "mediacodec"
+        } else {
+            resolveHwdec(decoderMode, manufacturer, model)
+        }
         val opts = linkedMapOf(
             "scale" to "bilinear",
             "dscale" to "bilinear",
             "cscale" to "bilinear",
             "dither" to "no",
+            "deband" to "no",
+            "interpolation" to "no",
             "correct-downscaling" to "no",
             "linear-downscaling" to "no",
             "sigmoid-upscaling" to "no",
             "opengl-pbo" to "no",
+            "gpu-shader-cache" to "yes",
             "framedrop" to "vo",
             "vo" to vo,
             "gpu-context" to "android",
             "opengl-es" to "yes",
             "gpu-dumb-mode" to if (vo == "gpu" && gpuDumbMode) "yes" else "no",
             "target-contrast" to "inf",
+            "video-timing-offset" to "0.05",
             "ao" to resolveAudioOutput(audioDecoderMode, manufacturer),
-            "hwdec" to resolveHwdec(decoderMode, manufacturer, model),
+            "audio-buffer" to "0.5",
+            "hwdec" to hwdec,
             "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
+            "hwdec-extra-frames" to "6",
             "vd-lavc-dr" to "yes",
+            "vd-lavc-fast" to "yes",
             "vd-lavc-threads" to "4",
             "ad-lavc-threads" to "2",
+            "ad-lavc-downmix" to "yes",
             "msg-level" to "all=warn",
             "osd-level" to "0",
             "osc" to "no",
             "load-scripts" to "no",
             "sub-auto" to "no",
+            "sub-ass-force-margins" to "no",
+            "sub-ass-vsfilter-aspect-compat" to "no",
             "audio-file-auto" to "no",
             "tls-verify" to "no",
             "cache" to "yes",
+            "cache-secs" to "20",
             "cache-pause-initial" to "yes",
             "cache-pause-wait" to "0",
             "demuxer-max-bytes" to "${maxBytesMb}MiB",
             "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
             "demuxer-readahead-secs" to "10",
+            "demuxer-thread" to "yes",
             "hr-seek" to "default",
             "hr-seek-framedrop" to "yes",
             "initial-audio-sync" to "yes",

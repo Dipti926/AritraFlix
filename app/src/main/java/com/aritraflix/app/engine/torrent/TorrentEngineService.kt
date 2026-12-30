@@ -83,7 +83,7 @@ class TorrentEngineService : Service() {
                 }
                 val nowElapsed = android.os.SystemClock.elapsedRealtime()
                 if (title == lastTitle && text == lastText) return@collectLatest
-                if (st.isActive && lastNotifyElapsedMs > 0L && nowElapsed - lastNotifyElapsedMs < 2_000L) {
+                if (st.isActive && lastNotifyElapsedMs > 0L && nowElapsed - lastNotifyElapsedMs < 5_000L) {
                     return@collectLatest
                 }
                 lastNotifyElapsedMs = nowElapsed

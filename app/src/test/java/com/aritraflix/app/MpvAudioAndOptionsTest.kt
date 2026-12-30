@@ -68,10 +68,22 @@ class MpvAudioAndOptionsTest {
         assertEquals("gpu", opts["vo"])
         assertEquals("yes", opts["gpu-dumb-mode"])
         assertEquals("bilinear", opts["scale"])
+        assertEquals("no", opts["deband"])
+        assertEquals("no", opts["interpolation"])
         assertEquals("no", opts["opengl-pbo"])
+        assertEquals("yes", opts["gpu-shader-cache"])
+        assertEquals("0.05", opts["video-timing-offset"])
+        assertEquals("0.5", opts["audio-buffer"])
+        assertEquals("6", opts["hwdec-extra-frames"])
         assertEquals("yes", opts["vd-lavc-dr"])
+        assertEquals("yes", opts["vd-lavc-fast"])
         assertEquals("4", opts["vd-lavc-threads"])
         assertEquals("2", opts["ad-lavc-threads"])
+        assertEquals("yes", opts["ad-lavc-downmix"])
+        assertEquals("no", opts["sub-ass-force-margins"])
+        assertEquals("no", opts["sub-ass-vsfilter-aspect-compat"])
+        assertEquals("20", opts["cache-secs"])
+        assertEquals("yes", opts["demuxer-thread"])
         assertNull(opts["profile"])
         assertEquals("no", opts["tls-verify"])
         assertEquals("audiotrack,opensles", opts["ao"])
@@ -139,7 +151,54 @@ class MpvAudioAndOptionsTest {
             gpuDumbMode = true
         )
         assertEquals("mediacodec_embed", directOpts["vo"])
+        assertEquals("mediacodec", directOpts["hwdec"])
         assertEquals("no", directOpts["gpu-dumb-mode"])
+    }
+
+    @Test
+    fun smartVideoOutputPicksDirectHwOnlyWhenClean() {
+        assertEquals(
+            "mediacodec_embed",
+            MpvOptionsBuilder.resolveSmartVideoOutput(
+                decoderMode = DecoderMode.AUTO,
+                experimentalGpuNext = false,
+                effectActive = false,
+                pictureIsNeutralSliders = true,
+                needsEmbeddedSubtitles = false,
+                videoScaleMode = VideoScaleMode.AUTO,
+                embedFailed = false,
+                fellBackToSoftware = false,
+                manufacturer = "OnePlus",
+                model = "CPH2581"
+            )
+        )
+        assertEquals(
+            "gpu-next",
+            MpvOptionsBuilder.resolveSmartVideoOutput(
+                decoderMode = DecoderMode.AUTO,
+                experimentalGpuNext = true,
+                effectActive = false,
+                pictureIsNeutralSliders = true,
+                needsEmbeddedSubtitles = false,
+                videoScaleMode = VideoScaleMode.AUTO,
+                embedFailed = false,
+                fellBackToSoftware = false
+            )
+        )
+        // Must drop to vo=gpu when any feature requires OpenGL ES or embed is unsupported/failed.
+        val casesRequiringGpu = listOf(
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.HARDWARE, false, false, true, false, VideoScaleMode.AUTO, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.SOFTWARE, false, false, true, false, VideoScaleMode.AUTO, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, true, true, false, VideoScaleMode.AUTO, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, false, false, VideoScaleMode.AUTO, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, true, true, VideoScaleMode.AUTO, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, true, false, VideoScaleMode.ZOOM, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, true, false, VideoScaleMode.RATIO_16_9, false, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, true, false, VideoScaleMode.AUTO, true, false),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, true, false, VideoScaleMode.AUTO, false, true),
+            MpvOptionsBuilder.resolveSmartVideoOutput(DecoderMode.AUTO, false, false, true, false, VideoScaleMode.AUTO, false, false, "Google", "Pixel 11 Pro")
+        )
+        assertTrue(casesRequiringGpu.all { it == "gpu" })
     }
 
     @Test
