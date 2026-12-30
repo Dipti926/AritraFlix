@@ -43,7 +43,7 @@ fun signingProp(propKey: String, envKey: String): String? =
 
 android {
     namespace = "com.aritraflix.app"
-    compileSdk = 37
+    compileSdk = 36
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
@@ -209,7 +209,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // Media Engine: libmpv exclusively (NO ExoPlayer / Media3)
-    implementation("dev.jdtech.mpv:libmpv:1.1.0")
+    implementation("dev.jdtech.mpv:libmpv:1.0.0")
 
     // P2P Torrent Streaming Engine: Nuvio Engine v0.1.9 (bundled in src/main/jniLibs, GPL-3.0-or-later)
     // Replaces libtorrent4j/NanoHTTPD to eliminate Android 15/16 Scudo/RTC & mmap FUSE native aborts.

@@ -32,7 +32,6 @@ import com.aritraflix.app.domain.model.VideoPictureConfig
 import com.aritraflix.app.domain.model.VideoPicturePreset
 import com.aritraflix.app.domain.model.VideoScaleMode
 import dev.jdtech.mpv.MPVLib
-import dev.jdtech.mpv.MPVLib.MpvEndFileReason
 import dev.jdtech.mpv.MPVLib.MpvEvent
 import dev.jdtech.mpv.MPVLib.MpvFormat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,7 +79,7 @@ data class PlayerRuntimeState(
 )
 
 /**
- * Lifecycle-safe, ANR-resistant `libmpv` (`mpv 0.42.0` + `libplacebo` `gpu-next`) controller.
+ * Lifecycle-safe, ANR-resistant `libmpv` (`mpv 0.41.0` + `libplacebo` `gpu-next`) controller.
  *
  * - Runs all post-init `MPVLib` calls sequentially on [MpvCallQueue] so stalled decoders or
  *   network drops never freeze the UI thread.
@@ -147,6 +146,8 @@ class MpvPlayerController(
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var usingHardwareNow = true
     private var hasAttemptedAutoSwFallback = false
+    private var sawFileLoaded = false
+    private var sawEofReached = false
     private var mediaTitleHint: String? = null
 
     private var pendingStartPositionMs = 0L
@@ -267,7 +268,6 @@ class MpvPlayerController(
             }
 
             try {
-                instance.requestLogMessages(if (BuildConfig.DEBUG) "info" else "warn")
                 instance.setOptionString("config", "yes")
                 instance.setOptionString("config-dir", configDir.path)
                 instance.setOptionString("gpu-shader-cache-dir", cacheDir.path)
@@ -452,6 +452,8 @@ class MpvPlayerController(
         currentDecoderMode = decoderMode
         usingHardwareNow = decoderMode != DecoderMode.SOFTWARE
         hasAttemptedAutoSwFallback = false
+        sawFileLoaded = false
+        sawEofReached = false
         mediaTitleHint = titleHint
 
         pendingStartPositionMs = startPositionMs.coerceAtLeast(0L)
@@ -492,6 +494,8 @@ class MpvPlayerController(
 
     private fun loadCurrentMedia(startPosMs: Long, useHw: Boolean) {
         val url = currentUrl ?: return
+        sawFileLoaded = false
+        sawEofReached = false
         val isLoopback = MpvOptionsBuilder.isLoopbackUrl(url)
         val (maxMb, backMb) = MpvOptionsBuilder.resolveCacheSizeMb(videoBufferSizeMb, isLoopback)
         val hwdec = if (useHw) {
@@ -1007,11 +1011,18 @@ class MpvPlayerController(
 
     // ---- MPVLib.EventObserver ----
 
+    override fun eventProperty(property: String) {}
+
     override fun event(eventId: Int) {
         mainHandler.post {
             if (isReleased) return@post
             when (eventId) {
+                MpvEvent.MPV_EVENT_START_FILE -> {
+                    sawFileLoaded = false
+                    sawEofReached = false
+                }
                 MpvEvent.MPV_EVENT_FILE_LOADED -> {
+                    sawFileLoaded = true
                     _state.value = _state.value.copy(isBuffering = false, errorMessage = null)
                     val pendingSubs = pendingExternalSubtitlesToAdd
                     pendingExternalSubtitlesToAdd = emptyList()
@@ -1022,24 +1033,12 @@ class MpvPlayerController(
                     }
                     applyScaleModeNow()
                 }
-                MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> applyScaleModeNow()
-                MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                    _state.value = _state.value.copy(isBuffering = false)
-                }
-                else -> Unit
-            }
-        }
-    }
-
-    override fun eventEndFile(reason: Int, error: Int) {
-        mainHandler.post {
-            if (isReleased) return@post
-            when (reason) {
-                MpvEndFileReason.MPV_END_FILE_REASON_EOF -> {
-                    _state.value = _state.value.copy(isPlaying = false, isBuffering = false, hasEnded = true)
-                }
-                MpvEndFileReason.MPV_END_FILE_REASON_ERROR -> {
-                    if (currentDecoderMode == DecoderMode.AUTO && usingHardwareNow && !hasAttemptedAutoSwFallback) {
+                MpvEvent.MPV_EVENT_END_FILE -> {
+                    val durationMs = _state.value.durationMs
+                    val nearEnd = durationMs > 0L && lastKnownPositionMs >= durationMs - 2_500L
+                    if (sawEofReached || nearEnd) {
+                        _state.value = _state.value.copy(isPlaying = false, isBuffering = false, hasEnded = true)
+                    } else if (!sawFileLoaded && currentDecoderMode == DecoderMode.AUTO && usingHardwareNow && !hasAttemptedAutoSwFallback) {
                         hasAttemptedAutoSwFallback = true
                         usingHardwareNow = false
                         _state.value = _state.value.copy(
@@ -1049,13 +1048,17 @@ class MpvPlayerController(
                             errorMessage = null
                         )
                         loadCurrentMedia(startPosMs = lastKnownPositionMs, useHw = false)
-                    } else {
+                    } else if (!sawFileLoaded) {
                         _state.value = _state.value.copy(
                             isPlaying = false,
                             isBuffering = false,
-                            errorMessage = "Playback failed (mpv error $error). Try switching decoder mode or another stream."
+                            errorMessage = "Playback failed. Try switching decoder mode or another stream."
                         )
                     }
+                }
+                MpvEvent.MPV_EVENT_VIDEO_RECONFIG -> applyScaleModeNow()
+                MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                    _state.value = _state.value.copy(isBuffering = false)
                 }
                 else -> Unit
             }
@@ -1068,7 +1071,10 @@ class MpvPlayerController(
             when (property) {
                 "pause" -> _state.value = _state.value.copy(isPlaying = !value)
                 "paused-for-cache" -> _state.value = _state.value.copy(isBuffering = value)
-                "eof-reached" -> if (value) _state.value = _state.value.copy(isPlaying = false, hasEnded = true)
+                "eof-reached" -> if (value) {
+                    sawEofReached = true
+                    _state.value = _state.value.copy(isPlaying = false, hasEnded = true)
+                }
             }
         }
     }
