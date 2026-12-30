@@ -99,8 +99,8 @@ object MpvOptionsBuilder {
             model.startsWith("Pixel 11", ignoreCase = true)
         if (isPixel11) return "mediacodec-copy"
         return when (decoderMode) {
-            DecoderMode.AUTO -> "mediacodec-copy"
-            DecoderMode.HARDWARE -> "mediacodec-copy,mediacodec"
+            DecoderMode.AUTO -> "mediacodec,mediacodec-copy"
+            DecoderMode.HARDWARE -> "mediacodec,mediacodec-copy"
             DecoderMode.SOFTWARE -> "no"
         }
     }
@@ -175,7 +175,14 @@ object MpvOptionsBuilder {
     ): Map<String, String> {
         val (maxBytesMb, maxBackBytesMb) = resolveCacheSizeMb(bufferSizeMb, isLoopbackStream)
         val opts = linkedMapOf(
-            "profile" to "fast",
+            "scale" to "bilinear",
+            "dscale" to "bilinear",
+            "cscale" to "bilinear",
+            "dither" to "no",
+            "correct-downscaling" to "no",
+            "linear-downscaling" to "no",
+            "sigmoid-upscaling" to "no",
+            "framedrop" to "vo",
             "vo" to "gpu",
             "gpu-context" to "android",
             "opengl-es" to "yes",

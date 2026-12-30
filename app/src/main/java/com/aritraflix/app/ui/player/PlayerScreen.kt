@@ -707,6 +707,7 @@ fun PlayerScreen(
         val invalidDirectErr = if (!req.stream.isP2p && resolvedPlaybackUrl == null) {
             "Invalid stream URL. Please choose another stream."
         } else null
+        val isP2pError = p2pDisabledErr != null || activeTorrentStats.errorMessage != null
         val err = p2pDisabledErr ?: activeTorrentStats.errorMessage ?: invalidDirectErr ?: playerState.errorMessage
         if (err != null) {
             Box(
@@ -719,11 +720,20 @@ fun PlayerScreen(
                     Text(err, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = {
-                            controller.switchDecoderMode(DecoderMode.SOFTWARE)
-                            viewModel.onDecoderModeChanged(DecoderMode.SOFTWARE)
-                        }) {
-                            Text("Try Software Decode", color = NetflixRed, fontWeight = FontWeight.Bold)
+                        if (isP2pError && settings.p2pEnabled) {
+                            TextButton(onClick = {
+                                attachedUrl = null
+                                viewModel.prepareStreamIfP2p(req)
+                            }) {
+                                Text("Retry Stream", color = NetflixRed, fontWeight = FontWeight.Bold)
+                            }
+                        } else if (!isP2pError) {
+                            TextButton(onClick = {
+                                controller.switchDecoderMode(DecoderMode.SOFTWARE)
+                                viewModel.onDecoderModeChanged(DecoderMode.SOFTWARE)
+                            }) {
+                                Text("Try Software Decode", color = NetflixRed, fontWeight = FontWeight.Bold)
+                            }
                         }
                         TextButton(onClick = exitPlayer) {
                             Text("Close", color = Color.White)
@@ -1247,6 +1257,38 @@ fun PlayerScreen(
                             Column {
                                 Text(mode.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 Text(mode.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = NetflixDivider)
+                    Text(
+                        "Video Renderer",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("gpu" to "GPU (Stable)", "gpu-next" to "GPU-Next (HDR)").forEach { (vo, label) ->
+                            val selected = playerState.activeVideoOutput == vo
+                            Surface(
+                                color = if (selected) tokens.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        controller.switchVideoOutput(vo)
+                                        showDecoderDialog = false
+                                    }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) tokens.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
                             }
                         }
                     }

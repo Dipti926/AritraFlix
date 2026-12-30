@@ -57,6 +57,7 @@ data class PlayerRuntimeState(
     val bufferedPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val activeDecoderIsHardware: Boolean = true,
+    val activeVideoOutput: String = "gpu",
     val fellBackToSoftware: Boolean = false,
     val errorMessage: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
@@ -83,9 +84,9 @@ data class PlayerRuntimeState(
  *
  * - Runs all post-init `MPVLib` calls sequentially on [MpvCallQueue] so stalled decoders or
  *   network drops never freeze the UI thread.
- * - Uses native `vo=gpu` + `audiotrack,opensles` on a `SurfaceView` for smooth playback, HDR
- *   tone-mapping, native `//!HOOK MAIN` GLSL shaders (never distorting subtitles), and
- *   `Surface.setFrameRate` matching.
+ * - Uses native `vo=gpu` (live-switchable to `gpu-next`) + `audiotrack,opensles` on a `SurfaceView`
+ *   for smooth playback, HDR tone-mapping, native `//!HOOK MAIN` GLSL shaders (never distorting
+ *   subtitles), and `Surface.setFrameRate` matching.
  * - Lazily attaches Android hardware DSP (`Equalizer` and `LoudnessEnhancer`) to mpv's
  *   `audiotrack-session-id` only when Night Mode, IEM voicing, or positive boost are enabled.
  */
@@ -125,6 +126,9 @@ class MpvPlayerController(
 
     @Volatile
     private var hasPendingMediaLoad = false
+
+    @Volatile
+    private var activeVideoOutput = "gpu"
 
     private var voDisabledForDetach = false
 
@@ -216,6 +220,8 @@ class MpvPlayerController(
             ensureMpvInitialized()
             val initialW = surfaceWidth
             val initialH = surfaceHeight
+            val vo = activeVideoOutput
+            val willLoadNow = hasPendingMediaLoad && currentUrl != null
             callQueue.post("attachSurface") {
                 withMpv {
                     if (isSurfaceAttachedOnMpvThread) {
@@ -228,15 +234,15 @@ class MpvPlayerController(
                         if (initialW > 1 && initialH > 1) {
                             MPVLib.setPropertyString("android-surface-size", "${initialW}x$initialH")
                         }
-                        MPVLib.setPropertyString("force-window", "yes")
-                        if (voDisabledForDetach) {
-                            MPVLib.setPropertyString("vo", "gpu")
+                        MPVLib.setOptionString("force-window", "yes")
+                        if (voDisabledForDetach || !willLoadNow) {
+                            MPVLib.setPropertyString("vo", vo)
                             voDisabledForDetach = false
                         }
                     }
                 }
             }
-            if (hasPendingMediaLoad && currentUrl != null) {
+            if (willLoadNow) {
                 hasPendingMediaLoad = false
                 loadCurrentMedia(startPosMs = pendingStartPositionMs, useHw = usingHardwareNow)
             } else {
@@ -1081,7 +1087,7 @@ class MpvPlayerController(
         val decLabel = buildString {
             append(if (_state.value.activeDecoderIsHardware) "Hardware (MediaCodec)" else "Software (FFmpeg/mpv)")
             if (_state.value.fellBackToSoftware) append(" · auto-fallback")
-            append(" · gpu")
+            append(" · $activeVideoOutput")
         }
         return PlaybackMediaInfo(
             title = request.title,

@@ -208,7 +208,7 @@ class TorrentEngine @Inject constructor(
                     )
                 }
 
-                val torrentId = if (reused) {
+                var torrentId = if (reused) {
                     canonicalHex
                 } else {
                     withTimeoutOrNull(METADATA_TIMEOUT_MS) {
@@ -227,13 +227,16 @@ class TorrentEngine @Inject constructor(
                     )
                 }
 
-                val stream = activeEngine.prepareStream(
-                    torrentId = torrentId,
-                    fileIndex = source.fileIdx?.takeIf { it >= 0 },
-                    filenameHint = source.title.takeIf { it.isNotBlank() },
-                    minimumContiguousBytes = 0L,
-                    mode = NuvioStreamMode.PLAYBACK
+                val stream = prepareStreamWithRecovery(
+                    activeEngine = activeEngine,
+                    initialTorrentId = torrentId,
+                    canonicalHex = canonicalHex,
+                    magnet = magnet,
+                    source = source,
+                    wasReused = reused,
+                    myGen = myGen
                 )
+                torrentId = stream.torrentId
 
                 if (generationCounter.get() != myGen) {
                     withContext(NonCancellable) {
@@ -277,6 +280,76 @@ class TorrentEngine @Inject constructor(
                 )
             }
         }
+    }
+
+    private suspend fun prepareStreamWithRecovery(
+        activeEngine: NuvioEngine,
+        initialTorrentId: String,
+        canonicalHex: String,
+        magnet: String,
+        source: StreamSource,
+        wasReused: Boolean,
+        myGen: Long
+    ): NuvioStream {
+        var torrentId = initialTorrentId
+        var didReAdd = !wasReused
+        var lastError: Throwable? = null
+        val fileIdx = source.fileIdx?.takeIf { it >= 0 }
+        val titleHint = source.title.takeIf { it.isNotBlank() }
+
+        for (attempt in 0..3) {
+            if (generationCounter.get() != myGen) {
+                throw CancellationException("P2P request superseded")
+            }
+            try {
+                return activeEngine.prepareStream(
+                    torrentId = torrentId,
+                    fileIndex = fileIdx,
+                    filenameHint = titleHint,
+                    minimumContiguousBytes = 0L,
+                    mode = NuvioStreamMode.PLAYBACK
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                lastError = t
+                val msg = t.message.orEmpty().lowercase()
+                val isMetadataOrMissing = msg.contains("metadata") ||
+                    msg.contains("not ready") ||
+                    msg.contains("not found") ||
+                    msg.contains("unknown torrent")
+                if (!isMetadataOrMissing || attempt >= 3) throw t
+
+                if (!didReAdd) {
+                    didReAdd = true
+                    knownTorrentIds.remove(canonicalHex)
+                    publishIfCurrent(myGen) {
+                        TorrentStats(
+                            requestId = myGen,
+                            isActive = true,
+                            isReady = false,
+                            statusText = "Refreshing torrent metadata…"
+                        )
+                    }
+                    runCatching { activeEngine.removeTorrent(canonicalHex) }
+                    torrentId = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
+                        activeEngine.addMagnet(magnet)
+                    }?.also { knownTorrentIds.add(it) }
+                        ?: throw IllegalStateException("Timed out fetching torrent metadata (no responsive peers).")
+                } else {
+                    publishIfCurrent(myGen) {
+                        TorrentStats(
+                            requestId = myGen,
+                            isActive = true,
+                            isReady = false,
+                            statusText = "Waiting for torrent metadata…"
+                        )
+                    }
+                    delay(450L * (attempt + 1))
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("torrent metadata not ready")
     }
 
     suspend fun stop(clearCache: Boolean = false) = withContext(NonCancellable + Dispatchers.IO) {

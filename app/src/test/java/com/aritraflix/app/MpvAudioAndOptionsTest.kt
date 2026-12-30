@@ -66,9 +66,11 @@ class MpvAudioAndOptionsTest {
         )
 
         assertEquals("gpu", opts["vo"])
+        assertEquals("bilinear", opts["scale"])
+        assertNull(opts["profile"])
         assertEquals("no", opts["tls-verify"])
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("mediacodec-copy", opts["hwdec"])
+        assertEquals("mediacodec,mediacodec-copy", opts["hwdec"])
         assertEquals("yes", opts["idle"])
         assertEquals("audio", opts["video-sync"])
         assertEquals("120.00", opts["display-fps-override"])
@@ -97,11 +99,11 @@ class MpvAudioAndOptionsTest {
         assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.AUTO, manufacturer = "Google"))
         assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.FFMPEG, manufacturer = "Google"))
 
-        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
+        assertEquals("mediacodec,mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("no", MpvOptionsBuilder.resolveHwdec(DecoderMode.SOFTWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
-        assertEquals("mediacodec-copy,mediacodec", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
+        assertEquals("mediacodec,mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Xiaomi", model = "15"))
     }
 
     @Test

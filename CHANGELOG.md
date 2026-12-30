@@ -2,6 +2,23 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.2] - 2026-12-30
+
+Hotfix fixing **P2P `"torrent metadata not ready"` stream failures**, **black-screen video playback** introduced in `v2.0.1`, and adding live **Video Renderer (`GPU` / `GPU-Next`)** switching inside the player.
+
+### Fixed
+- **P2P `"torrent metadata not ready"` recovery (`TorrentEngine`, `PlayerScreen`):**
+  - Added `prepareStreamWithRecovery()` in `TorrentEngine` so stale entries in `knownTorrentIds` are automatically removed, re-added via `addMagnet()`, and awaited for `TorrentMetadataReady`, with brief backoff retries on transient native metadata-state races.
+  - Updated the player error overlay to show **`Retry Stream`** (re-initializing the P2P stream) instead of the misleading **`Try Software Decode`** button when a P2P error occurs.
+- **Black-screen video regression (`MpvOptionsBuilder`, `MpvPlayerController`):**
+  - Restored zero-copy-first hardware decoding (`hwdec=mediacodec,mediacodec-copy`) for `AUTO` and `HARDWARE` modes (keeping `mediacodec-copy` on Pixel 11 Tensor G6 and `no` for `SOFTWARE`), fixing black screens where `mediacodec-copy` alone failed to present frames while subtitles continued rendering.
+  - Replaced `profile=fast` with explicit safe GLES flags (`scale/dscale/cscale=bilinear`, `dither=no`, `correct-downscaling=no`, `linear-downscaling=no`, `sigmoid-upscaling=no`, `framedrop=vo`) to avoid Mali / 10-bit black-screen issues.
+  - Updated `surfaceCreated()` to match `mpv-android`'s `BaseMPVView` sequence (`attachSurface`, `android-surface-size`, `setOptionString("force-window", "yes")`, and re-asserting `vo` cleanly).
+  - Kept `ao=audiotrack,opensles` (never broken `libmpv 0.5.1` `aaudio`), lazy DSP audio effects, and native refresh-rate pacing.
+- **Live Video Renderer switch (`MpvPlayerController`, `PlayerScreen`):**
+  - Added `switchVideoOutput("gpu" | "gpu-next")` and a **Video Renderer** selector (`GPU (Stable)` / `GPU-Next (HDR)`) inside the in-player **Decoder Mode** dialog so users can switch renderers live in one tap.
+- **Version & Docs:** Bumped `versionCode` to `37`, `versionName` to `2.0.2`.
+
 ## [v2.0.1] - 2026-12-30
 
 Hotfix resolving the **single-frame playback freeze and stutter** reported in `v2.0.0` by fixing `libmpv 0.5.1` audio output, video output, hardware decoding, surface lifecycle ordering, external subtitle loading, and display refresh-rate pacing.
