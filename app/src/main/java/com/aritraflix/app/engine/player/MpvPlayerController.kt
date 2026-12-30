@@ -799,6 +799,19 @@ class MpvPlayerController(
         )
     }
 
+    fun switchVideoOutput(vo: String) {
+        if (isReleased) return
+        val normalized = if (vo == "gpu-next") "gpu-next" else "gpu"
+        activeVideoOutput = normalized
+        callQueue.post("switchVo") {
+            withMpv {
+                MPVLib.setPropertyString("vo", normalized)
+                voDisabledForDetach = false
+            }
+        }
+        _state.value = _state.value.copy(activeVideoOutput = normalized, errorMessage = null)
+    }
+
     fun selectAudioTrack(id: Int) {
         if (isReleased) return
         selectedAudioTrackId = id
