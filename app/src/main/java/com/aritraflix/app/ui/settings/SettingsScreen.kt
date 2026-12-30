@@ -930,7 +930,7 @@ fun SettingsScreen(
 
             item(key = "about") {
                 Text(
-                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · A Nuvio fork built with minimalism in mind, using mpv as the media player instead of ExoPlayer · libmpv 1.0.0 (mpv 0.41.0) · Nuvio Engine v0.1.9",
+                    text = "AritraFlix v${BuildConfig.VERSION_NAME} · A Nuvio fork built with minimalism in mind, using mpv as the media player instead of ExoPlayer · libmpv 0.5.1 (mpv 0.40.0) · Nuvio Engine v0.1.9",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NetflixTextSecondary,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp)

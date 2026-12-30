@@ -36,7 +36,7 @@ data class VideoTrackSnapshot(
 )
 
 /**
- * Pure-Kotlin builder & helper suite for `libmpv` (`mpv 0.41.0` + `libplacebo` `gpu-next`).
+ * Pure-Kotlin builder & helper suite for `libmpv` (`mpv 0.40.0` + `libplacebo` `gpu-next`).
  *
  * Covers hardware/software decoding & device workarounds (Samsung AAudio, Pixel 11 zero-copy),
  * HDR tone-mapping, native subtitle styling, proportional Fit/Fill/Zoom/16:9/Original scaling,

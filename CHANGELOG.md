@@ -4,10 +4,10 @@ All notable changes to **AritraFlix** are documented in this file.
 
 ## [v2.0.0] - 2026-12-30
 
-Major playback engine upgrade: migrates **AritraFlix** from **LibVLC (`3.7.8`)** to **`libmpv` (`dev.jdtech.mpv:libmpv:1.0.0` / `mpv 0.41.0` + `libplacebo 7.360.1` + `FFmpeg 8.1` + `libass 0.17.4`)** with Android 15/16+ 16 KB page-size compatibility (`useLegacyPackaging = false`, Android SDK 36 / AGP 8.6.1 compatible), while preserving every non-player feature, theme, add-on runtime, `AudiophileAudioEngine` (Bit-Perfect USB-DAC / IEM / HDMI passthrough safety), and gesture UX intact.
+Major playback engine upgrade: migrates **AritraFlix** from **LibVLC (`3.7.8`)** to **`libmpv` (`dev.jdtech.mpv:libmpv:0.5.1` / `mpv 0.40.0` + `libplacebo 7.351.0` + `FFmpeg 7.1.1` + `libass 0.17.4`)** with Android 15/16+ 16 KB page-size compatibility (`useLegacyPackaging = false`, pure-Java `MPVLib` wrapper for Kotlin 2.0.21 & Android SDK 36 compatibility), while preserving every non-player feature, theme, add-on runtime, `AudiophileAudioEngine` (Bit-Perfect USB-DAC / IEM / HDMI passthrough safety), and gesture UX intact.
 
 ### Changed (Breaking Engine Migration)
-- **Replaced LibVLC with `libmpv` (`dev.jdtech.mpv:libmpv:1.0.0`):**
+- **Replaced LibVLC with `libmpv` (`dev.jdtech.mpv:libmpv:0.5.1`):**
   - Removed `org.videolan.android:libvlc-all:3.7.8`, `SafeLibVlcFactory`, `VlcPlayerController`, `VlcOptionsBuilder`, `VideoPictureEffects`, `VideoEffectShaderCompiler`, obsolete `hardwareSurfaceViewMode` toggle, and all `org.videolan.libvlc.**` ProGuard rules.
   - Added `MpvCallQueue` (serialized daemon thread with bounded reads & stuck-call circuit breaker), `MpvOptionsBuilder` (pure-Kotlin option builder using `kotlinx.serialization`), `MpvShaderGenerator` (native `mpv` / `libplacebo` `//!HOOK MAIN` + `//!BIND HOOKED` shader hooks), and `MpvPlayerController` (lifecycle-safe `SurfaceHolder.Callback` with double-detach crash guard, `AudioManager` focus, `content://` subtitle copying, HW→SW auto-fallback, and `Surface.setFrameRate` matching).
   - Updated `packaging { jniLibs { useLegacyPackaging = false } }` for Android 15/16+ 16 KB page-size compatibility.

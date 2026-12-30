@@ -8,10 +8,10 @@ AritraFlix incorporates and builds upon the following open-source software:
 - **SHA-256 (`nuvio-engine-android-0.1.9.aar`):** `cdfc993c98a6cd9c28b6807ffddcde8aed7bcc5574ef68040f086de744559c23`
 - Provides the native C++20 libtorrent-based streaming engine (POSIX disk I/O, playback-aware piece scheduling, caching, and loopback HTTP Range streaming) and its Kotlin JNI wrapper (`app/src/main/java/com/nuvio/engine/`).
 
-## libmpv-android (`dev.jdtech.mpv:libmpv` 1.0.0)
-- **Source:** https://github.com/jarnedemeulemeester/libmpv-android (release `v1.0.0`)
+## libmpv-android (`dev.jdtech.mpv:libmpv` 0.5.1)
+- **Source:** https://github.com/jarnedemeulemeester/libmpv-android (release `v0.5.1`)
 - **License:** GNU General Public License v3.0 or later (GPL-3.0-or-later)
-- Bundles `mpv 0.41.0`, `FFmpeg 8.1`, `libplacebo 7.360.1`, `libass 0.17.4`, `dav1d 1.5.3`, and `mbedtls 3.6.6` built with 16 KB page-size alignment (`-Wl,-z,max-page-size=16384`).
+- Bundles `mpv 0.40.0`, `FFmpeg 7.1.1`, `libplacebo 7.351.0`, `libass 0.17.4`, `dav1d 1.5.1`, and `mbedtls 3.6.4` (with Android AAudio patch) built with 16 KB page-size alignment (`-Wl,-z,max-page-size=16384`).
 
 ## Other Android Libraries
 - Jetpack Compose, Room, DataStore, Navigation, Hilt — Apache License 2.0
