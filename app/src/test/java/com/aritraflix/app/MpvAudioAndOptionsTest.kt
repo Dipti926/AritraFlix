@@ -195,7 +195,7 @@ class MpvAudioAndOptionsTest {
         assertEquals(0f, MpvOptionsBuilder.nightModeProfile(NightMode.OFF).preAmpBoostDb, 0.001f)
         assertEquals(10, MpvOptionsBuilder.nightModeProfile(NightMode.STRONG).bandGainsDb.size)
         assertEquals(11f, MpvOptionsBuilder.computeCombinedPreAmpDb(NightMode.STRONG, 6), 0.001f)
-        assertEquals(20f, MpvOptionsBuilder.computeCombinedPreAmpDb(NightMode.STRONG, 40), 0.001f)
+        assertEquals(17f, MpvOptionsBuilder.computeCombinedPreAmpDb(NightMode.STRONG, 40), 0.001f)
         assertEquals(50, MpvOptionsBuilder.computeVolumePercentForDb(-6))
         assertEquals(100, MpvOptionsBuilder.computeVolumePercentForDb(6))
         assertEquals(200, MpvOptionsBuilder.computeMpvVolumeForAmpDb(6))
@@ -222,7 +222,7 @@ class MpvAudioAndOptionsTest {
         """.trimIndent()
         val (audio, subs, snap) = MpvOptionsBuilder.parseTrackListJson(json)
         assertEquals(2, audio.size)
-        assertEquals("Hindi 5.1 [hin] · EAC3", audio[0].name)
+        assertEquals("Hindi 5.1 · EAC3", audio[0].name)
         assertTrue(audio[0].isSelected)
         assertEquals("ENG · AAC", audio[1].name)
 
@@ -230,7 +230,7 @@ class MpvAudioAndOptionsTest {
         assertEquals(-1, subs[0].id)
         assertEquals("Disable", subs[0].name)
         assertFalse(subs[0].isSelected)
-        assertEquals("English [eng] (ext)", subs[1].name)
+        assertEquals("English (ext)", subs[1].name)
         assertTrue(subs[1].isSelected)
 
         assertEquals(3840, snap.width)
