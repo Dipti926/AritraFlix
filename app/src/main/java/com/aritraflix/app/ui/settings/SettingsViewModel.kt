@@ -67,8 +67,11 @@ class SettingsViewModel @Inject constructor(
     private val trackingRepository: TrackingRepository,
     private val addonRepository: AddonRepository,
     private val tmdbService: TmdbService,
-    private val torrentEngine: TorrentEngine
+    private val torrentEngine: TorrentEngine,
+    private val trackerListManager: com.aritraflix.app.engine.torrent.TrackerListManager
 ) : ViewModel() {
+
+    val trackerStatus: StateFlow<com.aritraflix.app.engine.torrent.TrackerListStatus> = trackerListManager.status
 
     val settings: StateFlow<AppSettings> = preferencesStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
@@ -521,6 +524,28 @@ class SettingsViewModel @Inject constructor(
                 statusMessage = "Torrent cache cleared.",
                 isErrorStatus = false
             )
+        }
+    }
+
+    fun setExperimentalGpuNextEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setExperimentalGpuNextEnabled(enabled) }
+    }
+
+    fun refreshTrackers() {
+        viewModelScope.launch(Dispatchers.IO) {
+            trackerListManager.refreshNow()
+                .onSuccess { st ->
+                    _uiState.value = _uiState.value.copy(
+                        statusMessage = "Updated ${st.totalCount} trackers (${st.domainCount} domain · ${st.ipCount} IP).",
+                        isErrorStatus = false
+                    )
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        statusMessage = err.message ?: "Could not refresh trackers.",
+                        isErrorStatus = true
+                    )
+                }
         }
     }
 

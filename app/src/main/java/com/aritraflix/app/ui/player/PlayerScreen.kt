@@ -191,16 +191,22 @@ fun PlayerScreen(
             initialHdrMode = settings.hdrHandlingMode,
             displaySupportsHdr = displaySupportsHdr,
             videoBufferSizeMb = settings.videoBufferSizeMb,
-            audioPassthrough = settings.audioPassthrough,
+            // Never enable audio-spdif at init before AudiophileAudioEngine verifies no wired IEM/USB/BT is connected.
+            audioPassthrough = false,
             audioDecoderMode = settings.audioDecoderMode,
             preferredAudioLanguage = settings.preferredAudioLanguage,
             preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
             initialIemStereoMode = settings.iemStereoMode,
             initialBitPerfectMode = settings.bitPerfectUsbEnabled,
-            initialAllowVolumeBoost = settings.allowVolumeBoost
+            initialAllowVolumeBoost = settings.allowVolumeBoost,
+            initialExperimentalGpuNext = settings.experimentalGpuNextEnabled
         )
     }
     val playerState by controller.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(settings.experimentalGpuNextEnabled) {
+        controller.switchVideoOutput(if (settings.experimentalGpuNextEnabled) "gpu-next" else "gpu")
+    }
 
     LaunchedEffect(settings.bitPerfectUsbEnabled, settings.audioPassthrough, settings.iemStereoMode, settings.allowVolumeBoost) {
         audiophileAudio.start(
@@ -972,8 +978,8 @@ fun PlayerScreen(
                     ) {
                         Text(
                             text = when (settings.decoderMode) {
-                                DecoderMode.AUTO -> "AUTO"
-                                DecoderMode.HARDWARE -> "HW"
+                                DecoderMode.AUTO -> "HW"
+                                DecoderMode.HARDWARE -> "HW+"
                                 DecoderMode.SOFTWARE -> "SW"
                             },
                             color = Color.White,

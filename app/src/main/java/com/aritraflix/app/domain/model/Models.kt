@@ -13,9 +13,9 @@ enum class MediaType(val apiValue: String, val displayLabel: String) {
 }
 
 enum class DecoderMode(val label: String, val description: String) {
-    AUTO("Auto (HW → SW fallback)", "Prefers MediaCodec hardware decoding and switches to software if it fails."),
-    HARDWARE("Hardware (MediaCodec)", "Lowest battery and CPU usage using device hardware decoders."),
-    SOFTWARE("Software (FFmpeg/mpv)", "Maximum codec compatibility for HEVC 10-bit, Hi10p, and exotic audio.")
+    AUTO("HW (Compatible / mediacodec-copy)", "Recommended default — avoids Adreno/MediaTek surface-reuse freezes and black frames."),
+    HARDWARE("HW+ (Zero-Copy / mediacodec)", "Lowest CPU/battery via direct MediaCodec surface (auto-falls back to mediacodec-copy on stall)."),
+    SOFTWARE("SW (Software)", "Maximum compatibility for Hi10p, 4K HDR, and exotic streams.")
 }
 
 enum class StreamSelectionMode(val label: String, val description: String) {
@@ -486,6 +486,7 @@ data class AppSettings(
     val customEffectId: String? = null,
     val hdrHandlingMode: HdrHandlingMode = HdrHandlingMode.AUTO,
     val rememberLastVideoEffect: Boolean = true,
+    val experimentalGpuNextEnabled: Boolean = false,
     val customVideoEffects: List<CustomVideoEffect> = emptyList(),
     // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
     val defaultStreamQuality: String = "Auto",

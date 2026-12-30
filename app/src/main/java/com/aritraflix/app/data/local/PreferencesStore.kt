@@ -70,6 +70,7 @@ class PreferencesStore @Inject constructor(
     private val customEffectIdKey = stringPreferencesKey("video_custom_effect_id")
     private val hdrHandlingModeKey = stringPreferencesKey("hdr_handling_mode")
     private val rememberLastVideoEffectKey = booleanPreferencesKey("remember_last_video_effect")
+    private val experimentalGpuNextEnabledKey = booleanPreferencesKey("experimental_gpu_next_enabled")
     private val customVideoEffectsKey = stringPreferencesKey("custom_video_effects_json")
     private val profileNameKey = stringPreferencesKey("profile_display_name")
     private val profileAvatarIdKey = stringPreferencesKey("profile_avatar_id")
@@ -242,6 +243,7 @@ class PreferencesStore @Inject constructor(
             customEffectId = prefs[customEffectIdKey]?.takeIf { it.isNotBlank() },
             hdrHandlingMode = hdrMode,
             rememberLastVideoEffect = prefs[rememberLastVideoEffectKey] ?: true,
+            experimentalGpuNextEnabled = prefs[experimentalGpuNextEnabledKey] ?: false,
             customVideoEffects = decodeCustomEffects(prefs[customVideoEffectsKey]),
             defaultStreamQuality = prefs[defaultStreamQualityKey] ?: "Auto",
             videoBufferSizeMb = (prefs[videoBufferSizeMbKey] ?: 50).coerceIn(25, 100),
@@ -392,6 +394,13 @@ class PreferencesStore @Inject constructor(
     suspend fun setRememberLastVideoEffect(remember: Boolean) {
         context.aritraSettingsStore.edit {
             it[rememberLastVideoEffectKey] = remember
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setExperimentalGpuNextEnabled(enabled: Boolean) {
+        context.aritraSettingsStore.edit {
+            it[experimentalGpuNextEnabledKey] = enabled
             it[settingsUpdatedAtKey] = System.currentTimeMillis()
         }
     }
@@ -557,6 +566,7 @@ class PreferencesStore @Inject constructor(
             it[nightModeKey] = defaults.nightMode.name
             it[audioAmpDbKey] = defaults.audioAmplificationDb
             it[videoScaleModeKey] = defaults.videoScaleMode.name
+            it[experimentalGpuNextEnabledKey] = defaults.experimentalGpuNextEnabled
         }
     }
 }

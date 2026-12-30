@@ -70,10 +70,18 @@ class MpvAudioAndOptionsTest {
         assertNull(opts["profile"])
         assertEquals("no", opts["tls-verify"])
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("mediacodec,mediacodec-copy", opts["hwdec"])
+        assertEquals("mediacodec-copy", opts["hwdec"])
         assertEquals("yes", opts["idle"])
+        assertEquals("yes", opts["force-window"])
+        assertEquals("no", opts["keep-open"])
         assertEquals("audio", opts["video-sync"])
-        assertEquals("120.00", opts["display-fps-override"])
+        assertNull(opts["display-fps-override"])
+        assertEquals("yes", opts["hr-seek"])
+        assertEquals("yes", opts["hr-seek-framedrop"])
+        assertEquals("fflags=+genpts", opts["demuxer-lavf-o"])
+        assertEquals("yes", opts["initial-audio-sync"])
+        assertEquals("1", opts["cache-pause-wait"])
+        assertEquals("inf", opts["target-contrast"])
         assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
         assertEquals("0", opts["ad-lavc-ac3drc"])
         assertEquals("no", opts["replaygain"])
@@ -89,6 +97,26 @@ class MpvAudioAndOptionsTest {
         assertEquals("3", opts["sub-border-size"])
         assertEquals("64", opts["sub-margin-y"])
         assertEquals("#80000000", opts["sub-back-color"])
+
+        val safeOpts = MpvOptionsBuilder.buildInitialOptions(
+            subtitleStyle = style,
+            isLoopbackStream = false,
+            bufferSizeMb = 50,
+            decoderMode = DecoderMode.HARDWARE,
+            audioPassthrough = false,
+            audioDecoderMode = AudioDecoderMode.AUTO,
+            preferredAudioLanguage = "auto",
+            preferredSubtitleLanguage = "en",
+            hdrMode = HdrHandlingMode.AUTO,
+            displaySupportsHdr = true,
+            manufacturer = "OnePlus",
+            model = "CPH2581",
+            displayRefreshRate = 120f,
+            experimentalGpuNext = true
+        )
+        assertEquals("gpu-next", safeOpts["vo"])
+        assertEquals("mediacodec,mediacodec-copy", safeOpts["hwdec"])
+        assertEquals("", safeOpts["audio-spdif"])
     }
 
     @Test
@@ -98,8 +126,11 @@ class MpvAudioAndOptionsTest {
         assertEquals("audiotrack", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.SYSTEM, manufacturer = "Google"))
         assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.AUTO, manufacturer = "Google"))
         assertEquals("audiotrack,opensles", MpvOptionsBuilder.resolveAudioOutput(AudioDecoderMode.FFMPEG, manufacturer = "Google"))
+        assertEquals("audiotrack,opensles", MpvOptionsBuilder.sanitizeAudioOutput("aaudio"))
+        assertEquals("audiotrack,opensles", MpvOptionsBuilder.sanitizeAudioOutput("aaudio,audiotrack"))
+        assertEquals("audiotrack", MpvOptionsBuilder.sanitizeAudioOutput("audiotrack"))
 
-        assertEquals("mediacodec,mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
+        assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "OnePlus", model = "CPH2581"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.AUTO, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("mediacodec-copy", MpvOptionsBuilder.resolveHwdec(DecoderMode.HARDWARE, manufacturer = "Google", model = "Pixel 11 Pro"))
         assertEquals("no", MpvOptionsBuilder.resolveHwdec(DecoderMode.SOFTWARE, manufacturer = "Google", model = "Pixel 11 Pro"))

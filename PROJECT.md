@@ -1,5 +1,5 @@
 # AritraFlix - Project Rules
-- Stack: Kotlin, Jetpack Compose, Material 3 Expressive, libmpv (`dev.jdtech.mpv:libmpv:0.5.1`, `vo=gpu` / live `gpu-next`, `ao=audiotrack,opensles`, `//!HOOK MAIN` shaders + `AudiophileAudioEngine`), P2P local HTTP proxy (Nuvio Engine v0.1.9)
+- Stack: Kotlin, Jetpack Compose, Material 3 Expressive, libmpv (`dev.jdtech.mpv:libmpv:0.5.1`, `vo=gpu` default / opt-in `gpu-next`, `hwdec=mediacodec-copy` default with 2.5s watchdog, `ao=audiotrack,opensles`, `//!HOOK MAIN` shaders + `AudiophileAudioEngine`), P2P local HTTP proxy (Nuvio Engine v0.1.9 + daily `ngosang/trackerslist` domain & IP tracker boost)
 - Catalog/Metadata: Zero built-in add-ons or plugins (user-added Stremio, Nuvio, and Cloudstream3 `.cs3` repos only), Trakt, Simkl, optional TMDB API
 - Design: Netflix-inspired UI, animated crimson ribbon "A" logo, 2s intro sound, haptic feedback, soft color glow
 - Themes: M3 Expressive, dynamic wallpaper/screen-context, glass, frosted glass, soft blur, pitch-black AMOLED

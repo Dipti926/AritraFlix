@@ -124,7 +124,6 @@ fun PlaybackSettingsScreen(
     val qualityOptions = remember { listOf("Auto", "1080p", "720p", "480p") }
     val bufferOptions = remember { listOf(25, 50, 75, 100) }
     val seekOptions = remember { listOf(5, 10, 15, 30) }
-    val hwEnabled = settings.decoderMode != DecoderMode.SOFTWARE
 
     val tokens = com.aritraflix.app.ui.theme.LocalAritraTheme.current
     com.aritraflix.app.ui.components.AritraScreenContainer(modifier = Modifier.fillMaxSize()) {
@@ -276,14 +275,48 @@ fun PlaybackSettingsScreen(
 
                     RowDivider()
 
-                    // Hardware acceleration
+                    // 3-way mpv Decoder selector
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp)) {
+                        Text(
+                            text = "Video decoder",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = settings.decoderMode.description,
+                            color = NetflixTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        MonochromeSegmentedControl(
+                            options = DecoderMode.entries,
+                            selected = settings.decoderMode,
+                            labelFor = { mode ->
+                                when (mode) {
+                                    DecoderMode.AUTO -> "HW"
+                                    DecoderMode.HARDWARE -> "HW+"
+                                    DecoderMode.SOFTWARE -> "SW"
+                                }
+                            },
+                            onSelect = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.setDecoderMode(it)
+                            }
+                        )
+                    }
+
+                    RowDivider()
+
+                    // Opt-in Experimental GPU-Next Renderer (OFF by default — vo=gpu is rock-solid)
                     PlaybackToggleRow(
-                        title = "Hardware acceleration",
-                        subtitle = "GPU decode for 4K & HEVC · Restart required",
-                        checked = hwEnabled,
+                        title = "Experimental GPU-Next Renderer",
+                        subtitle = "Switches from stable vo=gpu to vo=gpu-next. Keep OFF if frames freeze or stutter on Adreno/MediaTek.",
+                        checked = settings.experimentalGpuNextEnabled,
                         onCheckedChange = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.setHardwareAcceleration(it)
+                            viewModel.setExperimentalGpuNextEnabled(it)
                         }
                     )
                 }

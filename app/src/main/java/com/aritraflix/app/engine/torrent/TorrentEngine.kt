@@ -53,7 +53,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class TorrentEngine @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val trackerListManager: TrackerListManager
 ) {
     private data class EngineConfigKey(
         val profile: TorrentProfile,
@@ -142,6 +143,7 @@ class TorrentEngine @Inject constructor(
         backgroundIdleShutdownJob?.cancel()
         backgroundIdleShutdownJob = null
         scope.launch {
+            runCatching { trackerListManager.refreshIfStale() }
             mutex.withLock {
                 val e = engine
                 val s = activeStream
@@ -160,7 +162,8 @@ class TorrentEngine @Inject constructor(
         torrentProfile: TorrentProfile = TorrentProfile.FAST
     ) = withContext(Dispatchers.IO) {
         val myGen = requestId ?: generationCounter.incrementAndGet()
-        val magnet = buildMagnetUri(source) ?: run {
+        val liveTrackers = trackerListManager.getActiveTrackers()
+        val magnet = buildMagnetUri(source, extraTrackers = liveTrackers) ?: run {
             publishIfCurrent(myGen) {
                 TorrentStats(
                     requestId = myGen,
@@ -534,7 +537,9 @@ class TorrentEngine @Inject constructor(
         private const val STATS_POLL_BUFFERING_MS = 500L
         private const val STATS_POLL_ACTIVE_MS = 1_000L
         private const val BACKGROUND_IDLE_SHUTDOWN_MS = 60_000L
+        private const val MAX_MAGNET_BYTES = 15_000
         private val btihRegex = Regex("""btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})""", RegexOption.IGNORE_CASE)
+        private val trParamRegex = Regex("""[?&]tr=([^&]+)""", RegexOption.IGNORE_CASE)
 
         fun extractCanonicalHexHash(source: StreamSource): String? {
             val fromHash = FormatUtils.normalizeInfoHashToHex(source.infoHash)
@@ -546,17 +551,42 @@ class TorrentEngine @Inject constructor(
             return fromMagnet
         }
 
-        fun buildMagnetUri(source: StreamSource): String? {
+        fun extractMagnetTrackers(magnetUri: String?): List<String> {
+            if (magnetUri.isNullOrBlank()) return emptyList()
+            return trParamRegex.findAll(magnetUri).mapNotNull { match ->
+                runCatching {
+                    java.net.URLDecoder.decode(match.groupValues[1], StandardCharsets.UTF_8.name()).trim()
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+            }.toList()
+        }
+
+        fun buildMagnetUri(
+            source: StreamSource,
+            extraTrackers: List<String> = emptyList()
+        ): String? {
             val hexHash = extractCanonicalHexHash(source) ?: return null
             val dn = URLEncoder.encode(source.title.ifBlank { "AritraFlix" }, StandardCharsets.UTF_8.name())
-            val trackers = (Constants.DEFAULT_TRACKERS + source.trackers)
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-            val trackerParams = trackers.joinToString("") { tracker ->
-                "&tr=${URLEncoder.encode(tracker, StandardCharsets.UTF_8.name())}"
+            val base = "magnet:?xt=urn:btih:$hexHash&dn=$dn"
+            val seen = LinkedHashSet<String>()
+            val merged = buildList {
+                // Prioritize source trackers, then existing magnet &tr= entries, then live domain+IP trackers, then fallbacks.
+                (source.trackers + extractMagnetTrackers(source.magnetUri) + extraTrackers + Constants.DEFAULT_TRACKERS).forEach { raw ->
+                    val clean = raw.trim()
+                    if (clean.isEmpty()) return@forEach
+                    val lower = clean.lowercase()
+                    if (seen.add(lower)) add(clean)
+                }
             }
-            return "magnet:?xt=urn:btih:$hexHash&dn=$dn$trackerParams"
+            val sb = StringBuilder(base)
+            var currentBytes = base.toByteArray(StandardCharsets.UTF_8).size
+            for (tracker in merged) {
+                val param = "&tr=${URLEncoder.encode(tracker, StandardCharsets.UTF_8.name())}"
+                val paramBytes = param.toByteArray(StandardCharsets.UTF_8).size
+                if (currentBytes + paramBytes > MAX_MAGNET_BYTES) break
+                sb.append(param)
+                currentBytes += paramBytes
+            }
+            return sb.toString()
         }
     }
 }

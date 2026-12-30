@@ -768,6 +768,47 @@ fun SettingsScreen(
                             Text("Clear Cache", color = Color.White)
                         }
                     }
+
+                    Spacer(Modifier.height(10.dp))
+                    val trackerSt by viewModel.trackerStatus.collectAsStateWithLifecycle()
+                    val updatedLabel = remember(trackerSt.lastUpdatedAtMs) {
+                        if (trackerSt.lastUpdatedAtMs <= 0L) {
+                            "Built-in verified defaults"
+                        } else {
+                            val ageMins = ((System.currentTimeMillis() - trackerSt.lastUpdatedAtMs) / 60_000L).coerceAtLeast(0L)
+                            when {
+                                ageMins < 1L -> "Updated just now"
+                                ageMins < 60L -> "Updated ${ageMins}m ago"
+                                else -> "Updated ${ageMins / 60L}h ago"
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Public trackers (ngosang/trackerslist)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(
+                                "${trackerSt.totalCount} active (${trackerSt.domainCount} domain · ${trackerSt.ipCount} IP) · $updatedLabel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NetflixTextSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.refreshTrackers()
+                            },
+                            enabled = !trackerSt.isRefreshing,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, NetflixDivider)
+                        ) {
+                            Text(
+                                if (trackerSt.isRefreshing) "Updating…" else "Refresh Trackers",
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 

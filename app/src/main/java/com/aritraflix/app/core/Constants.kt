@@ -56,21 +56,27 @@ object Constants {
         "router.bittorrent.com:6881",
         "router.utorrent.com:6881",
         "dht.transmissionbt.com:6881",
-        "dht.libtorrent.org:25401"
+        "dht.aelitis.com:6881"
     )
 
-    /** Fast public BitTorrent trackers appended to magnets/infoHashes so peer discovery does not stall on cold DHT. */
+    /** Verified fallback public BitTorrent trackers from ngosang/trackerslist for instant cold-start peer discovery. */
     val DEFAULT_TRACKERS = listOf(
         "udp://tracker.opentrackr.org:1337/announce",
-        "udp://open.demonii.com:1337/announce",
         "udp://open.stealth.si:80/announce",
         "udp://tracker.torrent.eu.org:451/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://open.tracker.cl:1337/announce",
         "udp://exodus.desync.com:6969/announce",
-        "udp://explodie.org:6969/announce",
-        "udp://tracker.tiny-vps.com:6969/announce",
-        "udp://tracker.dler.org:6969/announce",
-        "udp://zer0day.ch:1337/announce",
         "udp://tracker.qu.ax:6969/announce",
-        "http://tracker.renfei.net:8080/announce"
+        "udp://tracker.theoks.net:6969/announce",
+        "udp://tracker.startwork.cv:1337/announce",
+        "udp://tracker.corpscorp.online:80/announce",
+        "udp://tracker.bittor.pw:1337/announce",
+        "http://tracker2.dler.org:80/announce",
+        "http://tracker.dler.com:6969/announce",
+        "http://tracker.dler.org:6969/announce",
+        "udp://tracker-udp.gbitt.info:80/announce",
+        "udp://explodie.org:6969/announce",
+        "https://tracker.aburaya.live:443/announce"
     )
 }

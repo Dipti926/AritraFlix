@@ -171,7 +171,7 @@ vec3 customEffect(vec2 uv) {
     vec3 c = pick(uv);
     float y = luma(c);
     float shadowMask = pow(clamp(1.0 - y, 0.0, 1.0), 1.6);
-    vec3 lifted = pow(max(c, vec3(0.0)), vec3(0.68));
+    vec3 lifted = pow(max(c, vec3(0.0001)), vec3(0.68));
     return clamp(mix(c, lifted, shadowMask * 0.72), 0.0, 1.0);
 }"""
         VideoPicturePreset.WARM_COLORS -> """
@@ -259,7 +259,7 @@ vec3 customEffect(vec2 uv) {
         VideoPicturePreset.NIGHT_VISION -> """
 vec3 customEffect(vec2 uv) {
     vec3 c = pick(uv);
-    float y = clamp(pow(luma(c), 0.72) * 1.35, 0.0, 1.0);
+    float y = clamp(pow(max(luma(c), 0.0001), 0.72) * 1.35, 0.0, 1.0);
     float grain = (hash21(uv * uResolution + uTime * 31.0) - 0.5) * 0.12;
     float vig = 1.0 - smoothstep(0.65, 1.35, length(centered(uv)));
     return clamp(vec3(y * 0.22, y * 1.0, y * 0.30) * (1.0 + grain) * mix(0.45, 1.0, vig), 0.0, 1.0);

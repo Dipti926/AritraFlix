@@ -2,6 +2,31 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.3] - 2026-12-30
+
+Stabilizes **`libmpv` video playback** (eliminating first-frame freezes, black screens, and seek stalls with automatic watchdog recovery) and dramatically accelerates **P2P torrent swarm discovery** with daily-updated **`ngosang/trackerslist` domain + IP-based public trackers**.
+
+### Fixed
+- **mpv First-Frame Freeze, Black Screen & Stutter (`MpvOptionsBuilder`, `MpvPlayerController`, `PlayerScreen`):**
+  - Switched default hardware decoding back to safe compatible mode **`hwdec=mediacodec-copy`** (`HW (Compatible / mediacodec-copy)`), with a clean 3-way decoder selector: **`HW`** (`mediacodec-copy`), **`HW+`** (`mediacodec,mediacodec-copy` zero-copy), and **`SW`** (`no`).
+  - Kept **`vo=gpu`** + **`gpu-context=android`** + **`opengl-es=yes`** as the stable default renderer and moved `vo=gpu-next` to an opt-in **`Experimental GPU-Next Renderer`** toggle in **Settings → Player** (OFF by default).
+  - Enforced **`ao=audiotrack,opensles`** with `sanitizeAudioOutput()` automatically stripping any saved `aaudio` preference (preventing the upstream `aaudio` frame-freeze bug).
+  - Initialized **`audio-spdif`** strictly empty (`""`) until `AudiophileAudioEngine` confirms HDMI/AVR output with no wired IEM, USB DAC, or Bluetooth headphones connected, eliminating audio-clock stalls on frame 1.
+  - Added seek/sync hardening options: `force-window=yes`, `keep-open=no`, `hr-seek=yes`, `hr-seek-framedrop=yes`, `demuxer-lavf-o=fflags=+genpts`, `initial-audio-sync=yes`, `cache-pause-wait=1`, `target-contrast=inf`, and removed forced `display-fps-override`.
+  - Explicitly sets `pause=false` after `MPV_EVENT_FILE_LOADED` (when not user-paused) and restores `force-window=yes`, `vo`, and `vid=auto` on `surfaceCreated()` so returning from background never leaves a black screen.
+  - Added a **2.5s Playback Stall Watchdog** that automatically steps down `mediacodec` → `mediacodec-copy` → `no` and refreshes `vo=gpu` if `time-pos` fails to advance while unpaused and not buffering.
+- **GLSL Shader Safety (`MpvShaderGenerator`, `MpvPlayerController`):**
+  - Guarded `pow()` bases in `BRIGHTEN_DARK_SCENES` and `NIGHT_VISION` (`max(..., 0.0001)`) for strict GLES 3.0 compliance and added thread-safe automatic `glsl-shaders` clearing if `mpv` logs any shader/hook compile error.
+
+### Added / Improved
+- **Auto-Updated Public BitTorrent Tracker Manager (`TrackerListManager`, `TorrentEngine`, `SettingsScreen`):**
+  - Fetches both **`ngosang/trackerslist` domain (`trackers_best.txt`)** and **IP-based (`trackers_best_ip.txt`)** tracker lists (with jsDelivr mirror fallbacks) at most once every 24 hours in the foreground (zero background battery drain), persisted locally in `SharedPreferences`.
+  - Interleaves domain + IP trackers (bypassing ISP DNS blocks), preserves existing magnet `&tr=` entries and add-on trackers, deduplicates everything, and bundles **17 verified fallback trackers** plus `dht.aelitis.com:6881` so cold starts connect immediately.
+  - Strictly caps merged magnet URIs at **`15,000` UTF-8 bytes** to stay under **Nuvio Engine `v0.1.9`**'s `16 KiB` limit.
+  - Added a **`Public trackers (ngosang/trackerslist)`** status row (live domain/IP count + last-updated time) and **`Refresh Trackers`** button in **Settings → Torrent / Cache**.
+  - *Note:* AritraFlix retains **Nuvio Engine `v0.1.9`** (with C++20 playback-aware piece scheduling, warm DHT state, and HTTP `206` range streaming) instead of `libtorrent4j` to preserve Android 15/16 Scudo/FUSE stability.
+- **Tests & Docs:** Updated `MpvAudioAndOptionsTest`, added `TrackerListManagerTest`, bumped `versionCode` to `38`, `versionName` to `2.0.3`, and updated `PROGRESS.md`, `PROJECT.md`, `README.md`, and `docs/index.html`.
+
 ## [v2.0.2] - 2026-12-30
 
 Hotfix fixing **P2P `"torrent metadata not ready"` stream failures**, **black-screen video playback** introduced in `v2.0.1`, and adding live **Video Renderer (`GPU` / `GPU-Next`)** switching inside the player.

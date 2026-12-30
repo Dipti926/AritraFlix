@@ -74,18 +74,24 @@ object MpvOptionsBuilder {
         }
     }
 
+    fun sanitizeAudioOutput(raw: String?): String {
+        val clean = raw?.trim()?.lowercase().orEmpty()
+        return if (clean.isEmpty() || clean.contains("aaudio")) "audiotrack,opensles" else clean
+    }
+
     fun resolveAudioOutput(
         audioDecoderMode: AudioDecoderMode,
         manufacturer: String = ""
     ): String {
-        // Never use aaudio on libmpv 0.5.1 (broken ao_aaudio reset/pause freezes video on frame 0).
+        // Never use aaudio on Android libmpv (upstream ao_aaudio bug freezes video on frame 1 or after seek).
         if (manufacturer.equals("samsung", ignoreCase = true) || audioDecoderMode == AudioDecoderMode.SYSTEM) {
             return "audiotrack"
         }
-        return when (audioDecoderMode) {
+        val candidate = when (audioDecoderMode) {
             AudioDecoderMode.FFMPEG, AudioDecoderMode.AUTO -> "audiotrack,opensles"
             AudioDecoderMode.SYSTEM -> "audiotrack"
         }
+        return sanitizeAudioOutput(candidate)
     }
 
     fun resolveHwdec(
@@ -99,7 +105,9 @@ object MpvOptionsBuilder {
             model.startsWith("Pixel 11", ignoreCase = true)
         if (isPixel11) return "mediacodec-copy"
         return when (decoderMode) {
-            DecoderMode.AUTO -> "mediacodec,mediacodec-copy"
+            // Safe default: mediacodec-copy avoids Adreno/MediaTek surface-reuse deadlocks and frame-1 freezes.
+            DecoderMode.AUTO -> "mediacodec-copy"
+            // Opt-in HW+ zero-copy with automatic fallback to mediacodec-copy.
             DecoderMode.HARDWARE -> "mediacodec,mediacodec-copy"
             DecoderMode.SOFTWARE -> "no"
         }
@@ -169,9 +177,10 @@ object MpvOptionsBuilder {
         hdrMode: HdrHandlingMode = HdrHandlingMode.AUTO,
         displaySupportsHdr: Boolean = false,
         bitPerfectMode: Boolean = true,
+        experimentalGpuNext: Boolean = false,
         manufacturer: String = "",
         model: String = "",
-        displayRefreshRate: Float = 0f
+        @Suppress("UNUSED_PARAMETER") displayRefreshRate: Float = 0f
     ): Map<String, String> {
         val (maxBytesMb, maxBackBytesMb) = resolveCacheSizeMb(bufferSizeMb, isLoopbackStream)
         val opts = linkedMapOf(
@@ -183,21 +192,27 @@ object MpvOptionsBuilder {
             "linear-downscaling" to "no",
             "sigmoid-upscaling" to "no",
             "framedrop" to "vo",
-            "vo" to "gpu",
+            "vo" to if (experimentalGpuNext) "gpu-next" else "gpu",
             "gpu-context" to "android",
             "opengl-es" to "yes",
+            "target-contrast" to "inf",
             "ao" to resolveAudioOutput(audioDecoderMode, manufacturer),
             "hwdec" to resolveHwdec(decoderMode, manufacturer, model),
             "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
             "tls-verify" to "no",
             "cache" to "yes",
             "cache-pause-initial" to "yes",
+            "cache-pause-wait" to "1",
             "demuxer-max-bytes" to "${maxBytesMb}MiB",
             "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
-            "force-window" to "no",
+            "demuxer-lavf-o" to "fflags=+genpts",
+            "hr-seek" to "yes",
+            "hr-seek-framedrop" to "yes",
+            "initial-audio-sync" to "yes",
+            "force-window" to "yes",
             "idle" to "yes",
             "video-sync" to "audio",
-            "keep-open" to "always",
+            "keep-open" to "no",
             "save-position-on-quit" to "no",
             "ytdl" to "no",
             "audio-set-media-role" to "yes",
@@ -210,12 +225,8 @@ object MpvOptionsBuilder {
             "sub-shadow-offset" to "0",
             "sub-back-color" to "#00000000"
         )
-        if (displayRefreshRate.isFinite() && displayRefreshRate in 20f..240f) {
-            opts["display-fps-override"] = String.format(java.util.Locale.US, "%.2f", displayRefreshRate)
-        }
-        if (audioPassthrough) {
-            opts["audio-spdif"] = "ac3,eac3,dts,dts-hd,truehd"
-        }
+        // Only apply audio-spdif when caller explicitly confirmed safe HDMI/external passthrough.
+        opts["audio-spdif"] = if (audioPassthrough) "ac3,eac3,dts,dts-hd,truehd" else ""
         val cleanAudio = preferredAudioLanguage.trim().lowercase()
         if (cleanAudio.isNotBlank() && cleanAudio != "auto") {
             opts["alang"] = cleanAudio

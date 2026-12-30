@@ -105,7 +105,8 @@ class MpvPlayerController(
     private val preferredSubtitleLanguage: String = "en",
     initialIemStereoMode: IemStereoMode = IemStereoMode.PURE_STEREO,
     initialBitPerfectMode: Boolean = true,
-    initialAllowVolumeBoost: Boolean = false
+    initialAllowVolumeBoost: Boolean = false,
+    initialExperimentalGpuNext: Boolean = false
 ) : MPVLib.EventObserver, MPVLib.LogObserver, AudioManager.OnAudioFocusChangeListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -128,7 +129,7 @@ class MpvPlayerController(
     private var hasPendingMediaLoad = false
 
     @Volatile
-    private var activeVideoOutput = "gpu"
+    private var activeVideoOutput = if (initialExperimentalGpuNext) "gpu-next" else "gpu"
 
     private var voDisabledForDetach = false
 
@@ -160,6 +161,10 @@ class MpvPlayerController(
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var usingHardwareNow = true
     private var hasAttemptedAutoSwFallback = false
+    private var activeHwdecMode = "mediacodec-copy"
+    private var watchdogGeneration = 0
+    private var watchdogLastPosMs = -1L
+    private var watchdogRunnable: Runnable? = null
     private var sawFileLoaded = false
     private var sawEofReached = false
     private var mediaTitleHint: String? = null
@@ -182,8 +187,9 @@ class MpvPlayerController(
     private var iemStereoMode = initialIemStereoMode
     private var bitPerfectMode = initialBitPerfectMode
     private var allowVolumeBoost = initialAllowVolumeBoost
-    private var effectivePassthrough = audioPassthrough
-    private var lastAppliedPassthrough = audioPassthrough
+    // Strictly empty audio-spdif until AudiophileAudioEngine confirms safe HDMI/AVR output (no IEM/USB/BT).
+    private var effectivePassthrough = false
+    private var lastAppliedPassthrough = false
     private var lastAppliedMpvVolume = 100
     private var videoScaleMode = initialVideoScaleMode
     private var hdrHandlingMode = initialHdrMode
@@ -202,7 +208,8 @@ class MpvPlayerController(
             subtitleDelayMs = subtitleStyle.delayMs,
             audioAmplificationDb = audioAmplificationDb,
             nightMode = nightMode,
-            videoScaleMode = videoScaleMode
+            videoScaleMode = videoScaleMode,
+            activeVideoOutput = activeVideoOutput
         )
     )
     val state: StateFlow<PlayerRuntimeState> = _state.asStateFlow()
@@ -222,6 +229,8 @@ class MpvPlayerController(
             val initialH = surfaceHeight
             val vo = activeVideoOutput
             val willLoadNow = hasPendingMediaLoad && currentUrl != null
+            val refreshPausedFrame = sawFileLoaded && userPaused && voDisabledForDetach
+            val refreshPosSec = lastKnownPositionMs / 1000.0
             callQueue.post("attachSurface") {
                 withMpv {
                     if (isSurfaceAttachedOnMpvThread) {
@@ -234,10 +243,12 @@ class MpvPlayerController(
                         if (initialW > 1 && initialH > 1) {
                             MPVLib.setPropertyString("android-surface-size", "${initialW}x$initialH")
                         }
-                        MPVLib.setOptionString("force-window", "yes")
-                        if (voDisabledForDetach || !willLoadNow) {
-                            MPVLib.setPropertyString("vo", vo)
-                            voDisabledForDetach = false
+                        MPVLib.setPropertyString("force-window", "yes")
+                        MPVLib.setPropertyString("vo", vo)
+                        MPVLib.setPropertyString("vid", "auto")
+                        voDisabledForDetach = false
+                        if (refreshPausedFrame) {
+                            MPVLib.command(arrayOf("seek", String.format(java.util.Locale.US, "%.3f", refreshPosSec), "absolute+keyframes"))
                         }
                     }
                 }
@@ -338,6 +349,7 @@ class MpvPlayerController(
                     hdrMode = hdrHandlingMode,
                     displaySupportsHdr = displaySupportsHdr,
                     bitPerfectMode = bitPerfectMode,
+                    experimentalGpuNext = (activeVideoOutput == "gpu-next"),
                     manufacturer = Build.MANUFACTURER.orEmpty(),
                     model = Build.MODEL.orEmpty(),
                     displayRefreshRate = readDisplayRefreshRate()
@@ -588,6 +600,8 @@ class MpvPlayerController(
         } else {
             "no"
         }
+        activeHwdecMode = hwdec
+        stopStallWatchdog()
         val (ua, ref, extraHeaders) = MpvOptionsBuilder.formatHttpHeaderFields(currentHeaders)
 
         callQueue.post("loadMedia") {
@@ -595,6 +609,7 @@ class MpvPlayerController(
             MPVLib.setPropertyString("demuxer-max-bytes", "${maxMb}MiB")
             MPVLib.setPropertyString("demuxer-max-back-bytes", "${backMb}MiB")
             MPVLib.setPropertyString("hwdec", hwdec)
+            MPVLib.setPropertyString("vid", "auto")
             MPVLib.setPropertyString("user-agent", ua ?: "AritraFlix/${BuildConfig.VERSION_NAME}")
             MPVLib.setPropertyString("referrer", ref.orEmpty())
             MPVLib.setPropertyString("http-header-fields", extraHeaders.orEmpty())
@@ -625,6 +640,10 @@ class MpvPlayerController(
             MPVLib.setPropertyInt("brightness", if (bypassOriginal) 0 else b)
             MPVLib.setPropertyInt("contrast", if (bypassOriginal) 0 else c)
             MPVLib.setPropertyInt("saturation", if (bypassOriginal) 0 else s)
+
+            if (pictureConfig.preset == VideoPicturePreset.OFF || bypassOriginal) {
+                MPVLib.setPropertyString("glsl-shaders", "")
+            }
 
             MPVLib.command(arrayOf("loadfile", url, "replace"))
             MPVLib.setPropertyBoolean("pause", false)
@@ -789,6 +808,7 @@ class MpvPlayerController(
         usingHardwareNow = mode != DecoderMode.SOFTWARE
         hasAttemptedAutoSwFallback = false
         val hwdec = MpvOptionsBuilder.resolveHwdec(mode, Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty())
+        activeHwdecMode = hwdec
         callQueue.post("hwdec") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString("hwdec", hwdec)
         }
@@ -802,6 +822,7 @@ class MpvPlayerController(
     fun switchVideoOutput(vo: String) {
         if (isReleased) return
         val normalized = if (vo == "gpu-next") "gpu-next" else "gpu"
+        if (normalized == activeVideoOutput && !voDisabledForDetach) return
         activeVideoOutput = normalized
         callQueue.post("switchVo") {
             withMpv {
@@ -1056,6 +1077,7 @@ class MpvPlayerController(
     fun pause() {
         if (isReleased) return
         userPaused = true
+        stopStallWatchdog()
         callQueue.post("pause") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyBoolean("pause", true)
         }
@@ -1069,6 +1091,9 @@ class MpvPlayerController(
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyBoolean("pause", false)
         }
         _state.value = _state.value.copy(isPlaying = true, hasEnded = false)
+        if (sawFileLoaded) {
+            scheduleStallWatchdog()
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -1131,8 +1156,30 @@ class MpvPlayerController(
         val msg = text.trim()
         if (msg.isEmpty()) return
         when {
-            level <= MPVLib.MPV_LOG_LEVEL_ERROR && level > MPVLib.MPV_LOG_LEVEL_NONE ->
+            level <= MPVLib.MPV_LOG_LEVEL_ERROR && level > MPVLib.MPV_LOG_LEVEL_NONE -> {
                 Log.e("AritraMpv", "[$prefix] $msg")
+                val lowerPrefix = prefix.lowercase()
+                val lowerMsg = msg.lowercase()
+                val isShaderError = (lowerPrefix.contains("vo") || lowerPrefix.contains("glsl") ||
+                    lowerPrefix.contains("shader") || lowerPrefix.contains("libplacebo")) &&
+                    (lowerMsg.contains("shader") || lowerMsg.contains("glsl") ||
+                        lowerMsg.contains("hook") || lowerMsg.contains("compile"))
+                if (isShaderError && !isReleased && mpvReady) {
+                    mainHandler.post {
+                        if (lastShaderFilePath != null && !isReleased && mpvReady && activeMpvOwner === this) {
+                            Log.w(TAG, "Shader error detected; reverting glsl-shaders to keep video visible.")
+                            lastShaderFilePath = null
+                            lastShaderCacheKey = "OFF"
+                            callQueue.post("revertShader") {
+                                if (!isReleased && mpvReady && activeMpvOwner === this) {
+                                    runCatching { MPVLib.command(arrayOf("change-list", "glsl-shaders", "clr", "")) }
+                                    runCatching { MPVLib.setPropertyString("glsl-shaders", "") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             level == MPVLib.MPV_LOG_LEVEL_WARN ->
                 Log.w("AritraMpv", "[$prefix] $msg")
         }
@@ -1147,16 +1194,26 @@ class MpvPlayerController(
                 MPVLib.MPV_EVENT_START_FILE -> {
                     sawFileLoaded = false
                     sawEofReached = false
+                    stopStallWatchdog()
                 }
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
                     sawFileLoaded = true
                     _state.value = _state.value.copy(isBuffering = false, errorMessage = null)
                     callQueue.post("resetStart") {
-                        withMpv { MPVLib.setPropertyString("start", "none") }
+                        withMpv {
+                            MPVLib.setPropertyString("start", "none")
+                            if (!userPaused) {
+                                MPVLib.setPropertyBoolean("pause", false)
+                            }
+                        }
                     }
                     applyScaleModeNow()
+                    if (!userPaused) {
+                        scheduleStallWatchdog()
+                    }
                 }
                 MPVLib.MPV_EVENT_END_FILE -> {
+                    stopStallWatchdog()
                     val durationMs = _state.value.durationMs
                     val nearEnd = durationMs > 0L && lastKnownPositionMs >= durationMs - 2_500L
                     if (sawEofReached || nearEnd) {
@@ -1186,6 +1243,9 @@ class MpvPlayerController(
                         callQueue.post("ensurePlaying") {
                             withMpv { MPVLib.setPropertyBoolean("pause", false) }
                         }
+                        if (sawFileLoaded) {
+                            scheduleStallWatchdog()
+                        }
                     }
                 }
                 else -> Unit
@@ -1197,10 +1257,21 @@ class MpvPlayerController(
         mainHandler.post {
             if (isReleased || activeMpvOwner !== this) return@post
             when (property) {
-                "pause" -> _state.value = _state.value.copy(isPlaying = !value)
-                "paused-for-cache" -> _state.value = _state.value.copy(isBuffering = value)
+                "pause" -> {
+                    _state.value = _state.value.copy(isPlaying = !value)
+                    if (value) stopStallWatchdog()
+                }
+                "paused-for-cache" -> {
+                    _state.value = _state.value.copy(isBuffering = value)
+                    if (value) {
+                        stopStallWatchdog()
+                    } else if (sawFileLoaded && !userPaused) {
+                        scheduleStallWatchdog()
+                    }
+                }
                 "eof-reached" -> if (value) {
                     sawEofReached = true
+                    stopStallWatchdog()
                     _state.value = _state.value.copy(isPlaying = false, hasEnded = true)
                 }
             }
@@ -1350,6 +1421,70 @@ class MpvPlayerController(
         }
     }
 
+    private fun stopStallWatchdog() {
+        watchdogGeneration += 1
+        watchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        watchdogRunnable = null
+    }
+
+    private fun scheduleStallWatchdog() {
+        if (isReleased || !mpvReady || !sawFileLoaded || userPaused) return
+        if (!_state.value.activeDecoderIsHardware && activeHwdecMode == "no") return
+        stopStallWatchdog()
+        val myGen = watchdogGeneration
+        val startPosMs = lastKnownPositionMs
+        watchdogLastPosMs = startPosMs
+        val runnable = Runnable {
+            if (myGen != watchdogGeneration || isReleased || !mpvReady || activeMpvOwner !== this) return@Runnable
+            if (!sawFileLoaded || userPaused || _state.value.isBuffering || _state.value.durationMs <= 0L) return@Runnable
+            val currentPosMs = lastKnownPositionMs
+            if (abs(currentPosMs - startPosMs) >= 100L) {
+                watchdogLastPosMs = currentPosMs
+                return@Runnable
+            }
+            if (!_state.value.activeDecoderIsHardware && activeHwdecMode == "no") return@Runnable
+
+            when {
+                activeHwdecMode.contains("mediacodec,") -> {
+                    Log.w(TAG, "Watchdog: time-pos stalled at ${currentPosMs}ms on $activeHwdecMode; stepping down to mediacodec-copy")
+                    activeHwdecMode = "mediacodec-copy"
+                    usingHardwareNow = true
+                    callQueue.post("watchdogCopyFallback") {
+                        if (!isReleased && mpvReady && activeMpvOwner === this) {
+                            runCatching { MPVLib.setPropertyString("hwdec", "mediacodec-copy") }
+                            runCatching { MPVLib.setPropertyString("vo", "gpu") }
+                            runCatching { MPVLib.setPropertyBoolean("pause", false) }
+                        }
+                    }
+                    activeVideoOutput = "gpu"
+                    _state.value = _state.value.copy(activeVideoOutput = "gpu", activeDecoderIsHardware = true)
+                    scheduleStallWatchdog()
+                }
+                activeHwdecMode != "no" -> {
+                    Log.w(TAG, "Watchdog: time-pos stalled at ${currentPosMs}ms on $activeHwdecMode; falling back to software (hwdec=no)")
+                    activeHwdecMode = "no"
+                    usingHardwareNow = false
+                    hasAttemptedAutoSwFallback = true
+                    callQueue.post("watchdogSwFallback") {
+                        if (!isReleased && mpvReady && activeMpvOwner === this) {
+                            runCatching { MPVLib.setPropertyString("hwdec", "no") }
+                            runCatching { MPVLib.setPropertyString("vo", "gpu") }
+                            runCatching { MPVLib.setPropertyBoolean("pause", false) }
+                        }
+                    }
+                    activeVideoOutput = "gpu"
+                    _state.value = _state.value.copy(
+                        activeVideoOutput = "gpu",
+                        activeDecoderIsHardware = false,
+                        fellBackToSoftware = true
+                    )
+                }
+            }
+        }
+        watchdogRunnable = runnable
+        mainHandler.postDelayed(runnable, STALL_WATCHDOG_TIMEOUT_MS)
+    }
+
     private fun postError(message: String) {
         mainHandler.post {
             _state.value = _state.value.copy(
@@ -1363,6 +1498,7 @@ class MpvPlayerController(
     fun release() {
         if (isReleased) return
         isReleased = true
+        stopStallWatchdog()
         val wasReady = mpvReady
         mpvReady = false
         mainHandler.removeCallbacksAndMessages(null)
@@ -1389,6 +1525,7 @@ class MpvPlayerController(
     }
 
     companion object {
+        private const val STALL_WATCHDOG_TIMEOUT_MS = 2_500L
         private val mpvLifecycleLock = Any()
 
         @Volatile
