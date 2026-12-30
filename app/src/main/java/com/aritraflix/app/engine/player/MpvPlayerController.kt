@@ -4,8 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -87,8 +85,9 @@ data class PlayerRuntimeState(
  * - Uses native `vo=gpu` (live-switchable to `gpu-next`) + `audiotrack,opensles` on a `SurfaceView`
  *   for smooth playback, HDR tone-mapping, native `//!HOOK MAIN` GLSL shaders (never distorting
  *   subtitles), and `Surface.setFrameRate` matching.
- * - Lazily attaches Android hardware DSP (`Equalizer` and `LoudnessEnhancer`) to mpv's
- *   `audiotrack-session-id` only when Night Mode, IEM voicing, or positive boost are enabled.
+ * - Runs real-time audio DSP (`Rich Cinema IEM`, `Binaural Spatial`, `Night Mode` dialogue boost,
+ *   soft `alimiter`, and `40%..200%` volume) natively via `mpv` `lavfi` filters so USB-C DACs,
+ *   wired IEMs, Bluetooth, and speakers all receive genuine processing (and `af=""` in Pure Stereo).
  */
 class MpvPlayerController(
     private val context: Context,
@@ -162,11 +161,13 @@ class MpvPlayerController(
     private var surfaceHeight = 1
     private var lastAppliedFps = 0f
 
-    private var audioSessionId: Int = AudioManager.ERROR
     private var audioFocusRequest: AudioFocusRequest? = null
-    private var equalizer: Equalizer? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var wasPlayingBeforeFocusLoss = false
+    @Volatile
+    private var lastAppliedAudioFilter: String = ""
+    private var lastAppliedBrightness: Int = 0
+    private var lastAppliedContrast: Int = 0
+    private var lastAppliedSaturation: Int = 0
 
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -393,12 +394,6 @@ class MpvPlayerController(
                 )
                 observed.forEach { (name, fmt) -> MPVLib.observeProperty(name, fmt) }
 
-                audioSessionId = runCatching { audioManager.generateAudioSessionId() }
-                    .getOrDefault(AudioManager.ERROR)
-                if (audioSessionId != AudioManager.ERROR) {
-                    MPVLib.setPropertyInt("audiotrack-session-id", audioSessionId)
-                }
-
                 requestAudioFocus()
                 activeMpvOwner = this
                 mpvInitializedGlobally = true
@@ -472,21 +467,6 @@ class MpvPlayerController(
             </fontconfig>
         """.trimIndent()
         runCatching { configFile.writeText(xml) }
-    }
-
-    private fun releaseEqualizer() {
-        runCatching { equalizer?.release() }
-        equalizer = null
-    }
-
-    private fun releaseLoudnessEnhancer() {
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
-    }
-
-    private fun releaseAudioEffects() {
-        releaseEqualizer()
-        releaseLoudnessEnhancer()
     }
 
     private fun requestAudioFocus() {
@@ -693,16 +673,24 @@ class MpvPlayerController(
 
         applyGpuDumbModeNow()
 
-        val (b, c, s) = MpvOptionsBuilder.mapPictureSlidersToMpv(
+        val (rawB, rawC, rawS) = MpvOptionsBuilder.mapPictureSlidersToMpv(
             clamped.brightness,
             clamped.contrast,
             clamped.saturation
         )
-        callQueue.post("pictureSliders") {
-            if (isReleased || !mpvReady || activeMpvOwner !== this) return@post
-            MPVLib.setPropertyInt("brightness", if (bypassOriginal) 0 else b)
-            MPVLib.setPropertyInt("contrast", if (bypassOriginal) 0 else c)
-            MPVLib.setPropertyInt("saturation", if (bypassOriginal) 0 else s)
+        val effB = if (bypassOriginal) 0 else rawB
+        val effC = if (bypassOriginal) 0 else rawC
+        val effS = if (bypassOriginal) 0 else rawS
+        if (effB != lastAppliedBrightness || effC != lastAppliedContrast || effS != lastAppliedSaturation) {
+            lastAppliedBrightness = effB
+            lastAppliedContrast = effC
+            lastAppliedSaturation = effS
+            callQueue.post("pictureSliders") {
+                if (isReleased || !mpvReady || activeMpvOwner !== this) return@post
+                MPVLib.setPropertyInt("brightness", effB)
+                MPVLib.setPropertyInt("contrast", effC)
+                MPVLib.setPropertyInt("saturation", effS)
+            }
         }
 
         val shaderKeyChanged = prevBypass != bypassOriginal ||
@@ -735,9 +723,12 @@ class MpvPlayerController(
         if (shaderText == null) {
             val hadShader = lastShaderFilePath != null
             lastShaderFilePath = null
-            if (hadShader) {
+            if (hadShader || force) {
                 callQueue.post("clearShaders") {
-                    if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyString("glsl-shaders", "")
+                    if (!isReleased && mpvReady && activeMpvOwner === this) {
+                        runCatching { MPVLib.command(arrayOf("change-list", "glsl-shaders", "clr", "")) }
+                        runCatching { MPVLib.setPropertyString("glsl-shaders", "") }
+                    }
                 }
             }
             return
@@ -753,10 +744,16 @@ class MpvPlayerController(
                     file.writeText(shaderText)
                 }
                 lastShaderFilePath = file.absolutePath
-                MPVLib.setPropertyString("glsl-shaders", file.absolutePath)
+                // Ensure gpu-dumb-mode is OFF so //!HOOK MAIN runs immediately
+                if (activeVideoOutput == "gpu" && lastAppliedDumbMode != "no") {
+                    lastAppliedDumbMode = "no"
+                    MPVLib.setPropertyString("gpu-dumb-mode", "no")
+                }
+                MPVLib.command(arrayOf("change-list", "glsl-shaders", "set", file.absolutePath))
             }.onFailure {
                 Log.w(TAG, "Failed to apply mpv hook shader: ${it.message}")
-                MPVLib.setPropertyString("glsl-shaders", "")
+                runCatching { MPVLib.command(arrayOf("change-list", "glsl-shaders", "clr", "")) }
+                runCatching { MPVLib.setPropertyString("glsl-shaders", "") }
             }
         }
     }
@@ -979,69 +976,31 @@ class MpvPlayerController(
             bitPerfectMode = bitPerfectMode,
             allowVolumeBoost = allowVolumeBoost
         )
-        val combinedBands = MpvOptionsBuilder.computeCombinedBandGainsDb(mode, iemMode)
-        val needsEq = mode != NightMode.OFF || iemMode != IemStereoMode.PURE_STEREO
 
-        // 1. Lazily attach hardware DSP Equalizer only when Night Mode or IEM stereo voicing is active
-        if (!needsEq) {
-            releaseEqualizer()
-        } else if (audioSessionId != AudioManager.ERROR) {
-            val eq = equalizer ?: runCatching { Equalizer(0, audioSessionId) }
-                .onFailure { Log.w(TAG, "Equalizer init skipped: ${it.message}") }
-                .getOrNull()
-                ?.also { equalizer = it }
-            if (eq != null) {
-                runCatching {
-                    val range = eq.bandLevelRange
-                    val minMb = range[0].toInt()
-                    val maxMb = range[1].toInt()
-                    val bandCount = eq.numberOfBands.toInt()
-                    val isoFreqs = intArrayOf(60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000)
-                    for (band in 0 until bandCount) {
-                        val centerHz = eq.getCenterFreq(band.toShort()) / 1000
-                        var bestIdx = 0
-                        var bestDiff = Int.MAX_VALUE
-                        for (i in isoFreqs.indices) {
-                            val diff = abs(isoFreqs[i] - centerHz)
-                            if (diff < bestDiff) {
-                                bestDiff = diff
-                                bestIdx = i
-                            }
-                        }
-                        val gainMb = (combinedBands[bestIdx] * 100f).roundToInt().coerceIn(minMb, maxMb)
-                        eq.setBandLevel(band.toShort(), gainMb.toShort())
-                    }
-                    eq.enabled = true
-                }.onFailure {
-                    Log.w(TAG, "Equalizer update skipped: ${it.message}")
+        // Real native mpv FFmpeg DSP chain (works on USB-C DACs like Audiocular D07, wired IEMs, BT, speakers!)
+        // Returns "" (zero DSP bit-exact path) when PURE_STEREO + NightMode.OFF + effectiveAmpDb <= 0.
+        val audioFilter = MpvOptionsBuilder.buildAudioFilterChain(
+            nightMode = mode,
+            iemStereoMode = iemMode,
+            effectiveAmpDb = effectiveAmpDb
+        )
+        if (audioFilter != lastAppliedAudioFilter) {
+            lastAppliedAudioFilter = audioFilter
+            callQueue.post("setAudioFilter") {
+                if (!isReleased && mpvReady && activeMpvOwner === this) {
+                    runCatching { MPVLib.setPropertyString("af", audioFilter) }
                 }
             }
         }
 
-        // 2. Lazily attach LoudnessEnhancer only for positive boost (capped at 0 dB in Bit-Perfect mode)
-        var enhancerApplied = false
-        if (effectiveAmpDb <= 0) {
-            releaseLoudnessEnhancer()
-        } else if (audioSessionId != AudioManager.ERROR) {
-            val enhancer = loudnessEnhancer ?: runCatching { LoudnessEnhancer(audioSessionId) }
-                .onFailure { Log.w(TAG, "LoudnessEnhancer init skipped: ${it.message}") }
-                .getOrNull()
-                ?.also { loudnessEnhancer = it }
-            if (enhancer != null) {
-                runCatching {
-                    enhancer.setTargetGain(effectiveAmpDb * 100)
-                    enhancer.enabled = true
-                    enhancerApplied = true
-                }.onFailure {
-                    Log.w(TAG, "LoudnessEnhancer update skipped: ${it.message}")
-                }
-            }
-        }
-
-        val mpvVolume = when {
-            effectiveAmpDb < 0 -> MpvOptionsBuilder.computeVolumePercentForDb(effectiveAmpDb, bitPerfectMode, allowVolumeBoost)
-            effectiveAmpDb > 0 && !enhancerApplied -> MpvOptionsBuilder.computeMpvVolumeForAmpDb(effectiveAmpDb, bitPerfectMode, allowVolumeBoost)
-            else -> 100
+        // Direct mpv software volume (40%..200% when Boost 200% is ON or Bit-Perfect is OFF, capped at 100% otherwise).
+        // When Cinema IEM or Binaural EQ is active with no positive boost, add gentle -2 dB headroom to prevent clipping.
+        val baseMpvVolume = MpvOptionsBuilder.computeMpvVolumeForAmpDb(effectiveAmpDb, bitPerfectMode, allowVolumeBoost)
+        val eqHeadroomDb = if (effectiveAmpDb <= 0 && mode == NightMode.OFF && iemMode != IemStereoMode.PURE_STEREO) -2 else 0
+        val mpvVolume = if (eqHeadroomDb < 0) {
+            (baseMpvVolume * 0.80f).roundToInt().coerceIn(40, 200)
+        } else {
+            baseMpvVolume.coerceIn(40, 200)
         }
         if (mpvVolume != lastAppliedMpvVolume) {
             lastAppliedMpvVolume = mpvVolume
@@ -1209,6 +1168,17 @@ class MpvPlayerController(
                     lowerPrefix.contains("shader") || lowerPrefix.contains("libplacebo")) &&
                     (lowerMsg.contains("shader") || lowerMsg.contains("glsl") ||
                         lowerMsg.contains("hook") || lowerMsg.contains("compile"))
+                val isAudioFilterError = (lowerPrefix.contains("af") || lowerPrefix.contains("lavfi")) &&
+                    (lowerMsg.contains("error") || lowerMsg.contains("failed") || lowerMsg.contains("cannot") || lowerMsg.contains("invalid"))
+                if (isAudioFilterError && lastAppliedAudioFilter.isNotEmpty() && !isReleased && mpvReady) {
+                    Log.w(TAG, "Audio filter error detected; clearing af to keep audio playing.")
+                    lastAppliedAudioFilter = ""
+                    callQueue.post("revertAudioFilter") {
+                        if (!isReleased && mpvReady && activeMpvOwner === this) {
+                            runCatching { MPVLib.setPropertyString("af", "") }
+                        }
+                    }
+                }
                 if (isShaderError && !isReleased && mpvReady) {
                     mainHandler.post {
                         if (lastShaderFilePath != null && !isReleased && mpvReady && activeMpvOwner === this) {
@@ -1586,7 +1556,6 @@ class MpvPlayerController(
         mpvReady = false
         mainHandler.removeCallbacksAndMessages(null)
         abandonAudioFocus()
-        releaseAudioEffects()
         currentSurface = null
         hasValidSurface = false
         hasPendingMediaLoad = false

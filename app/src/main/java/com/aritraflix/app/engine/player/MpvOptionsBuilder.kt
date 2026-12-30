@@ -227,12 +227,19 @@ object MpvOptionsBuilder {
             "vd-lavc-dr" to "yes",
             "vd-lavc-threads" to "4",
             "ad-lavc-threads" to "2",
+            "msg-level" to "all=warn",
+            "osd-level" to "0",
+            "osc" to "no",
+            "load-scripts" to "no",
+            "sub-auto" to "no",
+            "audio-file-auto" to "no",
             "tls-verify" to "no",
             "cache" to "yes",
             "cache-pause-initial" to "yes",
             "cache-pause-wait" to "0",
             "demuxer-max-bytes" to "${maxBytesMb}MiB",
             "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
+            "demuxer-readahead-secs" to "10",
             "hr-seek" to "default",
             "hr-seek-framedrop" to "yes",
             "initial-audio-sync" to "yes",
@@ -246,6 +253,8 @@ object MpvOptionsBuilder {
             "volume-max" to "200",
             "ad-lavc-ac3drc" to "0",
             "replaygain" to "no",
+            "audio-normalize-downmix" to "no",
+            "audio-resample-filter-size" to "8",
             "audio-pitch-correction" to if (bitPerfectMode) "no" else "yes",
             "sub-scale-with-window" to "yes",
             "sub-use-margins" to "no",
@@ -577,12 +586,81 @@ object MpvOptionsBuilder {
         return (100.0 * 10.0.pow(effective / 20.0)).roundToInt().coerceIn(100, 200)
     }
 
+    /**
+     * Builds the real native `mpv` FFmpeg (`lavfi=[...]`) audio filter chain applied directly to
+     * decoded PCM samples before output — works identically on USB-C DACs (e.g., Audiocular D07),
+     * wired IEMs, Bluetooth, and speakers without relying on Android `AudioEffect` session IDs.
+     *
+     * Returns `""` (empty, zero-DSP pure bit-exact path) when `PURE_STEREO`, `NightMode.OFF`,
+     * and `effectiveAmpDb <= 0`.
+     */
+    fun buildAudioFilterChain(
+        nightMode: NightMode,
+        iemStereoMode: IemStereoMode,
+        effectiveAmpDb: Int
+    ): String {
+        val filters = mutableListOf<String>()
+
+        when (iemStereoMode) {
+            IemStereoMode.PURE_STEREO -> Unit
+            // Audiophile IEM cinema curve: tight sub-bass punch, clean lower mids, crisp vocals & airy treble
+            IemStereoMode.RICH_CINEMA_IEM -> {
+                filters.add("equalizer=f=55:t=q:w=0.9:g=5.0")
+                filters.add("equalizer=f=110:t=q:w=1.0:g=3.0")
+                filters.add("equalizer=f=320:t=q:w=1.2:g=-1.2")
+                filters.add("equalizer=f=2800:t=q:w=1.1:g=3.0")
+                filters.add("equalizer=f=8500:t=q:w=1.0:g=2.5")
+            }
+            // Wide headphone/IEM movie staging with subtle sub-bass & vocal presence
+            IemStereoMode.BINAURAL_SPATIAL -> {
+                filters.add("extrastereo=m=1.45")
+                filters.add("equalizer=f=65:t=q:w=0.9:g=2.5")
+                filters.add("equalizer=f=3200:t=q:w=1.2:g=2.0")
+            }
+        }
+
+        // Real Night Mode / Dialogue Enhancement: rumble cut + vocal band lift + smooth peak leveling
+        when (nightMode) {
+            NightMode.OFF -> Unit
+            NightMode.LIGHT -> {
+                filters.add("highpass=f=80")
+                filters.add("equalizer=f=2400:t=q:w=1.0:g=4.0")
+                filters.add("acompressor=threshold=-20dB:ratio=2.5:attack=15:release=180:makeup=2")
+            }
+            NightMode.MEDIUM -> {
+                filters.add("highpass=f=100")
+                filters.add("equalizer=f=2200:t=q:w=0.9:g=6.5")
+                filters.add("equalizer=f=3800:t=q:w=1.2:g=3.0")
+                filters.add("acompressor=threshold=-24dB:ratio=4.0:attack=10:release=160:makeup=3.5")
+            }
+            NightMode.STRONG -> {
+                filters.add("highpass=f=120")
+                filters.add("equalizer=f=1800:t=q:w=0.8:g=8.0")
+                filters.add("equalizer=f=3500:t=q:w=1.1:g=4.5")
+                filters.add("acompressor=threshold=-28dB:ratio=6.0:attack=8:release=140:makeup=5")
+            }
+        }
+
+        // Brickwall soft limiter prevents digital clipping/crackling whenever EQ or boost > 100% is active
+        if (filters.isNotEmpty() || effectiveAmpDb > 0) {
+            filters.add("alimiter=limit=0.95:attack=5:release=50")
+        }
+
+        return if (filters.isEmpty()) "" else "lavfi=[${filters.joinToString(",")}]"
+    }
+
     fun formatAudioDelaySeconds(delayMs: Long): String {
         val sec = delayMs / 1000.0
         return if (delayMs > 0L) String.format("+%.3fs", sec) else String.format("%.3fs", sec)
     }
 
     fun formatAmplificationDb(db: Int): String = if (db > 0) "+$db dB" else "$db dB"
+
+    fun formatAmplificationWithPercent(db: Int, bitPerfectMode: Boolean, allowVolumeBoost: Boolean): String {
+        val eff = computeEffectiveAmplificationDb(db, bitPerfectMode, allowVolumeBoost)
+        val pct = computeMpvVolumeForAmpDb(eff, bitPerfectMode, allowVolumeBoost)
+        return "${formatAmplificationDb(eff)} · $pct%"
+    }
 
     fun parseHexColorRgb(hex: String): Int {
         val clean = hex.trim().removePrefix("#")

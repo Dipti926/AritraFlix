@@ -80,6 +80,7 @@ fun VideoEffectSheet(
     onSelectPreset: (VideoPicturePreset) -> Unit,
     onSelectCustomEffect: (CustomVideoEffect) -> Unit,
     onIntensityChange: (Float) -> Unit,
+    onSlidersChange: (Float, Float, Float) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -323,6 +324,59 @@ fun VideoEffectSheet(
                         contentPadding = PaddingValues(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        item(key = "color_controls") {
+                            Surface(
+                                color = onSheet.copy(alpha = 0.06f),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, onSheet.copy(alpha = 0.11f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "COLOR, SATURATION & CONTRAST",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = onSheetMuted,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    FxColorSliderRow(
+                                        label = "Brightness",
+                                        value = pictureConfig.brightness,
+                                        valueRange = 0.5f..1.5f,
+                                        defaultValue = 1.0f,
+                                        accent = cs.primary,
+                                        onSheet = onSheet,
+                                        onSheetMuted = onSheetMuted,
+                                        onChange = { onSlidersChange(it, pictureConfig.contrast, pictureConfig.saturation) }
+                                    )
+                                    FxColorSliderRow(
+                                        label = "Contrast",
+                                        value = pictureConfig.contrast,
+                                        valueRange = 0.5f..1.8f,
+                                        defaultValue = 1.0f,
+                                        accent = cs.primary,
+                                        onSheet = onSheet,
+                                        onSheetMuted = onSheetMuted,
+                                        onChange = { onSlidersChange(pictureConfig.brightness, it, pictureConfig.saturation) }
+                                    )
+                                    FxColorSliderRow(
+                                        label = "Saturation",
+                                        value = pictureConfig.saturation,
+                                        valueRange = 0.0f..2.0f,
+                                        defaultValue = 1.0f,
+                                        accent = cs.primary,
+                                        onSheet = onSheet,
+                                        onSheetMuted = onSheetMuted,
+                                        onChange = { onSlidersChange(pictureConfig.brightness, pictureConfig.contrast, it) }
+                                    )
+                                }
+                            }
+                        }
+
                         item {
                             SectionHeader("Picture Enhancement", onSheetMuted)
                         }
@@ -502,5 +556,55 @@ private fun EffectPresetRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FxColorSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    accent: Color,
+    onSheet: Color,
+    onSheetMuted: Color,
+    onChange: (Float) -> Unit
+) {
+    val pct = (value * 100f).roundToInt()
+    val modified = kotlin.math.abs(value - defaultValue) >= 0.005f
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = onSheet,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (modified) accent else onSheetMuted,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = modified) { onChange(defaultValue) }
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = onSheet.copy(alpha = 0.16f)
+            ),
+            modifier = Modifier.height(24.dp)
+        )
     }
 }

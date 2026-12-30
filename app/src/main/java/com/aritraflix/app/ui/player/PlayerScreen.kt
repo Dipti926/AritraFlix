@@ -1174,6 +1174,7 @@ fun PlayerScreen(
             onSelectPreset = { preset -> viewModel.setVideoPicturePreset(preset) },
             onSelectCustomEffect = { custom -> viewModel.selectCustomVideoEffect(custom) },
             onIntensityChange = { value -> viewModel.setVideoEffectIntensity(value) },
+            onSlidersChange = { b, c, s -> viewModel.onVideoPictureChanged(b, c, s) },
             onReset = { viewModel.resetVideoPicture() },
             onDismiss = {
                 isComparingOriginal = false

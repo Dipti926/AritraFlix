@@ -431,6 +431,13 @@ private fun AudioTabContent(
                 color = Color(0xFF4ADE80),
                 fontSize = 10.sp
             )
+        } else if (audioStatus.hasUsbDac && bitPerfectUsbEnabled) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Clean unresampled PCM path active (zero DRC/pitch DSP). Your phone firmware doesn't expose Android 14 exclusive USB mixer.",
+                color = mutedFg,
+                fontSize = 10.sp
+            )
         }
         if (audioStatus.passthroughSuppressedForSafety) {
             Spacer(Modifier.height(4.dp))
@@ -559,19 +566,27 @@ private fun AudioTabContent(
         }
     }
 
-    // Dialogue Amplification (capped safely at 0 dB in Bit-Perfect mode when Vol Boost is off)
+    // Dialogue / Volume Boost (real mpv 50%..200% gain with anti-clipping limiter!)
     TuneSectionCard(contentFg = contentFg) {
-        Text("Amplification", color = contentFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("Volume & Gain", color = contentFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(2.dp))
         Text(
-            text = if (boostCapped) "Capped at 0 dB (Safe 100% Cap) to prevent digital clipping" else "Preamp headroom boost",
-            color = mutedFg,
+            text = if (boostCapped) {
+                "Capped at 100% (Safe Cap). Tap 'Boost 200% ON' above to go up to 200%."
+            } else {
+                "Real mpv boost up to 200% (+6 dB) with soft limiter protection"
+            },
+            color = if (boostCapped) mutedFg else Color(0xFFFBBF24),
             fontSize = 10.sp
         )
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayStepButton(Icons.Rounded.Remove, "Decrease boost", contentFg) { onAmplificationChange(effAmpDb - 1) }
-            OverlayReadoutPill(MpvOptionsBuilder.formatAmplificationDb(effAmpDb), contentFg, modifier = Modifier.weight(1f))
+            OverlayReadoutPill(
+                MpvOptionsBuilder.formatAmplificationWithPercent(effAmpDb, bitPerfectUsbEnabled, allowVolumeBoost),
+                contentFg,
+                modifier = Modifier.weight(1f)
+            )
             OverlayStepButton(Icons.Rounded.Add, "Increase boost", contentFg) {
                 if (!boostCapped || effAmpDb < 0) onAmplificationChange(effAmpDb + 1)
             }
@@ -598,6 +613,30 @@ private fun AudioTabContent(
                     )
                 }
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.Slider(
+            value = effAmpDb.coerceIn(-6, if (boostCapped) 0 else 6).toFloat(),
+            onValueChange = { raw ->
+                val target = raw.roundToInt().coerceIn(-6, if (boostCapped) 0 else 6)
+                if (target != effAmpDb) onAmplificationChange(target)
+            },
+            valueRange = -6f..6f,
+            steps = 11,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = contentFg.copy(alpha = 0.16f)
+            ),
+            modifier = Modifier.height(26.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("50%", color = mutedFg, fontSize = 9.5.sp)
+            Text("100%", color = mutedFg, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("200%", color = if (boostCapped) mutedFg else Color(0xFFFBBF24), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 

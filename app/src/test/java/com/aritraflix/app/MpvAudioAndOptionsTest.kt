@@ -91,6 +91,15 @@ class MpvAudioAndOptionsTest {
         assertEquals("0", opts["ad-lavc-ac3drc"])
         assertEquals("no", opts["replaygain"])
         assertEquals("no", opts["audio-pitch-correction"])
+        assertEquals("warn", opts["msg-level"]?.substringAfter("all="))
+        assertEquals("0", opts["osd-level"])
+        assertEquals("no", opts["osc"])
+        assertEquals("no", opts["load-scripts"])
+        assertEquals("no", opts["sub-auto"])
+        assertEquals("no", opts["audio-file-auto"])
+        assertEquals("10", opts["demuxer-readahead-secs"])
+        assertEquals("no", opts["audio-normalize-downmix"])
+        assertEquals("8", opts["audio-resample-filter-size"])
         assertEquals("hi", opts["alang"])
         assertEquals("en", opts["slang"])
         assertNull(opts["target-colorspace-hint"])
@@ -329,6 +338,52 @@ class MpvAudioAndOptionsTest {
         assertEquals("-0.100s", MpvOptionsBuilder.formatAudioDelaySeconds(-100L))
         assertEquals("+6 dB", MpvOptionsBuilder.formatAmplificationDb(6))
         assertEquals("-3 dB", MpvOptionsBuilder.formatAmplificationDb(-3))
+        assertEquals("+6 dB · 200%", MpvOptionsBuilder.formatAmplificationWithPercent(6, bitPerfectMode = true, allowVolumeBoost = true))
+        assertEquals("0 dB · 100%", MpvOptionsBuilder.formatAmplificationWithPercent(6, bitPerfectMode = true, allowVolumeBoost = false))
+    }
+
+    @Test
+    fun nativeAudioFilterChainAndGainPercentWorkCorrectly() {
+        assertEquals(
+            "",
+            MpvOptionsBuilder.buildAudioFilterChain(
+                NightMode.OFF,
+                com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO,
+                effectiveAmpDb = 0
+            )
+        )
+        val iemChain = MpvOptionsBuilder.buildAudioFilterChain(
+            NightMode.OFF,
+            com.aritraflix.app.domain.model.IemStereoMode.RICH_CINEMA_IEM,
+            effectiveAmpDb = 0
+        )
+        assertTrue(iemChain.startsWith("lavfi=["))
+        assertTrue(iemChain.contains("equalizer=f=55"))
+        assertTrue(iemChain.contains("equalizer=f=2800"))
+        assertTrue(iemChain.contains("alimiter="))
+
+        val spatialChain = MpvOptionsBuilder.buildAudioFilterChain(
+            NightMode.OFF,
+            com.aritraflix.app.domain.model.IemStereoMode.BINAURAL_SPATIAL,
+            effectiveAmpDb = 0
+        )
+        assertTrue(spatialChain.contains("extrastereo="))
+
+        val nightChain = MpvOptionsBuilder.buildAudioFilterChain(
+            NightMode.STRONG,
+            com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO,
+            effectiveAmpDb = 0
+        )
+        assertTrue(nightChain.contains("highpass="))
+        assertTrue(nightChain.contains("acompressor="))
+        assertTrue(nightChain.contains("alimiter="))
+
+        val boostOnly = MpvOptionsBuilder.buildAudioFilterChain(
+            NightMode.OFF,
+            com.aritraflix.app.domain.model.IemStereoMode.PURE_STEREO,
+            effectiveAmpDb = 6
+        )
+        assertEquals("lavfi=[alimiter=limit=0.95:attack=5:release=50]", boostOnly)
     }
 
     @Test

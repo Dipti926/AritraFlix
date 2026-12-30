@@ -71,7 +71,7 @@ vec2 rotate(vec2 p, float a) {
 }
 
 float hdrGuardScale() {
-    return (uIsHdr > 0.5) ? 0.60 : 1.0;
+    return (uIsHdr > 0.5) ? 0.78 : 1.0;
 }
 
 vec3 applyVibrance(vec3 c, float amount) {
@@ -80,7 +80,7 @@ vec3 applyVibrance(vec3 c, float amount) {
     float mn = min(c.r, min(c.g, c.b));
     float sat = mx - mn;
     float skinMask = smoothstep(0.02, 0.18, c.r - c.g) * smoothstep(0.02, 0.20, c.g - c.b);
-    float amt = eff * (1.0 - clamp(sat, 0.0, 1.0)) * (1.0 - 0.55 * skinMask);
+    float amt = eff * (1.0 - clamp(sat, 0.0, 1.0)) * (1.0 - 0.45 * skinMask);
     float y = luma(c);
     return clamp(mix(vec3(y), c, 1.0 + amt), 0.0, 1.0);
 }
@@ -90,7 +90,7 @@ vec3 applyFilmicContrast(vec3 c, float contrast, float blackToe) {
     vec3 x = clamp((c - toe) / max(1.0 - toe, 0.001), 0.0, 1.0);
     float effContrast = 1.0 + (contrast - 1.0) * hdrGuardScale();
     vec3 sCurve = x * x * (3.0 - 2.0 * x);
-    vec3 curved = mix(x, sCurve, clamp((effContrast - 1.0) * 1.4, 0.0, 0.85));
+    vec3 curved = mix(x, sCurve, clamp((effContrast - 1.0) * 1.45, 0.0, 0.90));
     vec3 lin = clamp((curved - 0.5) * effContrast + 0.5, 0.0, 1.0);
     return clamp(lin, 0.0, 1.0);
 }
@@ -107,7 +107,7 @@ vec3 applyCAS(vec2 uv, float sharpness) {
     float mn = min(luma(c), min(min(luma(n), luma(so)), min(luma(e), luma(w))));
     float mx = max(luma(c), max(max(luma(n), luma(so)), max(luma(e), luma(w))));
     float amp = clamp(min(mn, 1.0 - mx) / max(mx, 0.001), 0.0, 1.0);
-    float weight = -sqrt(amp) * mix(0.08, 0.24, s);
+    float weight = -sqrt(amp) * mix(0.14, 0.36, s);
 
     vec3 outCol = (c + (n + so + e + w) * weight) / max(1.0 + 4.0 * weight, 0.001);
     return clamp(outCol, 0.0, 1.0);
@@ -127,62 +127,68 @@ vec3 customEffect(vec2 uv) {
 }"""
         VideoPicturePreset.CINEMA_HDR_PUNCH -> """
 vec3 customEffect(vec2 uv) {
-    vec3 c = applyCAS(uv, 0.20);
-    c = applyVibrance(c, 0.12);
-    return applyFilmicContrast(c, 1.12, 0.008);
+    vec3 c = applyCAS(uv, 0.42);
+    c = applyVibrance(c, 0.36);
+    float y = luma(c);
+    c = mix(vec3(y), c, 1.0 + 0.16 * hdrGuardScale());
+    return applyFilmicContrast(c, 1.24, 0.022);
 }"""
         VideoPicturePreset.ENHANCE_LOW -> """
 vec3 customEffect(vec2 uv) {
-    vec3 c = applyCAS(uv, 0.22);
-    c = applyVibrance(c, 0.10);
-    return applyFilmicContrast(c, 1.06, 0.004);
+    vec3 c = applyCAS(uv, 0.32);
+    c = applyVibrance(c, 0.24);
+    return applyFilmicContrast(c, 1.12, 0.010);
 }"""
         VideoPicturePreset.ENHANCE_MEDIUM -> """
 vec3 customEffect(vec2 uv) {
-    vec3 c = applyCAS(uv, 0.40);
-    c = applyVibrance(c, 0.18);
-    return applyFilmicContrast(c, 1.12, 0.008);
+    vec3 c = applyCAS(uv, 0.56);
+    c = applyVibrance(c, 0.38);
+    float y = luma(c);
+    c = mix(vec3(y), c, 1.0 + 0.12 * hdrGuardScale());
+    return applyFilmicContrast(c, 1.22, 0.018);
 }"""
         VideoPicturePreset.ENHANCE_HIGH -> """
 vec3 customEffect(vec2 uv) {
-    vec3 c = applyCAS(uv, 0.60);
-    c = applyVibrance(c, 0.25);
-    return applyFilmicContrast(c, 1.18, 0.014);
+    vec3 c = applyCAS(uv, 0.82);
+    c = applyVibrance(c, 0.52);
+    float y = luma(c);
+    c = mix(vec3(y), c, 1.0 + 0.20 * hdrGuardScale());
+    return applyFilmicContrast(c, 1.32, 0.028);
 }"""
         VideoPicturePreset.VIVID_COLORS -> """
 vec3 customEffect(vec2 uv) {
     vec3 c = pick(uv);
-    c = applyVibrance(c, 0.38);
+    c = applyVibrance(c, 0.65);
     float y = luma(c);
-    float satBoost = 1.0 + 0.12 * hdrGuardScale();
+    float satBoost = 1.0 + 0.30 * hdrGuardScale();
     c = mix(vec3(y), c, satBoost);
-    return applyFilmicContrast(c, 1.08, 0.008);
+    return applyFilmicContrast(c, 1.14, 0.014);
 }"""
         VideoPicturePreset.MORE_CONTRAST -> """
 vec3 customEffect(vec2 uv) {
-    return applyFilmicContrast(pick(uv), 1.24, 0.03);
+    return applyFilmicContrast(pick(uv), 1.40, 0.045);
 }"""
         VideoPicturePreset.SHARPEN -> """
 vec3 customEffect(vec2 uv) {
-    return applyCAS(uv, 0.65);
+    return applyCAS(uv, 0.90);
 }"""
         VideoPicturePreset.BRIGHTEN_DARK_SCENES -> """
 vec3 customEffect(vec2 uv) {
     vec3 c = pick(uv);
     float y = luma(c);
-    float shadowMask = pow(clamp(1.0 - y, 0.0, 1.0), 1.6);
-    vec3 lifted = pow(max(c, vec3(0.0001)), vec3(0.68));
-    return clamp(mix(c, lifted, shadowMask * 0.72), 0.0, 1.0);
+    float shadowMask = pow(clamp(1.0 - y, 0.0, 1.0), 1.35);
+    vec3 lifted = pow(max(c, vec3(0.0001)), vec3(0.55));
+    return clamp(mix(c, lifted, shadowMask * 0.90), 0.0, 1.0);
 }"""
         VideoPicturePreset.WARM_COLORS -> """
 vec3 customEffect(vec2 uv) {
     vec3 c = pick(uv);
-    return clamp(c * vec3(1.0, 0.87, 0.68), 0.0, 1.0);
+    return clamp(c * vec3(1.05, 0.86, 0.60), 0.0, 1.0);
 }"""
         VideoPicturePreset.BLACK_AND_WHITE -> """
 vec3 customEffect(vec2 uv) {
     float y = luma(pick(uv));
-    return applyFilmicContrast(vec3(y), 1.14, 0.012);
+    return applyFilmicContrast(vec3(y), 1.24, 0.020);
 }"""
         VideoPicturePreset.HORIZONTAL_MIRROR -> """
 vec3 customEffect(vec2 uv) {

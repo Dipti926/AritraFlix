@@ -2,6 +2,37 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.0.5] - 2026-12-30
+
+Fixes non-working **IEM/USB-DAC audio controls, Dialogue Enhancement, and `200%` volume boost**, makes **Video Effects presets & live Color/Saturation/Contrast controls visibly effective**, and trims **even more playback battery drain & heat**.
+
+### Fixed (Audio: USB-C DAC, IEM Bass/Clarity, Dialogue Enhancement & `200%` Boost)
+- **Removed dead `audiotrack-session-id` / Android `AudioEffect` attachment (`MpvPlayerController`):**
+  - `mpv 0.40.0` `ao_audiotrack` does not honor `audiotrack-session-id`, so `Equalizer` and `LoudnessEnhancer` were attached to a silent empty session (doing nothing!) and falsely locked `mpv`'s real `volume` at `100%`.
+- **Real Native `mpv` FFmpeg Audio DSP (`MpvOptionsBuilder.buildAudioFilterChain`, `MpvPlayerController`):**
+  - Works identically on USB-C DACs (e.g., **Audiocular D07**), wired IEMs, Bluetooth, and speakers:
+    - **`Pure Stereo` + `Night Mode OFF` + no boost:** `af=""` (zero-DSP pure bit-exact PCM path).
+    - **`Rich Cinema IEM`:** Tight sub-bass (`55Hz +5 dB`, `110Hz +3 dB`), clean lower mids (`320Hz -1.2 dB`), vocal clarity (`2.8kHz +3 dB`), and airy treble (`8.5kHz +2.5 dB`) with gentle `-2 dB` headroom.
+    - **`Binaural Spatial`:** Wide movie soundstage (`extrastereo=m=1.45`) with subtle warmth & vocal presence.
+    - **`Night Mode / Dialogue Enhancement` (`Light` / `Medium` / `Strong`):** Real high-pass rumble cut, vocal band boost (`1.8kHz–3.8kHz`), and smooth `acompressor` leveling.
+    - **Soft Limiter (`alimiter=limit=0.95`):** Automatically added whenever EQ or boost `> 100%` is active so bass stays crisp and loud with zero clipping.
+  - Added `af` error auto-revert inside `logMessage()` so audio never mutes if a filter ever fails.
+- **Real `50% → 200%` Volume Boost & Honest USB-DAC Status (`PlayerTuneOverlay`):**
+  - Unlocked direct `mpv` `volume` up to **`200%` (`+6 dB`)** with a live slider and dB + % readout (`+6 dB · 200%`).
+  - Added a clear note when a USB-C DAC is attached on firmware that doesn't expose Android 14 `MIXER_BEHAVIOR_BIT_PERFECT` (confirming clean unresampled PCM path is active).
+
+### Fixed (Video Effects & Live Color Controls)
+- **Visibly True-to-Name Presets (`MpvShaderGenerator`, `MpvPlayerController`):**
+  - Re-tuned `Cinema HDR Punch`, `Enhance (low/medium/high)`, `Vivid colors`, `More contrast`, `Sharpen`, `Brighten dark scenes`, `Warm colors`, and `Black and white` so every preset makes an immediate, unmistakable difference at `50%–100%` intensity (with refined HDR guard `0.78`).
+  - Switched `applyShaderNow()` to canonical **`change-list glsl-shaders set / clr`** and ensured `gpu-dumb-mode=no` is enforced right before loading any hook shader.
+- **Live Color, Saturation & Contrast Sliders Inside `VideoEffectSheet` (`VideoEffectSheet`, `PlayerScreen`):**
+  - Added compact **Brightness**, **Contrast**, and **Saturation** sliders (with tap-to-reset % readouts) directly inside the **`FX`** sheet alongside presets and Intensity.
+
+### Improved (Even Lower Battery Drain & Zero Warmth)
+- Added `msg-level=all=warn`, `osd-level=0`, `osc=no`, `load-scripts=no`, `sub-auto=no`, `audio-file-auto=no`, `demuxer-readahead-secs=10`, `audio-normalize-downmix=no`, `audio-resample-filter-size=8` in `MpvOptionsBuilder` (kills unused Lua VM, internal OSC/OSD compositor, verbose log formatting, startup probing, and excessive radio prefetch bursts).
+- Deduplicated `brightness`/`contrast`/`saturation` writes in `MpvPlayerController.setPictureConfig()`.
+- **Tests & Docs:** Updated `MpvAudioAndOptionsTest`, bumped `versionCode` to `40`, `versionName` to `2.0.5`, and updated `PROGRESS.md`, `README.md`, and `docs/index.html`.
+
 ## [v2.0.4] - 2026-12-30
 
 Battery-saving & thermal optimization release bringing **`libmpv` playback power draw and phone temperature way down** toward VLC levels with **zero regressions** to any feature.
