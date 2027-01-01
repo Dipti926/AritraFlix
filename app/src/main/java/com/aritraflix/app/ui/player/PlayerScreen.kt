@@ -419,10 +419,12 @@ fun PlayerScreen(
         )
     }
 
+    val acceleratedHttpUrl by viewModel.acceleratedHttpUrl.collectAsStateWithLifecycle()
     val resolvedPlaybackUrl: String? = if (req.stream.isP2p) {
         activeTorrentStats.streamUrl
     } else {
-        req.stream.url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        acceleratedHttpUrl
+            ?: req.stream.url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
     }
 
     var attachedUrl by remember { mutableStateOf<String?>(null) }
@@ -778,9 +780,33 @@ fun PlayerScreen(
             }
         }
 
-        // Buffering spinner during active playback
+        // Buffering spinner during active playback with live cache speed
         if (resolvedPlaybackUrl != null && playerState.isBuffering && err == null && !showAudioPanel) {
-            CircularProgressIndicator(color = NetflixRed, modifier = Modifier.align(Alignment.Center))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                CircularProgressIndicator(color = NetflixRed, strokeWidth = 3.dp)
+                val pct = playerState.bufferingPercent.toInt().coerceIn(0, 100)
+                val speed = playerState.cacheSpeedBps
+                if (pct > 0 || speed > 0L) {
+                    Spacer(Modifier.height(10.dp))
+                    val label = buildString {
+                        append("Buffering")
+                        if (pct > 0) append(" $pct%")
+                        if (speed > 0L) append(" • ${FormatUtils.formatSpeed(speed)}")
+                    }
+                    Text(
+                        text = label,
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
 
         // Gesture HUD badge (drag seek / brightness / volume / aspect)

@@ -85,6 +85,10 @@ class PlayerViewModel @Inject constructor(
     private val _expectedTorrentRequestId = MutableStateFlow(0L)
     val expectedTorrentRequestId: StateFlow<Long> = _expectedTorrentRequestId.asStateFlow()
 
+    private val httpAccelerator = com.aritraflix.app.engine.player.HttpStreamAccelerator()
+    private val _acceleratedHttpUrl = MutableStateFlow<String?>(null)
+    val acceleratedHttpUrl: StateFlow<String?> = _acceleratedHttpUrl.asStateFlow()
+
     private val _resumeState = MutableStateFlow<PlaybackResumeState?>(null)
     val resumeState: StateFlow<PlaybackResumeState?> = _resumeState.asStateFlow()
 
@@ -277,8 +281,22 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun prepareStreamIfP2p(request: PlaybackRequest) {
+        _acceleratedHttpUrl.value = null
+        httpAccelerator.stop()
         if (!request.stream.isP2p) {
             _expectedTorrentRequestId.value = 0L
+            val rawUrl = request.stream.url
+            if (!com.aritraflix.app.engine.player.HttpStreamAccelerator.shouldBypass(rawUrl)) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    val s = preferencesStore.settingsFlow.first()
+                    if (s.httpAcceleratorEnabled) {
+                        val localUrl = httpAccelerator.probeAndStart(rawUrl, request.stream.headers)
+                        if (localUrl != null) {
+                            _acceleratedHttpUrl.value = localUrl
+                        }
+                    }
+                }
+            }
             return
         }
         val reqId = runCatching { torrentEngine.beginRequest() }.getOrDefault(0L)
@@ -595,6 +613,8 @@ class PlayerViewModel @Inject constructor(
             TorrentEngineService.stop(context, clearCache = clearOnClose)
             torrentEngine.stopAsync(clearCache = clearOnClose)
         }
+        httpAccelerator.stop()
+        _acceleratedHttpUrl.value = null
         _overlayCues.value = emptyList()
         _selectedExternalSubtitleUrl.value = null
         _availableExternalSubtitles.value = emptyList()

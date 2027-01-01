@@ -50,8 +50,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 43
-        versionName = "2.1.1"
+        versionCode = 44
+        versionName = "2.1.2"
 
         resourceConfigurations += setOf("en")
 

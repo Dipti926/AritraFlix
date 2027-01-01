@@ -495,6 +495,7 @@ data class AppSettings(
     val hdrHandlingMode: HdrHandlingMode = HdrHandlingMode.AUTO,
     val rememberLastVideoEffect: Boolean = true,
     val experimentalGpuNextEnabled: Boolean = false,
+    val httpAcceleratorEnabled: Boolean = true,
     val customVideoEffects: List<CustomVideoEffect> = emptyList(),
     // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
     val defaultStreamQuality: String = "Auto",

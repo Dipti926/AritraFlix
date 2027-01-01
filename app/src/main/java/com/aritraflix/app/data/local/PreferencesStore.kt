@@ -71,6 +71,7 @@ class PreferencesStore @Inject constructor(
     private val hdrHandlingModeKey = stringPreferencesKey("hdr_handling_mode")
     private val rememberLastVideoEffectKey = booleanPreferencesKey("remember_last_video_effect")
     private val experimentalGpuNextEnabledKey = booleanPreferencesKey("experimental_gpu_next_enabled")
+    private val httpAcceleratorEnabledKey = booleanPreferencesKey("http_accelerator_enabled")
     private val customVideoEffectsKey = stringPreferencesKey("custom_video_effects_json")
     private val profileNameKey = stringPreferencesKey("profile_display_name")
     private val profileAvatarIdKey = stringPreferencesKey("profile_avatar_id")
@@ -244,6 +245,7 @@ class PreferencesStore @Inject constructor(
             hdrHandlingMode = hdrMode,
             rememberLastVideoEffect = prefs[rememberLastVideoEffectKey] ?: true,
             experimentalGpuNextEnabled = prefs[experimentalGpuNextEnabledKey] ?: false,
+            httpAcceleratorEnabled = prefs[httpAcceleratorEnabledKey] ?: true,
             customVideoEffects = decodeCustomEffects(prefs[customVideoEffectsKey]),
             defaultStreamQuality = prefs[defaultStreamQualityKey] ?: "Auto",
             videoBufferSizeMb = (prefs[videoBufferSizeMbKey] ?: 50).coerceIn(25, 100),
@@ -401,6 +403,13 @@ class PreferencesStore @Inject constructor(
     suspend fun setExperimentalGpuNextEnabled(enabled: Boolean) {
         context.aritraSettingsStore.edit {
             it[experimentalGpuNextEnabledKey] = enabled
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setHttpAcceleratorEnabled(enabled: Boolean) {
+        context.aritraSettingsStore.edit {
+            it[httpAcceleratorEnabledKey] = enabled
             it[settingsUpdatedAtKey] = System.currentTimeMillis()
         }
     }

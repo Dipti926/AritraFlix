@@ -32,9 +32,9 @@ class MpvAudioAndOptionsTest {
         assertEquals(16 to 8, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = true))
         assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = true))
 
-        assertEquals(24 to 12, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
-        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
-        assertEquals(64 to 32, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
+        assertEquals(64 to 16, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
+        assertEquals(128 to 32, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
+        assertEquals(160 to 32, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
     }
 
     @Test
@@ -82,7 +82,11 @@ class MpvAudioAndOptionsTest {
         assertEquals("yes", opts["ad-lavc-downmix"])
         assertEquals("no", opts["sub-ass-force-margins"])
         assertEquals("no", opts["sub-ass-vsfilter-aspect-compat"])
-        assertEquals("20", opts["cache-secs"])
+        assertEquals("60", opts["cache-secs"])
+        assertEquals("no", opts["cache-on-disk"])
+        assertEquals("yes", opts["cache-pause"])
+        assertEquals("20", opts["network-timeout"])
+        assertTrue(opts["stream-lavf-o"]?.contains("reconnect=1") == true)
         assertEquals("yes", opts["demuxer-thread"])
         assertNull(opts["profile"])
         assertEquals("no", opts["tls-verify"])
@@ -97,7 +101,7 @@ class MpvAudioAndOptionsTest {
         assertEquals("yes", opts["hr-seek-framedrop"])
         assertNull(opts["demuxer-lavf-o"])
         assertEquals("yes", opts["initial-audio-sync"])
-        assertEquals("0", opts["cache-pause-wait"])
+        assertEquals("4", opts["cache-pause-wait"])
         assertEquals("inf", opts["target-contrast"])
         assertEquals("ac3,eac3,dts,dts-hd,truehd", opts["audio-spdif"])
         assertEquals("0", opts["ad-lavc-ac3drc"])
@@ -109,7 +113,7 @@ class MpvAudioAndOptionsTest {
         assertEquals("no", opts["load-scripts"])
         assertEquals("no", opts["sub-auto"])
         assertEquals("no", opts["audio-file-auto"])
-        assertEquals("10", opts["demuxer-readahead-secs"])
+        assertEquals("60", opts["demuxer-readahead-secs"])
         assertEquals("no", opts["audio-normalize-downmix"])
         assertEquals("8", opts["audio-resample-filter-size"])
         assertEquals("hi", opts["alang"])

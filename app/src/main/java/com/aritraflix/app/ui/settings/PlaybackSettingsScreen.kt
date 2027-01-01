@@ -309,6 +309,12 @@ fun PlaybackSettingsScreen(
 
                     RowDivider()
 
+                    PlaybackToggleRow(
+                        title = "Multi-Connection HTTP Accelerator",
+                        subtitle = "Opens parallel connections to speed up throttled HTTP/HDHub4u hosters",
+                        checked = settings.httpAcceleratorEnabled,
+                        onCheckedChange = viewModel::setHttpAcceleratorEnabled
+                    )
                     // Opt-in Experimental GPU-Next Renderer (OFF by default — vo=gpu is rock-solid)
                     PlaybackToggleRow(
                         title = "Experimental GPU-Next Renderer",

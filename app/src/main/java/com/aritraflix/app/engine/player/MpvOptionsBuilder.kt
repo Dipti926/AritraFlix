@@ -68,10 +68,10 @@ object MpvOptionsBuilder {
             }
         }
         return when {
-            bufferSizeMb <= 25 -> 24 to 12
-            bufferSizeMb <= 50 -> 32 to 16
-            bufferSizeMb <= 75 -> 48 to 24
-            else -> 64 to 32
+            bufferSizeMb <= 25 -> 64 to 16
+            bufferSizeMb <= 50 -> 128 to 32
+            bufferSizeMb <= 75 -> 128 to 32
+            else -> 160 to 32
         }
     }
 
@@ -285,13 +285,17 @@ object MpvOptionsBuilder {
             "audio-file-auto" to "no",
             "tls-verify" to "no",
             "cache" to "yes",
-            "cache-secs" to "20",
+            "cache-on-disk" to "no",
+            "cache-secs" to "60",
+            "cache-pause" to "yes",
             "cache-pause-initial" to "yes",
-            "cache-pause-wait" to "0",
+            "cache-pause-wait" to "4",
             "demuxer-max-bytes" to "${maxBytesMb}MiB",
             "demuxer-max-back-bytes" to "${maxBackBytesMb}MiB",
-            "demuxer-readahead-secs" to "10",
+            "demuxer-readahead-secs" to "60",
             "demuxer-thread" to "yes",
+            "network-timeout" to "20",
+            "stream-lavf-o" to "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=3,rw_timeout=15000000,multiple_requests=1",
             "hr-seek" to "default",
             "hr-seek-framedrop" to "yes",
             "initial-audio-sync" to "yes",

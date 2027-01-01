@@ -2,6 +2,19 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.1.2] - 2027-01-01
+
+**HTTP/HTTPS Streaming Anti-Stutter & Multi-Connection Accelerator:** Eliminates buffer starvation, stop-start micro-freezes, and silent stalls on throttled HTTP hosters (HDHub4u, FSLv2, HubCloud, PixelDrain, etc.).
+
+### Added / Fixed
+- **Local Multi-Connection HTTP Stream Accelerator (`HttpStreamAccelerator`):**
+  - Probes direct HTTP/HTTPS streams (`Range: bytes=0-0` with add-on headers & redirect following) and starts a local `127.0.0.1` loopback proxy with **4 parallel OkHttp range workers** (`2 MB` chunks, `40 MB` ahead / `8 MB` behind sliding RAM ring buffer, auto-throttling `4 → 2 → 1` on `429`/`503`, instant seek reprioritization).
+  - Cleanly bypasses `.m3u8`, `.mpd`, local `127.0.0.1` torrent URLs, non-range servers, and `403`/`429` probes.
+  - Added **`Multi-Connection HTTP Accelerator`** toggle in **Settings → Player** (`ON` by default).
+- **Tuned `libmpv` & FFmpeg HTTP Demuxer (`MpvOptionsBuilder`, `MpvPlayerController`, `PlayerScreen`):**
+  - Set `cache-on-disk=no`, `demuxer-max-bytes=128MiB`, `demuxer-max-back-bytes=32MiB`, `demuxer-readahead-secs=60`, `cache-pause=yes`, `cache-pause-initial=yes`, **`cache-pause-wait=4`**, `network-timeout=20`, and `stream-lavf-o` auto-reconnect (`reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=3,rw_timeout=15000000,multiple_requests=1`).
+  - Observed `cache-speed` and added live `Buffering X% • Y MB/s` stats under the red spinner whenever `paused-for-cache` is active.
+
 ## [v2.1.1] - 2027-01-01
 
 **Hotfix:** Fixes movies/streams starting without audio until an audio track is manually selected.

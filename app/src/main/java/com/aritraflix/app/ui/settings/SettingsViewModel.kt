@@ -527,6 +527,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setHttpAcceleratorEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesStore.setHttpAcceleratorEnabled(enabled) }
+    }
+
     fun setExperimentalGpuNextEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesStore.setExperimentalGpuNextEnabled(enabled) }
     }

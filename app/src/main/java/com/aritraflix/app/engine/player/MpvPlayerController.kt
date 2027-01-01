@@ -51,6 +51,7 @@ data class PlayerRuntimeState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
     val bufferingPercent: Float = 0f,
+    val cacheSpeedBps: Long = 0L,
     val positionMs: Long = 0L,
     val bufferedPositionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -418,6 +419,7 @@ class MpvPlayerController(
                     "pause" to MPVLib.MPV_FORMAT_FLAG,
                     "paused-for-cache" to MPVLib.MPV_FORMAT_FLAG,
                     "cache-buffering-state" to MPVLib.MPV_FORMAT_INT64,
+                    "cache-speed" to MPVLib.MPV_FORMAT_INT64,
                     "eof-reached" to MPVLib.MPV_FORMAT_FLAG,
                     "time-pos" to MPVLib.MPV_FORMAT_DOUBLE,
                     "duration" to MPVLib.MPV_FORMAT_DOUBLE,
@@ -1512,6 +1514,15 @@ class MpvPlayerController(
                 mainHandler.post {
                     if (!isReleased && activeMpvOwner === this) {
                         _state.value = _state.value.copy(bufferingPercent = pct.toFloat())
+                    }
+                }
+            }
+            "cache-speed" -> {
+                val bps = value.coerceAtLeast(0L)
+                if (!controlsVisibleHint && !_state.value.isBuffering) return
+                mainHandler.post {
+                    if (!isReleased && activeMpvOwner === this) {
+                        _state.value = _state.value.copy(cacheSpeedBps = bps)
                     }
                 }
             }
