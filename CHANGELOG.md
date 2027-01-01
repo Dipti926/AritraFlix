@@ -2,6 +2,16 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.4.0] - 2027-01-01
+
+### Fixed
+- **HTTPS streams not playing while P2P does:** filtering or ISP DNS (private DNS blocklists included) can answer `0.0.0.0` for stream hosts. When the system DNS refuses a name, the app now looks it up over DNS-over-HTTPS (Cloudflare, then Google), trying IPv4 first. `libmpv` reaches remote streams through a password-protected loopback proxy so playlists and segments use the same lookup; HTTPS stays encrypted end to end. The HTTP accelerator and add-on requests use it too.
+
+### Note
+- This means the app can reach hosts your DNS filter blocks, and sends those host names to Cloudflare or Google.
+- It does not help with servers that reject the request themselves (for example HTTP 403) or with blocking other than DNS.
+- The approach follows [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)'s DNS fallback; the code here is independent.
+
 ## [v2.3.0] - 2027-01-01
 
 ### Added

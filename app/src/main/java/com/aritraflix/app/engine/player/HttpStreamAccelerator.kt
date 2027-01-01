@@ -1,6 +1,7 @@
 package com.aritraflix.app.engine.player
 
 import android.util.Log
+import com.aritraflix.app.engine.net.SmartDns
 import com.aritraflix.app.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -558,6 +559,7 @@ class HttpStreamAccelerator internal constructor(
 
         private val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .dns(SmartDns.shared)
                 // HTTP/2 would multiplex every worker onto ONE TCP connection, which is exactly the
                 // connection the hoster throttles. HTTP/1.1 keep-alive gives each worker its own.
                 .protocols(listOf(Protocol.HTTP_1_1))

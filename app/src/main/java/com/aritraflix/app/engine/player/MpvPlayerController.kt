@@ -1,5 +1,6 @@
 package com.aritraflix.app.engine.player
 
+import com.aritraflix.app.engine.net.StreamProxy
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -701,8 +702,14 @@ class MpvPlayerController(
             if (isAccelerated) emptyMap() else currentHeaders
         )
 
+        // Remote streams resolve through the app's DNS fallback; local servers are reached directly.
+        val isRemoteHttp = !MpvOptionsBuilder.isLoopbackUrl(url) &&
+            (url.startsWith("http://", true) || url.startsWith("https://", true))
+
         callQueue.post("loadMedia") {
             if (isReleased || !mpvReady || activeMpvOwner !== this) return@post
+            val proxy = if (isRemoteHttp) runCatching { StreamProxy.shared.proxyUrl() }.getOrDefault("") else ""
+            MPVLib.setPropertyString("http-proxy", proxy)
             MPVLib.setPropertyString("demuxer-max-bytes", "${maxMb}MiB")
             MPVLib.setPropertyString("demuxer-max-back-bytes", "${backMb}MiB")
             MPVLib.setPropertyString("hwdec", hwdec)

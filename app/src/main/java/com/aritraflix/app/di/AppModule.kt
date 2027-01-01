@@ -46,6 +46,8 @@ object AppModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        // Add-on and stream hosts that the system DNS refuses are looked up over HTTPS.
+        .dns(com.aritraflix.app.engine.net.SmartDns.shared)
         .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
         .dispatcher(
             okhttp3.Dispatcher().apply {
