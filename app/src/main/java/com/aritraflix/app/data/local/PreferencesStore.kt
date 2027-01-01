@@ -72,6 +72,7 @@ class PreferencesStore @Inject constructor(
     private val rememberLastVideoEffectKey = booleanPreferencesKey("remember_last_video_effect")
     private val experimentalGpuNextEnabledKey = booleanPreferencesKey("experimental_gpu_next_enabled")
     private val httpAcceleratorEnabledKey = booleanPreferencesKey("http_accelerator_enabled")
+    private val httpAcceleratorConnectionsKey = intPreferencesKey("http_accelerator_connections")
     private val customVideoEffectsKey = stringPreferencesKey("custom_video_effects_json")
     private val profileNameKey = stringPreferencesKey("profile_display_name")
     private val profileAvatarIdKey = stringPreferencesKey("profile_avatar_id")
@@ -246,6 +247,7 @@ class PreferencesStore @Inject constructor(
             rememberLastVideoEffect = prefs[rememberLastVideoEffectKey] ?: true,
             experimentalGpuNextEnabled = prefs[experimentalGpuNextEnabledKey] ?: false,
             httpAcceleratorEnabled = prefs[httpAcceleratorEnabledKey] ?: true,
+            httpAcceleratorConnections = (prefs[httpAcceleratorConnectionsKey] ?: 4).coerceIn(2, 4),
             customVideoEffects = decodeCustomEffects(prefs[customVideoEffectsKey]),
             defaultStreamQuality = prefs[defaultStreamQualityKey] ?: "Auto",
             videoBufferSizeMb = (prefs[videoBufferSizeMbKey] ?: 50).coerceIn(25, 100),
@@ -414,6 +416,13 @@ class PreferencesStore @Inject constructor(
         }
     }
 
+    suspend fun setHttpAcceleratorConnections(connections: Int) {
+        context.aritraSettingsStore.edit {
+            it[httpAcceleratorConnectionsKey] = connections.coerceIn(2, 4)
+            it[settingsUpdatedAtKey] = System.currentTimeMillis()
+        }
+    }
+
     suspend fun setCustomVideoEffects(effects: List<CustomVideoEffect>) {
         context.aritraSettingsStore.edit {
             it[customVideoEffectsKey] = json.encodeToString(effects)
@@ -576,6 +585,8 @@ class PreferencesStore @Inject constructor(
             it[audioAmpDbKey] = defaults.audioAmplificationDb
             it[videoScaleModeKey] = defaults.videoScaleMode.name
             it[experimentalGpuNextEnabledKey] = defaults.experimentalGpuNextEnabled
+            it[httpAcceleratorEnabledKey] = defaults.httpAcceleratorEnabled
+            it[httpAcceleratorConnectionsKey] = defaults.httpAcceleratorConnections
         }
     }
 }

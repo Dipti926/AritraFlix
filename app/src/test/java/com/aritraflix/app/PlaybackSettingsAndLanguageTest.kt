@@ -50,10 +50,10 @@ class PlaybackSettingsAndLanguageTest {
 
     @Test
     fun mpvOptionsHonorBufferPassthroughAudioDecoderAndCaptions() {
-        assertEquals(24 to 12, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
-        assertEquals(32 to 16, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
-        assertEquals(48 to 24, MpvOptionsBuilder.resolveCacheSizeMb(75, isLoopbackStream = false))
-        assertEquals(64 to 32, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
+        assertEquals(64 to 16, MpvOptionsBuilder.resolveCacheSizeMb(25, isLoopbackStream = false))
+        assertEquals(128 to 32, MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = false))
+        assertEquals(128 to 32, MpvOptionsBuilder.resolveCacheSizeMb(75, isLoopbackStream = false))
+        assertEquals(160 to 32, MpvOptionsBuilder.resolveCacheSizeMb(100, isLoopbackStream = false))
 
         assertTrue(MpvOptionsBuilder.resolveCacheSizeMb(50, isLoopbackStream = true).first <= 24)
 

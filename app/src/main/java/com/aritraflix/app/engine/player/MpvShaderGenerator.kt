@@ -43,6 +43,8 @@ Output ONLY the `vec3 customEffect(vec2 uv) { ... }` function without #version, 
     return applyFilmicContrast(c, 1.08, 0.008);
 }"""
 
+    private const val FULL_INTENSITY = 0.9999f
+
     private const val HELPER_BLOCK = """
 #define uResolution HOOKED_size
 #define uTexelSize HOOKED_pt
@@ -316,9 +318,13 @@ vec3 customEffect(vec2 uv) {
             appendLine()
             appendLine("vec4 hook() {")
             appendLine("    vec2 uv = HOOKED_pos;")
-            appendLine("    vec3 base = pick(uv);")
             appendLine("    vec3 eff = customEffect(uv);")
-            appendLine("    return vec4(clamp(mix(base, eff, clamp(uIntensity, 0.0, 1.0)), 0.0, 1.0), 1.0);")
+            if (intensity >= FULL_INTENSITY) {
+                // Full strength never shows the original pixel, so skip its extra texture fetch.
+                appendLine("    return vec4(clamp(eff, 0.0, 1.0), 1.0);")
+            } else {
+                appendLine("    return vec4(clamp(mix(pick(uv), eff, uIntensity), 0.0, 1.0), 1.0);")
+            }
             appendLine("}")
         }
     }

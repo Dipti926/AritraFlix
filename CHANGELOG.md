@@ -2,18 +2,26 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
-## [v2.1.2] - 2027-01-01
+## [v2.1.3] - 2027-01-01
 
-**HTTP/HTTPS Streaming Anti-Stutter & Multi-Connection Accelerator:** Eliminates buffer starvation, stop-start micro-freezes, and silent stalls on throttled HTTP hosters (HDHub4u, FSLv2, HubCloud, PixelDrain, etc.).
+**HTTP/HTTPS anti-stutter release:** multi-connection accelerator for throttled hosters (HDHub4u, FSLv2, HubCloud, PixelDrain, etc.) plus `libmpv` buffering fixes. `v2.1.2` was tagged but never published because its build failed; this release replaces it.
 
-### Added / Fixed
-- **Local Multi-Connection HTTP Stream Accelerator (`HttpStreamAccelerator`):**
-  - Probes direct HTTP/HTTPS streams (`Range: bytes=0-0` with add-on headers & redirect following) and starts a local `127.0.0.1` loopback proxy with **4 parallel OkHttp range workers** (`2 MB` chunks, `40 MB` ahead / `8 MB` behind sliding RAM ring buffer, auto-throttling `4 → 2 → 1` on `429`/`503`, instant seek reprioritization).
-  - Cleanly bypasses `.m3u8`, `.mpd`, local `127.0.0.1` torrent URLs, non-range servers, and `403`/`429` probes.
-  - Added **`Multi-Connection HTTP Accelerator`** toggle in **Settings → Player** (`ON` by default).
-- **Tuned `libmpv` & FFmpeg HTTP Demuxer (`MpvOptionsBuilder`, `MpvPlayerController`, `PlayerScreen`):**
-  - Set `cache-on-disk=no`, `demuxer-max-bytes=128MiB`, `demuxer-max-back-bytes=32MiB`, `demuxer-readahead-secs=60`, `cache-pause=yes`, `cache-pause-initial=yes`, **`cache-pause-wait=4`**, `network-timeout=20`, and `stream-lavf-o` auto-reconnect (`reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=3,rw_timeout=15000000,multiple_requests=1`).
-  - Observed `cache-speed` and added live `Buffering X% • Y MB/s` stats under the red spinner whenever `paused-for-cache` is active.
+### Added
+- **Multi-Connection HTTP Stream Accelerator (`HttpStreamAccelerator`):**
+  - Probes direct HTTP/HTTPS streams (`Range: bytes=0-0`, add-on headers, redirects resolved to the final CDN URL) and serves `libmpv` from a local `127.0.0.1` proxy fed by **4 parallel connections** (`2 MB` chunks, `40 MB` ahead / about `8 MB` behind in RAM).
+  - Forwards bytes as they arrive, resumes dropped connections mid-chunk, and re-prioritizes connections on every seek.
+  - Steps down `4 → 2 → 1` connections on `429`/`503`, re-resolves expired links, and returns to direct playback at the same position if the hoster refuses ranged or parallel requests.
+  - Bypassed for `.m3u8`/`.mpd` (by URL or content type), local torrent URLs, files up to `10 MB`, unknown lengths, and servers without `206` range support.
+  - **Settings → Player:** `Multi-Connection HTTP Accelerator` toggle (`ON` by default) and a `2` / `3` / `4` connections selector.
+- **Buffering HUD:** red spinner with live `Buffering X% • Y MB/s`, also shown while a stream is being opened and during slow seeks.
+- **Retry Stream** button for direct streams, and a clear message when a connection is lost mid-playback instead of a frozen frame.
+
+### Fixed
+- **`libmpv` / FFmpeg buffering:** `cache-pause-wait=4`, `demuxer-readahead-secs=60`, `demuxer-max-bytes=128MiB`, `demuxer-max-back-bytes=32MiB` (default buffer setting), `cache-on-disk=no`, `network-timeout=20`, and automatic reconnect via `stream-lavf-o`.
+- Waiting for a slow hoster is no longer mistaken for a stalled decoder, which could needlessly drop playback to copy or software decoding.
+- The grey buffered bar is correct as soon as the controls appear.
+- Add-on header values containing commas are no longer split into separate headers.
+- Video Effects at 100% strength use one less texture fetch per pixel.
 
 ## [v2.1.1] - 2027-01-01
 

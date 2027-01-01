@@ -419,15 +419,18 @@ fun PlayerScreen(
         )
     }
 
-    val acceleratedHttpUrl by viewModel.acceleratedHttpUrl.collectAsStateWithLifecycle()
+    val httpTarget by viewModel.httpPlaybackTarget.collectAsStateWithLifecycle()
+    val hasDirectUrl = !req.stream.isP2p &&
+        req.stream.url?.let { it.startsWith("http://", true) || it.startsWith("https://", true) } == true
     val resolvedPlaybackUrl: String? = if (req.stream.isP2p) {
         activeTorrentStats.streamUrl
     } else {
-        acceleratedHttpUrl
-            ?: req.stream.url?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        httpTarget?.takeIf { hasDirectUrl && it.streamId == req.stream.id }?.url
     }
+    val isPreparingHttp = hasDirectUrl && resolvedPlaybackUrl == null
 
     var attachedUrl by remember { mutableStateOf<String?>(null) }
+    var attachedStreamId by remember { mutableStateOf<String?>(null) }
 
     // Request native HDR window color mode on supported displays when HDR mode allows
     LaunchedEffect(activity, displaySupportsHdr, playerState.isHdrContent, settings.hdrHandlingMode) {
@@ -459,18 +462,22 @@ fun PlayerScreen(
     }
 
     // Prepare media on libmpv once URL & resume preferences are ready
-    LaunchedEffect(resolvedPlaybackUrl, hasLoadedResume) {
+    LaunchedEffect(resolvedPlaybackUrl, httpTarget?.attempt, hasLoadedResume) {
         if (!hasLoadedResume) return@LaunchedEffect
         val url = resolvedPlaybackUrl ?: return@LaunchedEffect
         if (attachedUrl == url) return@LaunchedEffect
         attachedUrl = url
+        // Retrying or leaving the accelerator reopens the same stream: continue where it stopped.
+        val isReopen = attachedStreamId == req.stream.id
+        attachedStreamId = req.stream.id
+        val startPositionMs = if (isReopen && playerState.positionMs > 0L) playerState.positionMs else req.startPositionMs
         val saved = resumeState
         val useOverlay = saved?.selectedExternalSubtitleUrl != null
         controller.prepareMedia(
             url = url,
             headers = req.stream.requestHeaders,
             decoderMode = settings.decoderMode,
-            startPositionMs = req.startPositionMs,
+            startPositionMs = startPositionMs,
             externalSubtitles = availableExternalSubtitles,
             initialAudioTrackId = saved?.selectedAudioTrackId,
             initialAudioTrackName = saved?.selectedAudioTrackName,
@@ -741,7 +748,7 @@ fun PlayerScreen(
         val p2pDisabledErr = if (req.stream.isP2p && !settings.p2pEnabled) {
             "P2P streaming is turned off in Settings."
         } else null
-        val invalidDirectErr = if (!req.stream.isP2p && resolvedPlaybackUrl == null) {
+        val invalidDirectErr = if (!req.stream.isP2p && !hasDirectUrl) {
             "Invalid stream URL. Please choose another stream."
         } else null
         val isP2pError = p2pDisabledErr != null || activeTorrentStats.errorMessage != null
@@ -757,14 +764,15 @@ fun PlayerScreen(
                     Text(err, color = Color.White, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (isP2pError && settings.p2pEnabled) {
+                        if ((isP2pError && settings.p2pEnabled) || (!isP2pError && hasDirectUrl)) {
                             TextButton(onClick = {
                                 attachedUrl = null
                                 viewModel.prepareStreamIfP2p(req)
                             }) {
                                 Text("Retry Stream", color = NetflixRed, fontWeight = FontWeight.Bold)
                             }
-                        } else if (!isP2pError) {
+                        }
+                        if (!isP2pError) {
                             TextButton(onClick = {
                                 controller.switchDecoderMode(DecoderMode.SOFTWARE)
                                 viewModel.onDecoderModeChanged(DecoderMode.SOFTWARE)
@@ -781,7 +789,7 @@ fun PlayerScreen(
         }
 
         // Buffering spinner during active playback with live cache speed
-        if (resolvedPlaybackUrl != null && playerState.isBuffering && err == null && !showAudioPanel) {
+        if ((isPreparingHttp || (resolvedPlaybackUrl != null && playerState.isBuffering)) && err == null && !showAudioPanel) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.align(Alignment.Center)

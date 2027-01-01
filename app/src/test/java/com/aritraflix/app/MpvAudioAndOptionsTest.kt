@@ -87,6 +87,8 @@ class MpvAudioAndOptionsTest {
         assertEquals("yes", opts["cache-pause"])
         assertEquals("20", opts["network-timeout"])
         assertTrue(opts["stream-lavf-o"]?.contains("reconnect=1") == true)
+        // Unquoted, the comma makes mpv reject the whole option.
+        assertTrue(opts["stream-lavf-o"]?.contains("reconnect_on_http_error=[4xx,5xx],") == true)
         assertEquals("yes", opts["demuxer-thread"])
         assertNull(opts["profile"])
         assertEquals("no", opts["tls-verify"])
@@ -323,6 +325,10 @@ class MpvAudioAndOptionsTest {
         assertNull(ua2)
         assertNull(ref2)
         assertNull(fields2)
+
+        // Commas inside one header value must not split it into two headers.
+        val (_, _, fields3) = MpvOptionsBuilder.formatHttpHeaderFields(mapOf("Accept-Language" to "en-US,en;q=0.9"))
+        assertEquals("Accept-Language: en-US\\,en;q=0.9", fields3)
     }
 
     @Test

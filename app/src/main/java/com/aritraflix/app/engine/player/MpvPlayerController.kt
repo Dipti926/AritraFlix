@@ -180,9 +180,6 @@ class MpvPlayerController(
     private var lastCacheEmitElapsedMs = 0L
 
     @Volatile
-    private var lastCacheTimeSec = -1L
-
-    @Volatile
     private var lastBufferingPct = -1L
 
     @Volatile
@@ -211,6 +208,25 @@ class MpvPlayerController(
     private var watchdogLastPosMs = -1L
     private var watchdogRunnable: Runnable? = null
     private var sawFileLoaded = false
+    private var pausedForCache = false
+    private var userSeekPending = false
+    private var seekStalled = false
+    private val seekStalledRunnable = Runnable {
+        seekStalled = true
+        refreshBufferingState()
+    }
+
+    /** True between `loadfile` and its START_FILE, when END_FILE still refers to the previous file. */
+    private var awaitingStartFile = false
+
+    @Volatile
+    private var latestBufferingPct = 0L
+    @Volatile
+    private var latestCacheSpeedBps = 0L
+    @Volatile
+    private var latestCacheTimeSec = 0L
+    @Volatile
+    private var latestCacheDurationSec = 0L
     private var sawEofReached = false
     private var mediaTitleHint: String? = null
 
@@ -390,7 +406,8 @@ class MpvPlayerController(
                 lastAppliedVo = desiredVo
                 val initialOpts = MpvOptionsBuilder.buildInitialOptions(
                     subtitleStyle = subtitleStyle,
-                    isLoopbackStream = MpvOptionsBuilder.isLoopbackUrl(currentUrl),
+                    isLoopbackStream = MpvOptionsBuilder.isLoopbackUrl(currentUrl) &&
+                        !HttpStreamAccelerator.isAcceleratorUrl(currentUrl),
                     bufferSizeMb = videoBufferSizeMb,
                     decoderMode = currentDecoderMode,
                     audioPassthrough = effectivePassthrough,
@@ -424,6 +441,8 @@ class MpvPlayerController(
                     "time-pos" to MPVLib.MPV_FORMAT_DOUBLE,
                     "duration" to MPVLib.MPV_FORMAT_DOUBLE,
                     "demuxer-cache-time" to MPVLib.MPV_FORMAT_INT64,
+                    "demuxer-cache-duration" to MPVLib.MPV_FORMAT_INT64,
+                    "seeking" to MPVLib.MPV_FORMAT_FLAG,
                     "video-params/w" to MPVLib.MPV_FORMAT_INT64,
                     "video-params/h" to MPVLib.MPV_FORMAT_INT64,
                     "video-params/primaries" to MPVLib.MPV_FORMAT_STRING,
@@ -636,7 +655,11 @@ class MpvPlayerController(
         sawFileLoaded = false
         sawVideoReconfig = false
         sawEofReached = false
-        val isLoopback = MpvOptionsBuilder.isLoopbackUrl(url)
+        awaitingStartFile = true
+        resetBufferingTracking()
+        // The HTTP accelerator is a loopback URL too, but it fronts a remote hoster.
+        val isAccelerated = HttpStreamAccelerator.isAcceleratorUrl(url)
+        val isLoopback = MpvOptionsBuilder.isLoopbackUrl(url) && !isAccelerated
         val (maxMb, backMb) = MpvOptionsBuilder.resolveCacheSizeMb(videoBufferSizeMb, isLoopback)
         val targetVo = userManualVoOverride ?: computeDesiredVideoOutput(fellBackToSoftwareOverride = !useHw)
         activeVideoOutput = targetVo
@@ -647,7 +670,9 @@ class MpvPlayerController(
         }
         activeHwdecMode = hwdec
         stopStallWatchdog()
-        val (ua, ref, extraHeaders) = MpvOptionsBuilder.formatHttpHeaderFields(currentHeaders)
+        val (ua, ref, extraHeaders) = MpvOptionsBuilder.formatHttpHeaderFields(
+            if (isAccelerated) emptyMap() else currentHeaders
+        )
 
         callQueue.post("loadMedia") {
             if (isReleased || !mpvReady || activeMpvOwner !== this) return@post
@@ -941,6 +966,38 @@ class MpvPlayerController(
 
     fun setControlsVisible(visible: Boolean) {
         controlsVisibleHint = visible
+        if (visible) publishBufferedPosition()
+    }
+
+    private fun resetBufferingTracking() {
+        pausedForCache = false
+        userSeekPending = false
+        seekStalled = false
+        mainHandler.removeCallbacks(seekStalledRunnable)
+        latestBufferingPct = 0L
+        latestCacheSpeedBps = 0L
+        latestCacheTimeSec = 0L
+        latestCacheDurationSec = 0L
+    }
+
+    /** `FILE_LOADED`/`PLAYBACK_RESTART` can arrive while mpv still waits for cache, so derive the flag. */
+    private fun refreshBufferingState() {
+        if (isReleased) return
+        val opening = currentUrl != null && !sawFileLoaded && _state.value.errorMessage == null
+        val buffering = opening || pausedForCache || seekStalled
+        _state.value = _state.value.copy(
+            isBuffering = buffering,
+            bufferingPercent = if (pausedForCache) latestBufferingPct.toFloat() else 0f,
+            cacheSpeedBps = if (buffering) latestCacheSpeedBps else 0L
+        )
+    }
+
+    private fun publishBufferedPosition() {
+        if (isReleased) return
+        val bufferedMs = maxOf(latestCacheTimeSec * 1_000L, lastKnownPositionMs + latestCacheDurationSec * 1_000L)
+        if (bufferedMs != _state.value.bufferedPositionMs) {
+            _state.value = _state.value.copy(bufferedPositionMs = bufferedMs)
+        }
     }
 
     fun addExternalSubtitle(uriString: String, selectNow: Boolean = true) {
@@ -1297,6 +1354,7 @@ class MpvPlayerController(
         val duration = _state.value.durationMs
         val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
         lastKnownPositionMs = clamped
+        userSeekPending = sawFileLoaded
         callQueue.post("seek") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.command(arrayOf("seek", String.format(java.util.Locale.US, "%.3f", clamped / 1000.0), "absolute"))
         }
@@ -1411,6 +1469,7 @@ class MpvPlayerController(
             if (isReleased || activeMpvOwner !== this) return@post
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> {
+                    awaitingStartFile = false
                     sawFileLoaded = false
                     sawVideoReconfig = false
                     sawEofReached = false
@@ -1418,7 +1477,8 @@ class MpvPlayerController(
                 }
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
                     sawFileLoaded = true
-                    _state.value = _state.value.copy(isBuffering = false, errorMessage = null)
+                    _state.value = _state.value.copy(errorMessage = null)
+                    refreshBufferingState()
                     callQueue.post("resetStart") {
                         withMpv {
                             MPVLib.setPropertyString("start", "none")
@@ -1433,6 +1493,7 @@ class MpvPlayerController(
                     }
                 }
                 MPVLib.MPV_EVENT_END_FILE -> {
+                    if (awaitingStartFile) return@post
                     stopStallWatchdog()
                     val durationMs = _state.value.durationMs
                     val nearEnd = durationMs > 0L && lastKnownPositionMs >= durationMs - 2_500L
@@ -1454,6 +1515,12 @@ class MpvPlayerController(
                             isBuffering = false,
                             errorMessage = "Playback failed. Try switching decoder mode or another stream."
                         )
+                    } else if (durationMs > 0L) {
+                        _state.value = _state.value.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            errorMessage = "The connection to this stream was lost. Retry or choose another stream."
+                        )
                     }
                 }
                 MPVLib.MPV_EVENT_VIDEO_RECONFIG -> {
@@ -1461,7 +1528,7 @@ class MpvPlayerController(
                     applyScaleModeNow()
                 }
                 MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
-                    _state.value = _state.value.copy(isBuffering = false)
+                    refreshBufferingState()
                     if (!userPaused) {
                         callQueue.post("ensurePlaying") {
                             withMpv { MPVLib.setPropertyBoolean("pause", false) }
@@ -1485,11 +1552,26 @@ class MpvPlayerController(
                     if (value) stopStallWatchdog()
                 }
                 "paused-for-cache" -> {
-                    _state.value = _state.value.copy(isBuffering = value)
+                    pausedForCache = value
+                    refreshBufferingState()
                     if (value) {
                         stopStallWatchdog()
                     } else if (sawFileLoaded && !userPaused) {
                         scheduleStallWatchdog()
+                    }
+                }
+                "seeking" -> {
+                    mainHandler.removeCallbacks(seekStalledRunnable)
+                    if (value) {
+                        // mpv also reports "seeking" before the first frame; only user seeks may show the
+                        // spinner, because isBuffering silences the first-frame stall watchdog.
+                        if (userSeekPending) mainHandler.postDelayed(seekStalledRunnable, SEEK_SPINNER_DELAY_MS)
+                    } else {
+                        userSeekPending = false
+                        if (seekStalled) {
+                            seekStalled = false
+                            refreshBufferingState()
+                        }
                     }
                 }
                 "eof-reached" -> if (value) {
@@ -1505,38 +1587,31 @@ class MpvPlayerController(
         if (isReleased || activeMpvOwner !== this) return
         when (property) {
             "cache-buffering-state" -> {
-                val pct = value.coerceIn(0L, 100L)
-                if (!controlsVisibleHint && !_state.value.isBuffering) return
-                val now = SystemClock.elapsedRealtime()
-                if (abs(pct - lastBufferingPct) < 2L && now - lastCacheEmitElapsedMs < 1_000L) return
-                lastBufferingPct = pct
-                lastCacheEmitElapsedMs = now
+                latestBufferingPct = value.coerceIn(0L, 100L)
+                if (!_state.value.isBuffering) return
+                if (abs(latestBufferingPct - lastBufferingPct) < 2L) return
+                lastBufferingPct = latestBufferingPct
                 mainHandler.post {
-                    if (!isReleased && activeMpvOwner === this) {
-                        _state.value = _state.value.copy(bufferingPercent = pct.toFloat())
-                    }
+                    if (activeMpvOwner === this && sawFileLoaded) refreshBufferingState()
                 }
             }
             "cache-speed" -> {
-                val bps = value.coerceAtLeast(0L)
-                if (!controlsVisibleHint && !_state.value.isBuffering) return
+                latestCacheSpeedBps = value.coerceAtLeast(0L)
+                // Only shown in the buffering HUD; stay silent during smooth playback.
+                if (!_state.value.isBuffering) return
                 mainHandler.post {
-                    if (!isReleased && activeMpvOwner === this) {
-                        _state.value = _state.value.copy(cacheSpeedBps = bps)
-                    }
+                    if (activeMpvOwner === this && sawFileLoaded) refreshBufferingState()
                 }
             }
+            "demuxer-cache-duration" -> latestCacheDurationSec = value.coerceAtLeast(0L)
             "demuxer-cache-time" -> {
-                val sec = value.coerceAtLeast(0L)
+                latestCacheTimeSec = value.coerceAtLeast(0L)
                 if (!controlsVisibleHint) return
                 val now = SystemClock.elapsedRealtime()
-                if (abs(sec - lastCacheTimeSec) < 2L && now - lastCacheEmitElapsedMs < 1_000L) return
-                lastCacheTimeSec = sec
+                if (now - lastCacheEmitElapsedMs < 500L) return
                 lastCacheEmitElapsedMs = now
                 mainHandler.post {
-                    if (!isReleased && activeMpvOwner === this) {
-                        _state.value = _state.value.copy(bufferedPositionMs = sec * 1000L)
-                    }
+                    if (activeMpvOwner === this) publishBufferedPosition()
                 }
             }
             "video-params/w" -> mainHandler.post {
@@ -1834,6 +1909,7 @@ class MpvPlayerController(
 
     companion object {
         private const val STALL_WATCHDOG_TIMEOUT_MS = 2_500L
+        private const val SEEK_SPINNER_DELAY_MS = 400L
         private val mpvLifecycleLock = Any()
 
         @Volatile

@@ -56,7 +56,7 @@ object MpvOptionsBuilder {
 
     /**
      * Maps the user's MB buffer preset (`25`, `50`, `75`, `100`) to `(demuxerMaxBytesMb, demuxerMaxBackBytesMb)`.
-     * Kept lean on mobile to avoid continuous high-power Wi-Fi/5G burst prefetching and hot RAM.
+     * Local torrent streams stay lean; remote streams get a deep RAM cache to ride out slow hosters.
      */
     fun resolveCacheSizeMb(bufferSizeMb: Int, isLoopbackStream: Boolean): Pair<Int, Int> {
         if (isLoopbackStream) {
@@ -295,7 +295,8 @@ object MpvOptionsBuilder {
             "demuxer-readahead-secs" to "60",
             "demuxer-thread" to "yes",
             "network-timeout" to "20",
-            "stream-lavf-o" to "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=3,rw_timeout=15000000,multiple_requests=1",
+            // [..] quotes the comma; unquoted, mpv rejects the entire key/value list.
+            "stream-lavf-o" to "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=[4xx,5xx],reconnect_delay_max=3,rw_timeout=15000000,multiple_requests=1",
             "hr-seek" to "default",
             "hr-seek-framedrop" to "yes",
             "initial-audio-sync" to "yes",
@@ -459,7 +460,8 @@ object MpvOptionsBuilder {
             when (key.lowercase()) {
                 "user-agent" -> userAgent = value
                 "referer", "referrer" -> referrer = value
-                else -> extras.add("$key: $value")
+                // mpv splits this list on commas unless they are escaped.
+                else -> extras.add("$key: $value".replace(",", "\\,"))
             }
         }
         val fields = if (extras.isEmpty()) null else extras.joinToString(",")

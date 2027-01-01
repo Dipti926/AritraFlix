@@ -94,6 +94,7 @@ import com.aritraflix.app.domain.model.PlaybackLanguageOptions
 import com.aritraflix.app.domain.model.SubtitleFont
 import com.aritraflix.app.domain.model.SubtitlePreset
 import com.aritraflix.app.domain.model.SubtitleStyle
+import com.aritraflix.app.engine.player.HttpStreamAccelerator
 import com.aritraflix.app.ui.theme.NetflixRed
 import com.aritraflix.app.ui.theme.NetflixTextSecondary
 
@@ -313,8 +314,27 @@ fun PlaybackSettingsScreen(
                         title = "Multi-Connection HTTP Accelerator",
                         subtitle = "Opens parallel connections to speed up throttled HTTP/HDHub4u hosters",
                         checked = settings.httpAcceleratorEnabled,
-                        onCheckedChange = viewModel::setHttpAcceleratorEnabled
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setHttpAcceleratorEnabled(it)
+                        }
                     )
+                    if (settings.httpAcceleratorEnabled) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            MonochromeSegmentedControl(
+                                options = HttpStreamAccelerator.WORKER_OPTIONS,
+                                selected = settings.httpAcceleratorConnections,
+                                labelFor = { "$it connections" },
+                                onSelect = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.setHttpAcceleratorConnections(it)
+                                }
+                            )
+                        }
+                    }
+
+                    RowDivider()
+
                     // Opt-in Experimental GPU-Next Renderer (OFF by default — vo=gpu is rock-solid)
                     PlaybackToggleRow(
                         title = "Experimental GPU-Next Renderer",

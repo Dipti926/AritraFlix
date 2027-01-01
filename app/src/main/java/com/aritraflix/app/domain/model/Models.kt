@@ -496,6 +496,7 @@ data class AppSettings(
     val rememberLastVideoEffect: Boolean = true,
     val experimentalGpuNextEnabled: Boolean = false,
     val httpAcceleratorEnabled: Boolean = true,
+    val httpAcceleratorConnections: Int = 4,
     val customVideoEffects: List<CustomVideoEffect> = emptyList(),
     // Euthopiar-inspired Playback & Subtitle Studio preferences (battery-safe defaults)
     val defaultStreamQuality: String = "Auto",

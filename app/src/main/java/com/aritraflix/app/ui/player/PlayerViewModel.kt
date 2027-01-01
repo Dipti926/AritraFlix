@@ -20,6 +20,7 @@ import com.aritraflix.app.domain.model.WatchedStatus
 import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.repository.TrackingRepository
 import com.aritraflix.app.domain.repository.WatchHistoryRepository
+import com.aritraflix.app.engine.player.HttpStreamAccelerator
 import com.aritraflix.app.engine.player.SubtitleCue
 import com.aritraflix.app.engine.player.SubtitleCueParser
 import com.aritraflix.app.engine.torrent.TorrentEngine
@@ -61,6 +62,9 @@ class PlaybackSessionHolder @Inject constructor() {
     }
 }
 
+/** What libmpv should open for a direct stream; [attempt] changes on every (re)start. */
+data class HttpPlaybackTarget(val streamId: String, val url: String, val attempt: Int)
+
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -85,9 +89,14 @@ class PlayerViewModel @Inject constructor(
     private val _expectedTorrentRequestId = MutableStateFlow(0L)
     val expectedTorrentRequestId: StateFlow<Long> = _expectedTorrentRequestId.asStateFlow()
 
-    private val httpAccelerator = com.aritraflix.app.engine.player.HttpStreamAccelerator()
-    private val _acceleratedHttpUrl = MutableStateFlow<String?>(null)
-    val acceleratedHttpUrl: StateFlow<String?> = _acceleratedHttpUrl.asStateFlow()
+    private val httpAccelerator = HttpStreamAccelerator()
+    private val httpTargetLock = Any()
+    private var httpPrepareJob: Job? = null
+    private var httpAttempt = 0
+    private val _httpPlaybackTarget = MutableStateFlow<HttpPlaybackTarget?>(null)
+
+    /** `null` while the hoster is being probed, so the player never loads a stream twice. */
+    val httpPlaybackTarget: StateFlow<HttpPlaybackTarget?> = _httpPlaybackTarget.asStateFlow()
 
     private val _resumeState = MutableStateFlow<PlaybackResumeState?>(null)
     val resumeState: StateFlow<PlaybackResumeState?> = _resumeState.asStateFlow()
@@ -280,23 +289,55 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun prepareStreamIfP2p(request: PlaybackRequest) {
-        _acceleratedHttpUrl.value = null
+    private fun resetHttpPlayback() {
+        httpPrepareJob?.cancel()
         httpAccelerator.stop()
+        synchronized(httpTargetLock) {
+            httpAttempt += 1
+            _httpPlaybackTarget.value = null
+        }
+    }
+
+    private fun prepareHttpStream(request: PlaybackRequest) {
+        val rawUrl = request.stream.url ?: return
+        val attempt = synchronized(httpTargetLock) { httpAttempt }
+        var fellBack = false
+        fun publish(url: String, direct: Boolean) = synchronized(httpTargetLock) {
+            // Ignore late results of a closed/replaced stream, and never undo a fallback.
+            if (attempt != httpAttempt || (fellBack && !direct)) return@synchronized
+            fellBack = fellBack || direct
+            _httpPlaybackTarget.value = HttpPlaybackTarget(request.stream.id, url, attempt)
+        }
+        if (HttpStreamAccelerator.shouldBypass(rawUrl)) {
+            publish(rawUrl, direct = true)
+            return
+        }
+        httpPrepareJob = viewModelScope.launch(Dispatchers.IO) {
+            val s = preferencesStore.settingsFlow.first()
+            val localUrl = if (s.httpAcceleratorEnabled) {
+                httpAccelerator.probeAndStart(
+                    url = rawUrl,
+                    headers = request.stream.requestHeaders,
+                    connections = s.httpAcceleratorConnections,
+                    onFallback = { publish(rawUrl, direct = true) }
+                )
+            } else {
+                null
+            }
+            publish(localUrl ?: rawUrl, direct = localUrl == null)
+        }
+    }
+
+    override fun onCleared() {
+        resetHttpPlayback()
+        super.onCleared()
+    }
+
+    fun prepareStreamIfP2p(request: PlaybackRequest) {
+        resetHttpPlayback()
         if (!request.stream.isP2p) {
             _expectedTorrentRequestId.value = 0L
-            val rawUrl = request.stream.url
-            if (!rawUrl.isNullOrBlank() && !com.aritraflix.app.engine.player.HttpStreamAccelerator.shouldBypass(rawUrl)) {
-                viewModelScope.launch(Dispatchers.IO) {
-                    val s = preferencesStore.settingsFlow.first()
-                    if (s.httpAcceleratorEnabled) {
-                        val localUrl = httpAccelerator.probeAndStart(rawUrl, request.stream.requestHeaders)
-                        if (localUrl != null) {
-                            _acceleratedHttpUrl.value = localUrl
-                        }
-                    }
-                }
-            }
+            prepareHttpStream(request)
             return
         }
         val reqId = runCatching { torrentEngine.beginRequest() }.getOrDefault(0L)
@@ -613,8 +654,7 @@ class PlayerViewModel @Inject constructor(
             TorrentEngineService.stop(context, clearCache = clearOnClose)
             torrentEngine.stopAsync(clearCache = clearOnClose)
         }
-        httpAccelerator.stop()
-        _acceleratedHttpUrl.value = null
+        resetHttpPlayback()
         _overlayCues.value = emptyList()
         _selectedExternalSubtitleUrl.value = null
         _availableExternalSubtitles.value = emptyList()
