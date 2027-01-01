@@ -286,11 +286,11 @@ class PlayerViewModel @Inject constructor(
         if (!request.stream.isP2p) {
             _expectedTorrentRequestId.value = 0L
             val rawUrl = request.stream.url
-            if (!com.aritraflix.app.engine.player.HttpStreamAccelerator.shouldBypass(rawUrl)) {
+            if (!rawUrl.isNullOrBlank() && !com.aritraflix.app.engine.player.HttpStreamAccelerator.shouldBypass(rawUrl)) {
                 viewModelScope.launch(Dispatchers.IO) {
                     val s = preferencesStore.settingsFlow.first()
                     if (s.httpAcceleratorEnabled) {
-                        val localUrl = httpAccelerator.probeAndStart(rawUrl, request.stream.headers)
+                        val localUrl = httpAccelerator.probeAndStart(rawUrl, request.stream.requestHeaders)
                         if (localUrl != null) {
                             _acceleratedHttpUrl.value = localUrl
                         }
