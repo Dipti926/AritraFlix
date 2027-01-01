@@ -2,6 +2,15 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.1.1] - 2027-01-01
+
+**Hotfix:** Fixes movies/streams starting without audio until an audio track is manually selected.
+
+### Fixed
+- **Audio & Video Simultaneous Start (`MpvPlayerController`):**
+  - Reset `aid` to `"auto"` alongside `vid = "auto"` in `loadCurrentMedia(...)` so stale or `"no"` audio track state never carries over between streams.
+  - Added an automatic fallback in `handleTrackListUpdate(...)`: whenever `audioTracks` is non-empty and no audio track is marked selected (`audioTracks.none { it.isSelected }`), the controller automatically selects the preferred language track (or the first available audio track) so audio starts immediately with video.
+
 ## [v2.1.0] - 2026-12-30
 
 **Complete 1:1 Netflix Mobile UI & Animation Overhaul** built natively in Kotlin and Jetpack Compose over AritraFlix's untouched `libmpv`, `v2.0.6` auto `mediacodec_embed` battery mode, Bit-Perfect IEM audio, Apple Glass subtitles, `NuvioEngine` P2P, and zero-built-in-add-ons architecture.

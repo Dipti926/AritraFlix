@@ -658,6 +658,7 @@ class MpvPlayerController(
                 voDisabledForDetach = false
             }
             MPVLib.setPropertyString("vid", "auto")
+            MPVLib.setPropertyString("aid", "auto")
             MPVLib.setPropertyString("user-agent", ua ?: "AritraFlix/${BuildConfig.VERSION_NAME}")
             MPVLib.setPropertyString("referrer", ref.orEmpty())
             MPVLib.setPropertyString("http-header-fields", extraHeaders.orEmpty())
@@ -1647,17 +1648,30 @@ class MpvPlayerController(
             applySurfaceFrameRate(snapshot.fps)
         }
 
+        var audioSelectedByPref = false
         if (pendingRestoreAudio && audioTracks.isNotEmpty()) {
             val match = audioTracks.firstOrNull { selectedAudioTrackId != null && it.id == selectedAudioTrackId }
                 ?: audioTracks.firstOrNull { !selectedAudioTrackName.isNullOrBlank() && it.name.equals(selectedAudioTrackName, true) }
             if (match != null) {
                 pendingRestoreAudio = false
-                if (!match.isSelected) selectAudioTrack(match.id)
+                if (!match.isSelected) {
+                    selectAudioTrack(match.id)
+                    audioSelectedByPref = true
+                }
             }
         } else if (!appliedInitialAudioPref && audioTracks.size > 1 && preferredAudioLanguage != "auto") {
             appliedInitialAudioPref = true
             val match = audioTracks.firstOrNull { PlaybackLanguageOptions.matchesLanguage(it.name, preferredAudioLanguage) }
-            if (match != null && !match.isSelected) selectAudioTrack(match.id)
+            if (match != null && !match.isSelected) {
+                selectAudioTrack(match.id)
+                audioSelectedByPref = true
+            }
+        }
+        if (!audioSelectedByPref && audioTracks.isNotEmpty() && audioTracks.none { it.isSelected }) {
+            val fallback = audioTracks.firstOrNull {
+                preferredAudioLanguage != "auto" && PlaybackLanguageOptions.matchesLanguage(it.name, preferredAudioLanguage)
+            } ?: audioTracks.first()
+            selectAudioTrack(fallback.id)
         }
 
         var subChangedByPref = false
