@@ -463,7 +463,8 @@ class DetailViewModel @Inject constructor(
             stream = stream,
             externalSubtitles = mergedSubs,
             startPositionMs = saved?.positionMs ?: 0L,
-            genres = details.genres
+            genres = details.genres,
+            alternatives = _uiState.value.streams
         )
     }
 

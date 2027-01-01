@@ -40,6 +40,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import com.aritraflix.app.domain.model.StreamMediaHint
+import com.aritraflix.app.domain.model.StreamSource
+import com.aritraflix.app.domain.usecase.StreamFailover
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import android.net.Uri
@@ -61,6 +65,8 @@ class PlaybackSessionHolder @Inject constructor() {
         _activeRequest.value = null
     }
 }
+
+private const val ALTERNATIVE_SEARCH_TIMEOUT_MS = 20_000L
 
 /** What libmpv should open for a direct stream; [attempt] changes on every (re)start. */
 data class HttpPlaybackTarget(val streamId: String, val url: String, val attempt: Int)
@@ -333,7 +339,68 @@ class PlayerViewModel @Inject constructor(
         super.onCleared()
     }
 
+    private val triedStreams = mutableSetOf<String>()
+    private var searchedForAlternatives = false
+    private var foundAlternatives: List<StreamSource> = emptyList()
+
+    private val _preparedStreamId = MutableStateFlow<String?>(null)
+
+    /** The stream whose probe/torrent state is current; older errors must not be attributed to it. */
+    val preparedStreamId: StateFlow<String?> = _preparedStreamId.asStateFlow()
+
+    /**
+     * Replaces a stream that never started with the next one of the same kind (HTTP or P2P).
+     * Returns false when there is nothing left to try.
+     */
+    suspend fun switchToNextStream(failed: PlaybackRequest): Boolean {
+        triedStreams += StreamFailover.key(failed.stream)
+        if (triedStreams.size >= StreamFailover.MAX_ATTEMPTS) return false
+        var next = StreamFailover.next(failed.stream, failed.alternatives + foundAlternatives, triedStreams)
+        if (next == null && !searchedForAlternatives) {
+            // Resumed from Home, or picked before every add-on had answered: search again.
+            searchedForAlternatives = true
+            foundAlternatives = searchStreams(failed)
+            next = StreamFailover.next(failed.stream, failed.alternatives + foundAlternatives, triedStreams)
+        }
+        val stream = next ?: return false
+        if (activeRequest.value?.stream?.id != failed.stream.id) return false
+        resetHttpPlayback()
+        _preparedStreamId.value = null
+        playbackSessionHolder.set(
+            failed.copy(
+                stream = stream,
+                externalSubtitles = (stream.embeddedSubtitles + failed.externalSubtitles).distinctBy { it.url }
+            )
+        )
+        // Continue Watching should reopen the stream that is being played, not the broken one.
+        // Launched, not awaited: the new request cancels the caller's effect at its next suspension.
+        viewModelScope.launch(Dispatchers.IO) {
+            resumeStore.update(failed.mediaId, failed.episodeId) { it.copy(stream = stream) }
+        }
+        _resumeState.value = _resumeState.value?.copy(stream = stream)
+        return true
+    }
+
+    private suspend fun searchStreams(request: PlaybackRequest): List<StreamSource> {
+        var latest = emptyList<StreamSource>()
+        withTimeoutOrNull(ALTERNATIVE_SEARCH_TIMEOUT_MS) {
+            addonRepository.observeStreamsProgressive(
+                type = request.mediaType,
+                id = request.episodeId ?: request.mediaId,
+                mediaHint = StreamMediaHint(
+                    title = request.title,
+                    year = null,
+                    seasonNumber = request.seasonNumber,
+                    episodeNumber = request.episodeNumber,
+                    imdbId = request.imdbId
+                )
+            ).collect { latest = it.streams }
+        }
+        return latest
+    }
+
     fun prepareStreamIfP2p(request: PlaybackRequest) {
+        _preparedStreamId.value = request.stream.id
         resetHttpPlayback()
         if (!request.stream.isP2p) {
             _expectedTorrentRequestId.value = 0L

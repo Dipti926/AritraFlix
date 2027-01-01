@@ -1,5 +1,11 @@
 package com.aritraflix.app.ui.home
 
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.HazeState
+import com.aritraflix.app.ui.theme.liquidGlass
+import com.aritraflix.app.ui.theme.glassEdge
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -216,11 +222,14 @@ fun HomeScreen(
         else onOpenDetail(item.type, item.id, item.addonUrl.ifBlank { null })
     }
 
+    val glass = remember { HazeState() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(NetflixDesignSystem.CanvasBlack)
     ) {
+        // Everything the top bar and the categories overlay frost over.
+        Box(Modifier.fillMaxSize().haze(glass)) {
         // Dynamic Ambient Top Gradient Wash fading smoothly into pure #000000
         Box(
             modifier = Modifier
@@ -406,11 +415,17 @@ fun HomeScreen(
             }
         }
 
+        }
+
         // Sticky Translucent Top Bar + Collapsing Filter Pill Row
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(topBarBg)
+                .then(
+                    // Clear over the billboard, frosted glass once content scrolls underneath.
+                    if (isScrolled) Modifier.liquidGlass(glass).glassEdge(atTop = false)
+                    else Modifier.background(topBarBg)
+                )
                 .statusBarsPadding()
         ) {
             Row(
@@ -511,9 +526,10 @@ fun HomeScreen(
         // Full-Screen Dark Translucent Categories Overlay with Floating White X Button
         AnimatedVisibility(
             visible = showCategoriesOverlay,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(180)),
-            modifier = Modifier.fillMaxSize()
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                scaleIn(spring(dampingRatio = 0.82f, stiffness = 300f), initialScale = 1.08f),
+            exit = fadeOut(tween(180)) + scaleOut(tween(200), targetScale = 1.06f),
+            modifier = Modifier.fillMaxSize().liquidGlass(glass)
         ) {
             NetflixCategoriesOverlay(
                 genres = allGenres,
@@ -1018,7 +1034,7 @@ private fun NetflixCategoriesOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NetflixDesignSystem.CategoryOverlayBg)
+            .background(Color.Black.copy(alpha = 0.35f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

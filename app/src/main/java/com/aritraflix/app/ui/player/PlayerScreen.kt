@@ -87,6 +87,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.border
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import com.aritraflix.app.domain.usecase.StreamFailover
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -408,6 +412,11 @@ fun PlayerScreen(
     LaunchedEffect(req.stream.id) {
         viewModel.prepareStreamIfP2p(req)
     }
+    val preparedStreamId by viewModel.preparedStreamId.collectAsStateWithLifecycle()
+    var failoverNotice by remember { mutableStateOf<String?>(null) }
+    var failoverExhausted by remember(req.stream.id) { mutableStateOf(false) }
+    var failoverAttempt by remember { mutableIntStateOf(1) }
+    var retryTick by remember { mutableIntStateOf(0) }
 
     val activeTorrentStats = if (expectedTorrentReqId > 0L && torrentStats.requestId == expectedTorrentReqId) {
         torrentStats
@@ -431,6 +440,47 @@ fun PlayerScreen(
 
     var attachedUrl by remember { mutableStateOf<String?>(null) }
     var attachedStreamId by remember { mutableStateOf<String?>(null) }
+
+    // Until the first moving frame, a stream that errors or stalls is replaced by the next of its kind.
+    val latestTorrentStats by rememberUpdatedState(activeTorrentStats)
+    val latestP2pEnabled by rememberUpdatedState(settings.p2pEnabled)
+    LaunchedEffect(req.stream.id, retryTick) {
+        var waitedMs = 0L
+        while (true) {
+            delay(500L)
+            val isP2p = req.stream.isP2p
+            if (viewModel.preparedStreamId.value != req.stream.id) continue
+            // The previous stream's state is cleared by abandon() before this one is prepared.
+            if (controller.state.value.playbackStarted) {
+                failoverNotice = null
+                return@LaunchedEffect
+            }
+            if (!isPlayerInForeground || (isP2p && !latestP2pEnabled)) continue
+            waitedMs += 500L
+            val player = controller.state.value
+            val torrent = latestTorrentStats
+            val failed = (if (isP2p) torrent.errorMessage else null) ?: player.errorMessage
+            val progressing = if (isP2p) {
+                torrent.downloadSpeedBps > 100_000L || player.durationMs > 0L
+            } else {
+                player.cacheSpeedBps > 150_000L || player.durationMs > 0L
+            }
+            if (failed == null && waitedMs < StreamFailover.startTimeoutMs(isP2p, progressing)) continue
+
+            val kind = if (isP2p) "P2P" else "HTTPS"
+            failoverNotice = "Stream not responding. Finding the next $kind stream…"
+            controller.abandon()
+            attachedUrl = null
+            if (viewModel.switchToNextStream(req)) {
+                failoverAttempt += 1
+                failoverNotice = "Trying $kind stream $failoverAttempt…"
+            } else {
+                failoverNotice = null
+                failoverExhausted = true
+            }
+            return@LaunchedEffect
+        }
+    }
 
     // Request native HDR window color mode on supported displays when HDR mode allows
     LaunchedEffect(activity, displaySupportsHdr, playerState.isHdrContent, settings.hdrHandlingMode) {
@@ -752,7 +802,15 @@ fun PlayerScreen(
             "Invalid stream URL. Please choose another stream."
         } else null
         val isP2pError = p2pDisabledErr != null || activeTorrentStats.errorMessage != null
-        val err = p2pDisabledErr ?: activeTorrentStats.errorMessage ?: invalidDirectErr ?: playerState.errorMessage
+        val streamErr = activeTorrentStats.errorMessage ?: playerState.errorMessage
+        // While another stream can still be tried, the switch replaces the error screen.
+        val err = p2pDisabledErr ?: invalidDirectErr ?: when {
+            preparedStreamId != req.stream.id -> null
+            failoverExhausted -> streamErr
+                ?: "No ${if (req.stream.isP2p) "P2P" else "HTTPS"} stream could be started. Choose another stream."
+            playerState.playbackStarted -> streamErr
+            else -> null
+        }
         if (err != null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -767,6 +825,9 @@ fun PlayerScreen(
                         if ((isP2pError && settings.p2pEnabled) || (!isP2pError && hasDirectUrl)) {
                             TextButton(onClick = {
                                 attachedUrl = null
+                                failoverExhausted = false
+                                retryTick += 1
+                                controller.abandon()
                                 viewModel.prepareStreamIfP2p(req)
                             }) {
                                 Text("Retry Stream", color = NetflixRed, fontWeight = FontWeight.Bold)
@@ -786,6 +847,28 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+
+        // Which stream is being tried after the chosen one failed to start
+        var lastNotice by remember { mutableStateOf("") }
+        failoverNotice?.let { lastNotice = it }
+        AnimatedVisibility(
+            visible = failoverNotice != null && err == null,
+            enter = fadeIn(tween(220)) + slideInVertically(spring(dampingRatio = 0.75f, stiffness = 380f)) { -it },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp)
+        ) {
+            // The video surface cannot be blurred from Compose, so this is a translucent glass tint.
+            Text(
+                text = lastNotice,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xB3202020))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            )
         }
 
         // Buffering spinner during active playback with live cache speed

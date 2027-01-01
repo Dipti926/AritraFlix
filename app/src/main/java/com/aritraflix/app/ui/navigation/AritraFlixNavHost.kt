@@ -1,5 +1,13 @@
 package com.aritraflix.app.ui.navigation
 
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.HazeState
+import com.aritraflix.app.ui.theme.liquidGlass
+import com.aritraflix.app.ui.theme.glassEdge
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -144,14 +152,22 @@ fun AritraFlixNavHost(
             .fillMaxSize()
             .background(tokens.background)
     ) {
+        val glass = remember { HazeState() }
         NavHost(
             navController = navController,
             startDestination = BottomTab.HOME.route,
-            enterTransition = { fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) },
-            exitTransition = { fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing)) },
-            popEnterTransition = { fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) },
-            popExitTransition = { fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing)) },
-            modifier = Modifier.fillMaxSize()
+            enterTransition = {
+                fadeIn(tween(260, easing = LinearOutSlowInEasing)) +
+                    scaleIn(spring(dampingRatio = 0.86f, stiffness = 320f), initialScale = 0.96f)
+            },
+            exitTransition = { fadeOut(tween(120, easing = FastOutLinearInEasing)) },
+            popEnterTransition = {
+                fadeIn(tween(260, easing = LinearOutSlowInEasing)) +
+                    scaleIn(spring(dampingRatio = 0.86f, stiffness = 320f), initialScale = 1.03f)
+            },
+            popExitTransition = { fadeOut(tween(120, easing = FastOutLinearInEasing)) },
+            // Only the Netflix bar blurs what is behind it.
+            modifier = Modifier.fillMaxSize().then(if (isNetflix) Modifier.haze(glass) else Modifier)
         ) {
             composable(BottomTab.HOME.route) {
                 HomeScreen(
@@ -258,7 +274,10 @@ fun AritraFlixNavHost(
                 NetflixBottomNavBar(
                     currentRoute = currentRoute,
                     onSelect = navigateToTab,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .liquidGlass(glass)
+                        .glassEdge(atTop = true)
                 )
             } else {
                 Box(
@@ -310,10 +329,8 @@ private fun NetflixBottomNavBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(NetflixDesignSystem.NavBarSurface)
             .navigationBarsPadding()
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = NetflixDesignSystem.Hairline)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -329,14 +346,25 @@ private fun NetflixBottomNavBar(
                     animationSpec = tween(150),
                     label = "nfTabTint"
                 )
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.86f else if (selected) 1.08f else 1f,
+                    animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+                    label = "nfTabScale"
+                )
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
                         .height(56.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interaction,
                             indication = null,
                             onClick = {
                                 haptics.navSelect()
