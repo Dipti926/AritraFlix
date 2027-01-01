@@ -32,7 +32,7 @@ private const val TAG = "HttpStreamAccelerator"
  * Local loopback (`127.0.0.1:<ephemeralPort>`) multi-connection HTTP range proxy.
  *
  * Hosters such as FSLv2, HubCloud and PixelDrain often throttle each TCP connection. This proxy
- * downloads `2 MB` chunks over several connections into a sliding RAM window and serves them to
+ * downloads `512 KB` chunks over several connections into a sliding RAM window and serves them to
  * `libmpv` as one ordinary seekable HTTP stream. Bytes are forwarded as they arrive, so the chunk
  * size never delays startup or seeks.
  *
@@ -539,7 +539,7 @@ class HttpStreamAccelerator internal constructor(
     }
 
     companion object {
-        const val CHUNK_SIZE_BYTES = 2 * 1024 * 1024
+        const val CHUNK_SIZE_BYTES = 512 * 1024
         const val AHEAD_WINDOW_BYTES = 40L * 1024L * 1024L
         const val BEHIND_WINDOW_BYTES = 8L * 1024L * 1024L
         const val MIN_ACCELERATE_BYTES = 10L * 1024L * 1024L

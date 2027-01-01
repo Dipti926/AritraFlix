@@ -2,6 +2,19 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.2.0] - 2027-01-01
+
+### Added
+- **Nuvio plugin repositories:** install a repository whose `manifest.json` lists `scrapers`. Providers run in an embedded QuickJS engine with `fetch`, `cheerio` and `crypto-js`, and their results appear with the other streams. Scripts refresh daily. Provider code can only reach public addresses.
+- **GitHub links:** paste a repository page (`github.com/owner/repo`) and the app finds its `manifest.json`, `repo.json` or `plugins.json`.
+
+### Fixed
+- **Stall after seeking** with the HTTP accelerator: download chunks are now `512 KB` (was `2 MB`), so all connections contribute right after a seek.
+
+### Notes
+- Nuvio providers are third-party scripts; some return nothing when their website is down or blocked on your network.
+- A Nuvio repository is enabled, disabled or removed as a whole.
+
 ## [v2.1.3] - 2027-01-01
 
 **HTTP/HTTPS anti-stutter release:** multi-connection accelerator for throttled hosters (HDHub4u, FSLv2, HubCloud, PixelDrain, etc.) plus `libmpv` buffering fixes. `v2.1.2` was tagged but never published because its build failed; this release replaces it.

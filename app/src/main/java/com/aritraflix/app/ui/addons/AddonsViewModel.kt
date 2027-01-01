@@ -3,6 +3,7 @@ package com.aritraflix.app.ui.addons
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aritraflix.app.data.remote.CloudstreamJsonParser
+import com.aritraflix.app.data.remote.GithubSourceUrls
 import com.aritraflix.app.data.repository.CloudstreamRepository
 import com.aritraflix.app.domain.model.AddonConfig
 import com.aritraflix.app.domain.model.CloudstreamRepoConfig
@@ -69,7 +70,14 @@ class AddonsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isInstalling = true, statusMessage = null, isError = false)
 
-            val normalized = CloudstreamJsonParser.normalizeInputUrl(rawInput)
+            val typed = CloudstreamJsonParser.normalizeInputUrl(rawInput)
+            // A GitHub repository page stands for the manifest inside it.
+            val github = GithubSourceUrls.candidates(typed)
+            val normalized = if (github.isEmpty()) {
+                typed
+            } else {
+                withContext(Dispatchers.IO) { github.firstOrNull { fetchText(it) != null } } ?: github.first()
+            }
             if (rawInput.startsWith("cloudstreamrepo://", true) ||
                 CloudstreamJsonParser.isDirectCs3Url(normalized)
             ) {
@@ -89,15 +97,7 @@ class AddonsViewModel @Inject constructor(
                 if (!normalized.startsWith("https://", true) && !normalized.startsWith("http://", true)) {
                     return@withContext null
                 }
-                runCatching {
-                    val req = Request.Builder()
-                        .url(normalized)
-                        .header("User-Agent", "AritraFlix-AddonClient/1.0")
-                        .build()
-                    okHttpClient.newCall(req).execute().use { res ->
-                        if (!res.isSuccessful) null else res.body?.string()
-                    }
-                }.getOrNull()
+                fetchText(normalized)
             }
 
             if (fetchedBody != null) {
@@ -125,6 +125,16 @@ class AddonsViewModel @Inject constructor(
             installStremioAddon(normalized)
         }
     }
+
+    private fun fetchText(url: String): String? = runCatching {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "AritraFlix-AddonClient/1.0")
+            .build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) null else res.body?.string()
+        }
+    }.getOrNull()
 
     private suspend fun installCloudstreamRepo(url: String, prefetchedBody: String?) {
         cloudstreamRepository.addOrRefreshRepo(url, prefetchedBody = prefetchedBody)

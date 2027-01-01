@@ -527,6 +527,15 @@ data class AddonCatalogDef(
     val supportsSearch: Boolean = false
 )
 
+/** One JavaScript provider of a Nuvio plugin repository. */
+@Serializable
+data class NuvioScraper(
+    val id: String,
+    val name: String,
+    val scriptUrl: String,
+    val types: List<String> = emptyList()
+)
+
 @Serializable
 data class AddonManifest(
     val id: String,
@@ -537,7 +546,8 @@ data class AddonManifest(
     val resources: List<String> = emptyList(),
     val types: List<String> = emptyList(),
     val catalogs: List<AddonCatalogDef> = emptyList(),
-    val idPrefixes: List<String> = emptyList()
+    val idPrefixes: List<String> = emptyList(),
+    val scrapers: List<NuvioScraper> = emptyList()
 ) {
     val supportsCatalog: Boolean get() = resources.isEmpty() || resources.any { it.equals("catalog", true) }
     val supportsMeta: Boolean get() = resources.any { it.equals("meta", true) }

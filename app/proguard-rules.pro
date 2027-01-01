@@ -145,3 +145,6 @@
 -keep class com.aritraflix.app.domain.model.** { *; }
 -keep class com.aritraflix.app.domain.usecase.CloudSyncBundle { *; }
 -keep class com.aritraflix.app.domain.usecase.Cloud*Payload { *; }
+
+# QuickJS (Nuvio plugins): classes and methods are looked up from JNI
+-keep class com.whl.quickjs.** { *; }

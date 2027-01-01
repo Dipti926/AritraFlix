@@ -50,8 +50,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 45
-        versionName = "2.1.3"
+        versionCode = 46
+        versionName = "2.2.0"
 
         resourceConfigurations += setOf("en")
 
@@ -207,6 +207,9 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // JavaScript engine for Nuvio plugin providers
+    implementation("wang.harlon.quickjs:wrapper-android:3.2.3")
 
     // Media Engine: libmpv exclusively (NO ExoPlayer / Media3)
     implementation("dev.jdtech.mpv:libmpv:0.5.1")

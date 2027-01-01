@@ -24,6 +24,8 @@ import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.SubtitleTrack
 import com.aritraflix.app.domain.repository.AddonRepository
 import com.aritraflix.app.domain.usecase.SearchRelevanceRanker
+import com.aritraflix.app.engine.nuvio.NuvioPluginHost
+import com.aritraflix.app.engine.nuvio.NuvioRepo
 import dagger.Lazy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -67,6 +69,7 @@ class AddonRepositoryImpl @Inject constructor(
     private val watchProgressDaoLazy: Lazy<WatchProgressDao>,
     private val playlistDaoLazy: Lazy<PlaylistDao>,
     private val cloudstreamRepositoryLazy: Lazy<CloudstreamRepository>,
+    private val nuvioLazy: Lazy<NuvioPluginHost>,
     private val json: Json
 ) : AddonRepository {
 
@@ -180,7 +183,10 @@ class AddonRepositoryImpl @Inject constructor(
             ) {
                 "Only HTTPS add-on manifest URLs are supported."
             }
-            val manifest = fetchManifestFromNetwork(normalized)
+            val raw = getText(normalized)
+            val nuvio = NuvioRepo.parseManifest(raw, normalized)
+            if (nuvio != null) nuvioLazy.get().install(nuvio)
+            val manifest = nuvio ?: AddonJsonParser.parseManifest(raw)
             val existing = addonDao.getAll()
             val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
             val entity = AddonEntity(
@@ -556,8 +562,12 @@ class AddonRepositoryImpl @Inject constructor(
                 launch {
                     val url = "${addon.baseUrl}/stream/${type.apiValue}/${encodeSeg(id)}.json"
                     val result = runCatching {
-                        val raw = getText(url)
-                        if (raw.isBlank()) emptyList() else AddonJsonParser.parseStreams(raw, addon.manifest.name)
+                        if (addon.manifest.scrapers.isNotEmpty()) {
+                            nuvioLazy.get().fetchStreams(addon.manifest, type, id)
+                        } else {
+                            val raw = getText(url)
+                            if (raw.isBlank()) emptyList() else AddonJsonParser.parseStreams(raw, addon.manifest.name)
+                        }
                     }
                     val parsed = result.getOrDefault(emptyList())
                     val err = result.exceptionOrNull()?.message
@@ -651,11 +661,6 @@ class AddonRepositoryImpl @Inject constructor(
         }
 
         fromAddons.distinctBy { it.url }
-    }
-
-    private suspend fun fetchManifestFromNetwork(manifestUrl: String): AddonManifest {
-        val raw = getText(manifestUrl)
-        return AddonJsonParser.parseManifest(raw)
     }
 
     private suspend fun getText(url: String): String {
