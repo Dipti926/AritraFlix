@@ -60,6 +60,8 @@ data class PlayerRuntimeState(
     val autoVideoOutputEnabled: Boolean = true,
     val fellBackToSoftware: Boolean = false,
     val errorMessage: String? = null,
+    /** Video has actually moved since [MpvPlayerController.prepareMedia]. */
+    val playbackStarted: Boolean = false,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
     val audioDelayMs: Long = 0L,
@@ -233,6 +235,8 @@ class MpvPlayerController(
     private var pendingStartPositionMs = 0L
     @Volatile
     private var lastKnownPositionMs = 0L
+    @Volatile
+    private var firstFramePositionMs: Long? = null
     private var selectedAudioTrackId: Int? = null
     private var selectedAudioTrackName: String? = null
     private var selectedSubtitleTrackId: Int? = null
@@ -628,9 +632,11 @@ class MpvPlayerController(
         val targetVo = userManualVoOverride ?: computeDesiredVideoOutput(fellBackToSoftwareOverride = false)
         activeVideoOutput = targetVo
 
+        firstFramePositionMs = null
         _state.value = _state.value.copy(
             isBuffering = true,
             errorMessage = null,
+            playbackStarted = false,
             hasEnded = false,
             positionMs = pendingStartPositionMs,
             bufferedPositionMs = 0L,
@@ -648,6 +654,27 @@ class MpvPlayerController(
         } else {
             hasPendingMediaLoad = true
         }
+    }
+
+    /** Drops the current media (to switch streams) without reporting it as a failure. */
+    fun abandon() {
+        if (isReleased) return
+        currentUrl = null
+        hasPendingMediaLoad = false
+        awaitingStartFile = true
+        firstFramePositionMs = null
+        stopStallWatchdog()
+        callQueue.post("abandon") {
+            if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.command(arrayOf("stop"))
+        }
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            isBuffering = true,
+            errorMessage = null,
+            playbackStarted = false,
+            durationMs = 0L,
+            bufferedPositionMs = 0L
+        )
     }
 
     private fun loadCurrentMedia(startPosMs: Long, useHw: Boolean) {
@@ -1330,6 +1357,8 @@ class MpvPlayerController(
     fun pause() {
         if (isReleased) return
         userPaused = true
+        // Pausing on the first frame is a deliberate choice, not a stream that failed to start.
+        if (firstFramePositionMs != null) _state.value = _state.value.copy(playbackStarted = true)
         stopStallWatchdog()
         callQueue.post("pause") {
             if (!isReleased && mpvReady && activeMpvOwner === this) MPVLib.setPropertyBoolean("pause", true)
@@ -1493,7 +1522,7 @@ class MpvPlayerController(
                     }
                 }
                 MPVLib.MPV_EVENT_END_FILE -> {
-                    if (awaitingStartFile) return@post
+                    if (awaitingStartFile || currentUrl == null) return@post
                     stopStallWatchdog()
                     val durationMs = _state.value.durationMs
                     val nearEnd = durationMs > 0L && lastKnownPositionMs >= durationMs - 2_500L
@@ -1528,6 +1557,7 @@ class MpvPlayerController(
                     applyScaleModeNow()
                 }
                 MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
+                    if (sawFileLoaded && firstFramePositionMs == null) firstFramePositionMs = lastKnownPositionMs
                     refreshBufferingState()
                     if (!userPaused) {
                         callQueue.post("ensurePlaying") {
@@ -1638,6 +1668,14 @@ class MpvPlayerController(
         if (property == "time-pos") {
             val posMs = (value * 1000.0).toLong().coerceAtLeast(0L)
             lastKnownPositionMs = posMs
+            val first = firstFramePositionMs
+            if (first != null && abs(posMs - first) >= 1_000L && !_state.value.playbackStarted) {
+                mainHandler.post {
+                    if (!isReleased && activeMpvOwner === this && firstFramePositionMs != null) {
+                        _state.value = _state.value.copy(playbackStarted = true)
+                    }
+                }
+            }
             val now = SystemClock.elapsedRealtime()
             val minInterval = when {
                 controlsVisibleHint -> 250L

@@ -2,6 +2,16 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.3.0] - 2027-01-01
+
+### Added
+- **Automatic next stream:** if the stream you picked errors or does not start, the player moves on by itself. An HTTPS pick only tries other HTTPS streams (another host first); a P2P pick only tries the next best P2P streams. Up to 8 attempts, with a small banner showing which one is being tried. HTTPS gets 12 s (22 s while data is arriving), P2P 30 s (75 s while downloading). Once a stream has started it is never switched automatically.
+- **Frosted glass (Netflix theme):** real backdrop blur on the bottom bar, the scrolled home top bar and the Categories overlay.
+
+### Changed
+- **Faster HTTPS start:** playback begins with the first frame instead of first buffering 4 s, rebuffering resumes after 2 s, and dead links (403/404/410) fail at once instead of being retried for several seconds.
+- **Motion:** springy screen transitions, bottom-bar press and selection bounce, and a zoom for the Categories overlay.
+
 ## [v2.2.0] - 2027-01-01
 
 ### Added

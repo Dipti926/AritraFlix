@@ -806,7 +806,9 @@ data class PlaybackRequest(
     val stream: StreamSource,
     val externalSubtitles: List<SubtitleTrack> = emptyList(),
     val startPositionMs: Long = 0L,
-    val genres: List<String> = emptyList()
+    val genres: List<String> = emptyList(),
+    /** The other streams found for this title, tried in turn when [stream] does not start. */
+    val alternatives: List<StreamSource> = emptyList()
 )
 
 data class PlaylistItem(

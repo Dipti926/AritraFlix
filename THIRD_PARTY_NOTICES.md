@@ -22,3 +22,7 @@ AritraFlix incorporates and builds upon the following open-source software:
 - [quickjs-wrapper](https://github.com/HarlonWang/quickjs-wrapper) (Apache-2.0), which embeds [QuickJS](https://bellard.org/quickjs/) (MIT)
 - [cheerio](https://github.com/cheeriojs/cheerio) (MIT) and its dependencies, bundled in `app/src/main/assets/nuvio/libs.js`
 - [crypto-js](https://github.com/brix/crypto-js) (MIT), bundled in the same file
+
+## User interface
+
+- [Haze](https://github.com/chrisbanes/haze) (Apache-2.0): backdrop blur
