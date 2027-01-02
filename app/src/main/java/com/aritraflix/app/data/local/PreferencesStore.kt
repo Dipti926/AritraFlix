@@ -26,6 +26,9 @@ import com.aritraflix.app.domain.model.VideoScaleMode
 import com.aritraflix.app.domain.model.WatchProgressSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -40,6 +43,17 @@ class PreferencesStore @Inject constructor(
     private val json: Json
 ) {
     // Dedicated synchronous mirror so tuned picture settings apply on frame 0 across restarts & reboots
+    private val introPrefs = context.getSharedPreferences("aritraflix_intro_prefs", Context.MODE_PRIVATE)
+    private val _introSoundEnabled = MutableStateFlow(introPrefs.getBoolean("sound", true))
+
+    /** Read synchronously at cold start, before DataStore has loaded. */
+    val introSoundEnabled: StateFlow<Boolean> = _introSoundEnabled.asStateFlow()
+
+    fun setIntroSoundEnabled(enabled: Boolean) {
+        introPrefs.edit().putBoolean("sound", enabled).apply()
+        _introSoundEnabled.value = enabled
+    }
+
     private val picturePrefs = context.getSharedPreferences("aritraflix_picture_prefs", Context.MODE_PRIVATE)
 
     private val appThemeModeKey = stringPreferencesKey("app_theme_mode")

@@ -3,7 +3,6 @@ package com.aritraflix.app.ui.home
 import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.HazeState
 import com.aritraflix.app.ui.theme.liquidGlass
-import com.aritraflix.app.ui.theme.glassEdge
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
 import android.widget.Toast
@@ -68,12 +67,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -134,27 +135,28 @@ fun HomeScreen(
     var showCategoriesOverlay by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    var prevIndex by remember { mutableIntStateOf(0) }
-    var prevOffset by remember { mutableIntStateOf(0) }
     var pillsVisible by remember { mutableStateOf(true) }
 
     val isScrolled by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
     }
     // Track scroll direction smoothly for collapsing filter pill bar
-    val scrollKey = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-    remember(scrollKey) {
-        val (idx, off) = scrollKey
-        if (idx == 0 && off < 20) {
-            pillsVisible = true
-        } else if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 24)) {
-            pillsVisible = false
-        } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 24)) {
-            pillsVisible = true
-        }
-        prevIndex = idx
-        prevOffset = off
-        true
+    // (collected, not read here: reading it here would recompose all of Home on every scrolled frame).
+    LaunchedEffect(listState) {
+        var prevIndex = listState.firstVisibleItemIndex
+        var prevOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (idx == 0 && off < 20) {
+                    pillsVisible = true
+                } else if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 24)) {
+                    pillsVisible = false
+                } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 24)) {
+                    pillsVisible = true
+                }
+                prevIndex = idx
+                prevOffset = off
+            }
     }
 
     val allGenres = remember(state.rows) {
@@ -206,16 +208,18 @@ fun HomeScreen(
         cacheKey = activeHero?.id,
         fallback = Color(0xFF1F0A0C)
     )
-    val animatedAmbient by animateColorAsState(
+    val animatedAmbient = animateColorAsState(
         targetValue = targetAmbient,
         animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
         label = "nfAmbientWash"
     )
-    val topBarBg by animateColorAsState(
-        targetValue = if (isScrolled) NetflixDesignSystem.TopBarScrolled else Color.Transparent,
-        animationSpec = tween(220),
-        label = "nfTopBarBg"
+    val topGlass = animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "nfTopGlass"
     )
+    // Blurring costs GPU time, so the glass only exists while it can be seen.
+    val showTopGlass by remember { derivedStateOf { topGlass.value > 0f } }
 
     val openItem: (CatalogItem) -> Unit = { item ->
         if (onOpenItem != null) onOpenItem(item)
@@ -235,14 +239,17 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(620.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to animatedAmbient.copy(alpha = 0.92f),
-                        0.46f to animatedAmbient.copy(alpha = 0.42f),
-                        0.82f to NetflixDesignSystem.CanvasBlack.copy(alpha = 0.90f),
-                        1.0f to NetflixDesignSystem.CanvasBlack
+                .drawBehind {
+                    val ambient = animatedAmbient.value
+                    drawRect(
+                        Brush.verticalGradient(
+                            0.0f to ambient.copy(alpha = 0.92f),
+                            0.46f to ambient.copy(alpha = 0.42f),
+                            0.82f to NetflixDesignSystem.CanvasBlack.copy(alpha = 0.90f),
+                            1.0f to NetflixDesignSystem.CanvasBlack
+                        )
                     )
-                )
+                }
         )
 
         when {
@@ -423,8 +430,7 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .then(
                     // Clear over the billboard, frosted glass once content scrolls underneath.
-                    if (isScrolled) Modifier.liquidGlass(glass).glassEdge(atTop = false)
-                    else Modifier.background(topBarBg)
+                    if (showTopGlass) Modifier.liquidGlass(glass) { topGlass.value } else Modifier
                 )
                 .statusBarsPadding()
         ) {
@@ -638,9 +644,11 @@ private fun NetflixFeaturedBillboard(
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Black.copy(alpha = 0.08f),
-                            0.48f to Color.Transparent,
-                            0.74f to Color.Black.copy(alpha = 0.68f),
-                            1.0f to Color.Black.copy(alpha = 0.94f)
+                            0.42f to Color.Transparent,
+                            // Nearly solid from the title down: posters print their own title there.
+                            0.64f to Color.Black.copy(alpha = 0.86f),
+                            0.74f to Color.Black.copy(alpha = 0.97f),
+                            1.0f to Color.Black
                         )
                     )
             )

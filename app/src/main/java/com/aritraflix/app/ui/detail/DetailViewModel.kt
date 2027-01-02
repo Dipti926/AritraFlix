@@ -80,7 +80,8 @@ class DetailViewModel @Inject constructor(
     private val libraryRepository: com.aritraflix.app.domain.repository.LibraryRepository,
     private val preferencesStore: PreferencesStore,
     private val detailPreviewHolder: DetailPreviewHolder,
-    private val tmdbService: TmdbService
+    private val tmdbService: TmdbService,
+    private val torrentEngine: com.aritraflix.app.engine.torrent.TorrentEngine
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DetailUiState())
@@ -379,6 +380,13 @@ class DetailViewModel @Inject constructor(
 
             var latestRaw: List<StreamSource> = cached.orEmpty()
             var launchedAuto = false
+            var engineWarmed = false
+            fun warmEngineFor(streams: List<StreamSource>) {
+                if (engineWarmed || !allowP2p || streams.none { it.isP2p }) return
+                engineWarmed = true
+                torrentEngine.warmUp(currentSettings.torrentProfile, currentSettings.cacheLimitMb)
+            }
+            warmEngineFor(latestRaw)
 
             val mediaHint = com.aritraflix.app.domain.model.StreamMediaHint(
                 title = details.title,
@@ -395,6 +403,7 @@ class DetailViewModel @Inject constructor(
                     mediaHint = mediaHint
                 ).collect { progress ->
                     latestRaw = progress.streams
+                    warmEngineFor(latestRaw)
                     val sortedManual = StreamRanker.sortForManualPicker(progress.streams, allowP2p)
 
                     _uiState.value = _uiState.value.copy(

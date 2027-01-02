@@ -125,11 +125,21 @@ jobs:
             fi
           done
 
+      - name: Take release notes from the changelog
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          awk -v head="## [$TAG]" 'index($0, "## [") == 1 { on = (index($0, head) == 1); next } on' CHANGELOG.md > "$NOTES"
+          cat "$NOTES"
+
       - name: Publish APKs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: AritraFlix ${{ steps.meta.outputs.tag }}
+          body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true

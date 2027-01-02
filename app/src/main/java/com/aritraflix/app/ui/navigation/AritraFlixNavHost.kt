@@ -5,7 +5,10 @@ import dev.chrisbanes.haze.HazeState
 import com.aritraflix.app.ui.theme.liquidGlass
 import com.aritraflix.app.ui.theme.glassEdge
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.animateColorAsState
@@ -82,13 +85,18 @@ import com.aritraflix.app.ui.player.PlaybackSessionHolder
 import com.aritraflix.app.ui.player.PlayerScreen
 import com.aritraflix.app.ui.search.SearchScreen
 import com.aritraflix.app.ui.settings.SettingsScreen
-import com.aritraflix.app.ui.theme.AritraNetflixSplashOverlay
+import com.aritraflix.app.ui.splash.IntroSplash
 import com.aritraflix.app.ui.theme.LocalAritraTheme
 import com.aritraflix.app.ui.theme.NetflixDesignSystem
 import com.aritraflix.app.ui.theme.rememberAritraHaptics
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+
+private const val DEPTH_MS = 380
+
+/** Material's emphasized curve: leaves fast, settles slowly. */
+private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 private enum class BottomTab(
     val route: String,
@@ -106,7 +114,8 @@ private enum class BottomTab(
 @Composable
 fun AritraFlixNavHost(
     playbackSessionHolder: PlaybackSessionHolder,
-    detailPreviewHolder: com.aritraflix.app.ui.detail.DetailPreviewHolder
+    detailPreviewHolder: com.aritraflix.app.ui.detail.DetailPreviewHolder,
+    introSoundEnabled: Boolean = true
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -115,7 +124,11 @@ fun AritraFlixNavHost(
     val tokens = LocalAritraTheme.current
     val isNetflix = tokens.mode == AppThemeMode.NETFLIX_CLASSIC
 
-    // Cold-start ~850ms pure Canvas glowing red 'A' ribbon-zoom reveal (non-blocking).
+    // Keeps its tab highlighted while the bar slides away.
+    var lastTabRoute by remember { mutableStateOf(BottomTab.HOME.route) }
+    if (showBottomBar && currentRoute != null) lastTabRoute = currentRoute
+
+    // Cold-start intro; Home composes and loads underneath it.
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
     val navigateToTab: (BottomTab) -> Unit = { tab ->
@@ -160,10 +173,23 @@ fun AritraFlixNavHost(
                 fadeIn(tween(260, easing = LinearOutSlowInEasing)) +
                     scaleIn(spring(dampingRatio = 0.86f, stiffness = 320f), initialScale = 0.96f)
             },
-            exitTransition = { fadeOut(tween(120, easing = FastOutLinearInEasing)) },
+            exitTransition = {
+                if (targetState.destination.route?.startsWith("detail/") == true) {
+                    // The list sinks back while the title rises over it.
+                    scaleOut(tween(DEPTH_MS, easing = EmphasizedEasing), targetScale = 0.94f) +
+                        fadeOut(tween(DEPTH_MS, easing = EmphasizedEasing), targetAlpha = 0.25f)
+                } else {
+                    fadeOut(tween(120, easing = FastOutLinearInEasing))
+                }
+            },
             popEnterTransition = {
-                fadeIn(tween(260, easing = LinearOutSlowInEasing)) +
-                    scaleIn(spring(dampingRatio = 0.86f, stiffness = 320f), initialScale = 1.03f)
+                if (initialState.destination.route?.startsWith("detail/") == true) {
+                    scaleIn(tween(DEPTH_MS, easing = EmphasizedEasing), initialScale = 0.94f) +
+                        fadeIn(tween(DEPTH_MS, easing = EmphasizedEasing), initialAlpha = 0.25f)
+                } else {
+                    fadeIn(tween(260, easing = LinearOutSlowInEasing)) +
+                        scaleIn(spring(dampingRatio = 0.86f, stiffness = 320f), initialScale = 1.03f)
+                }
             },
             popExitTransition = { fadeOut(tween(120, easing = FastOutLinearInEasing)) },
             // Only the Netflix bar blurs what is behind it.
@@ -238,14 +264,13 @@ fun AritraFlixNavHost(
                     navArgument("addon") { type = NavType.StringType; defaultValue = "" }
                 ),
                 enterTransition = {
-                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 10 } +
-                        fadeIn(tween(260, easing = FastOutSlowInEasing))
+                    // Opaque all the way, so the two screens' text never mixes.
+                    slideInVertically(tween(DEPTH_MS, easing = EmphasizedEasing)) { it }
                 },
                 exitTransition = { fadeOut(tween(140)) },
                 popEnterTransition = { fadeIn(tween(180)) },
                 popExitTransition = {
-                    slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 10 } +
-                        fadeOut(tween(180))
+                    slideOutVertically(tween(DEPTH_MS, easing = EmphasizedEasing)) { it }
                 }
             ) { entry ->
                 val type = MediaType.fromApi(entry.arguments?.getString("type").orEmpty())
@@ -269,49 +294,54 @@ fun AritraFlixNavHost(
             }
         }
 
-        if (showBottomBar) {
-            if (isNetflix) {
+        if (isNetflix) {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(tween(DEPTH_MS, easing = EmphasizedEasing)) { it },
+                exit = slideOutVertically(tween(220, easing = FastOutLinearInEasing)) { it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
                 NetflixBottomNavBar(
-                    currentRoute = currentRoute,
+                    currentRoute = lastTabRoute,
                     onSelect = navigateToTab,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .liquidGlass(glass)
                         .glassEdge(atTop = true)
                 )
-            } else {
+            }
+        } else if (showBottomBar) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(110.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.55f to tokens.background.copy(alpha = 0.65f),
-                                    1f to tokens.background.copy(alpha = 0.94f)
-                                )
+                        .height(110.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.55f to tokens.background.copy(alpha = 0.65f),
+                                1f to tokens.background.copy(alpha = 0.94f)
                             )
-                    )
-                    FloatingPillBottomBar(
-                        currentRoute = currentRoute,
-                        onSelect = navigateToTab,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 18.dp, vertical = 12.dp)
-                    )
-                }
+                        )
+                )
+                FloatingPillBottomBar(
+                    currentRoute = currentRoute,
+                    onSelect = navigateToTab,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                )
             }
         }
 
         if (showSplash) {
-            AritraNetflixSplashOverlay(
+            IntroSplash(
+                soundEnabled = introSoundEnabled,
                 onFinished = { showSplash = false },
                 modifier = Modifier.fillMaxSize()
             )

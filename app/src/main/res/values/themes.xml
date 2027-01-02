@@ -1,6 +1,8 @@
 <resources>
     <style name="Theme.AritraFlix" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#141414</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
         <item name="android:colorBackground">#141414</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">#141414</item>

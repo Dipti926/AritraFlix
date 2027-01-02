@@ -103,6 +103,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -760,8 +761,9 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.85f))
+                    .background(Color.Black)
             ) {
+                FrostedLoadingArt(req.posterUrl)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(32.dp)
@@ -1816,6 +1818,24 @@ fun PlayerScreen(
             onDismiss = { showSubtitleStyleDialog = false }
         )
     }
+}
+
+/** The title's artwork as soft frosted glass behind the loading spinner. */
+@Composable
+private fun FrostedLoadingArt(artworkUrl: String?) {
+    if (artworkUrl.isNullOrBlank()) return
+    val context = LocalContext.current
+    // Decoded tiny: it is blurred anyway, and memory and GPU time matter while a stream starts.
+    val request = remember(artworkUrl) {
+        coil.request.ImageRequest.Builder(context).data(artworkUrl).size(160).crossfade(400).build()
+    }
+    coil.compose.AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().blur(36.dp)
+    )
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.66f)))
 }
 
 @Composable

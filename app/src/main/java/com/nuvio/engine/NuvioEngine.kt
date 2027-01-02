@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 
 public class NuvioEngine private constructor(
@@ -44,6 +46,7 @@ public class NuvioEngine private constructor(
     private val scopeJob = SupervisorJob()
     private val scope = CoroutineScope(scopeJob + dispatcher)
     private val pendingCommands = ConcurrentHashMap<Long, PendingCommand>()
+    private val commandSubmitted = Channel<Unit>(Channel.CONFLATED)
     private val mutableEvents = MutableSharedFlow<NuvioEvent>(
         extraBufferCapacity = 128,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -70,7 +73,12 @@ public class NuvioEngine private constructor(
                     sampleStats()
                     nextStatsSampleNanos = now + 1_000_000_000L
                 }
-                delay(EVENT_POLL_INTERVAL_MILLISECONDS)
+                // Answers to a command are picked up quickly; otherwise the loop mostly sleeps.
+                if (pendingCommands.isNotEmpty()) {
+                    delay(ACTIVE_POLL_INTERVAL_MILLISECONDS)
+                } else {
+                    withTimeoutOrNull(IDLE_POLL_INTERVAL_MILLISECONDS) { commandSubmitted.receive() }
+                }
             }
         } catch (error: Throwable) {
             if (error !is CancellationException) {
@@ -313,6 +321,7 @@ public class NuvioEngine private constructor(
             checkStatus(result[0].toInt())
             val id = result[1]
             pendingCommands[id] = pending
+            commandSubmitted.trySend(Unit)
             id
         }
         return try {
@@ -435,7 +444,8 @@ public class NuvioEngine private constructor(
 
     public companion object {
         private const val STATUS_OK = 0
-        private const val EVENT_POLL_INTERVAL_MILLISECONDS = 150L
+        private const val ACTIVE_POLL_INTERVAL_MILLISECONDS = 25L
+        private const val IDLE_POLL_INTERVAL_MILLISECONDS = 500L
         private const val NATIVE_STATS_VALUE_COUNT = 53
         private const val NATIVE_STREAM_STATS_VALUE_COUNT = 20
         private const val MAXIMUM_MAGNET_BYTES = 16 * 1024

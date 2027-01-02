@@ -38,7 +38,8 @@ class MainActivity : ComponentActivity() {
             AritraFlixTheme(themeMode = themeMode) {
                 AritraFlixNavHost(
                     playbackSessionHolder = playbackSessionHolder,
-                    detailPreviewHolder = detailPreviewHolder
+                    detailPreviewHolder = detailPreviewHolder,
+                    introSoundEnabled = preferencesStore.introSoundEnabled.value
                 )
             }
         }
