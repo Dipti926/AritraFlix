@@ -1,8 +1,10 @@
 <div align="center">
-  <img src="assets/readme/hero_banner.png" width="100%" alt="AritraFlix: Minimalist Android movie & series streaming powered by libmpv, Nuvio P2P, and your add-ons — showcased on iQOO 13 and Vivo X300" />
+  <img src="assets/readme/hero_banner.jpg" width="100%" alt="AritraFlix: your add-ons, your library, one beautiful player" />
   <br />
   <br />
-  <sub>An open-source, minimalist movie &amp; TV streaming client for Android 14/15 — powered exclusively by libmpv and Nuvio P2P.</sub>
+  <strong>A cinematic, open-source movie &amp; TV client for Android 14 and up.</strong>
+  <br />
+  <sub>Bring your own Stremio, Nuvio or Cloudstream add-ons. Plays everything with mpv. No ads, no analytics, no account needed.</sub>
   <br />
   <br />
   <p>
@@ -48,6 +50,25 @@
   </picture>
 </p>
 
+### See it in motion
+
+<table align="center">
+  <tr>
+    <td width="270" align="center"><img src="assets/readme/intro.webp" width="250" alt="The AritraFlix intro, home screen, title page and stream picker" /></td>
+    <td valign="middle">
+      <h4>New in v2.5.0</h4>
+      <ul>
+        <li><strong>Trackers picked for your connection.</strong> Your phone times public trackers and uses the ones that answer fastest.</li>
+        <li><strong>Less waiting for P2P.</strong> The engine warms up while you choose a stream, and a new pick no longer waits for the old one.</li>
+        <li><strong>A proper opening.</strong> A ribbon “A” folds into place with its own short chime, which you can turn off.</li>
+        <li><strong>Real glass.</strong> Live blur behind the bars, sheets and the loading screen.</li>
+        <li><strong>Lighter on the battery.</strong> Less background work when idle, paused or scrolling.</li>
+      </ul>
+      <p><a href="CHANGELOG.md">Full changelog</a></p>
+    </td>
+  </tr>
+</table>
+
 ### Features
 
 <p align="center">
@@ -62,8 +83,8 @@
 
 - **Exclusively libmpv (`0.5.1` / `mpv 0.40.0` + `libplacebo 7.351.0`):** **Zero ExoPlayer / Media3 dependencies.** Supports Hardware (`MediaCodec`), Software (`FFmpeg/mpv`), and `Auto (HW → SW fallback)` decoding, `vo=gpu` OpenGL ES HDR &amp; tone-mapping (`bt.2446a` / `hable` / `clip`), proportional `Auto` / `Fit` / `Fill` / `Zoom` / `16:9` / `Original` scaling (zero stretch), native `//!HOOK MAIN` **Video Effect** shaders (20 built-in presets + custom GLSL hooks), real-time **Picture** sliders (**Brightness**, **Contrast**, **Saturation**), Night Mode EQ (`Off` / `Light` / `Medium` / `Strong`) + Amplification (`-6 dB` to `+12 dB`), **Audio &amp; Subtitle Sync**, live **Stream Info** dialog (resolution, FPS, codec, bitrate, channels, sample rate, dropped frames, swarm speed), and a **Netflix-style seekbar** with live floating scrub preview and remaining-time toggle.
 - **Plain, Crisp Nuvio-Style Subtitles:** Zero drop-shadow ghosts and zero background box clutter — Compose Apple Glass overlay + native `libass 0.17.4` fallback for PGS/VobSub/ASS with Font (`Default`, `Sans`, `Serif`, `Mono`), **Bold** toggle, Size, Color presets, Outline (`0–4`), Vertical Offset, and live `±0.100s` Sync. Changing subtitle style inside the player updates instantaneously without reloading `libmpv` or losing your playback timestamp, paused state, or selected audio/subtitle tracks.
-- **Nuvio P2P Streaming Engine (`v0.1.9`):** Native sequential torrent streaming (`arm64-v8a` & `armeabi-v7a`) behind a foreground `TorrentEngineService` with an embedded local HTTP `Range` loopback proxy, fast public tracker boost, configurable pre-buffer threshold, and **Auto (Best Seed)** ranking that filters out dead `0`-seed torrents.
-- **Stremio & Nuvio Add-on Protocol:** Full HTTP support (`manifest.json`, `/catalog`, `/meta`, `/stream`, `/subtitles`). Pre-configures **Nuvio Catalog** as the default home source; add, toggle, reorder, or remove any compatible add-on manifest URL.
+- **Nuvio P2P Streaming Engine (`v0.1.9`):** Native sequential torrent streaming (`arm64-v8a` & `armeabi-v7a`) behind a foreground `TorrentEngineService` with an embedded local HTTP `Range` loopback proxy, public trackers refreshed daily and ranked by response time measured on your own connection, engine warm-up while you choose a stream, configurable pre-buffer threshold, and **Auto (Best Seed)** ranking that filters out dead `0`-seed torrents.
+- **Stremio & Nuvio Add-on Protocol:** Full HTTP support (`manifest.json`, `/catalog`, `/meta`, `/stream`, `/subtitles`). No add-ons are built in; add, toggle, reorder, or remove any compatible add-on manifest URL.
 - **Library, Playlists & Watch Stats:** Dedicated **Library** tab with Watchlist + custom playlists, inline **Save to Playlist** picker on every title's Detail screen, categorized **Watching / Completed / Movies / Series** history, and a live **Watch Stats** dashboard tracking total watch hours, finished titles, series finished, favorite genres, and `4K`/`1080p`/`720p`/`480p` quality breakdown.
 - **Tracking & Metadata Sync:**
   - **Trakt.tv:** OAuth2 device-code flow (PKCE optional secret), automatic scrobbling, watched sync, custom lists (`users/me/lists`), and Watchlist sync.
@@ -71,7 +92,7 @@
   - **Nuvio Library:** Non-destructive Room v2 local persistence (`MIGRATION_1_2`).
   - **Optional TMDB Enrichment:** Toggleable API key (stored in `EncryptedSharedPreferences`) for high-resolution backdrops, logos, cast, ratings, and episode thumbnails.
 - **Profile &amp; Google Cloud Sync (New in v1.3.0):** Personalize your **Profile** with a custom display name, **8 preinstalled avatars**, or any image from your **phone gallery**. Sign in with **Google** (Credential Manager + Play Services fallback inspired by Euthopiar) to privately sync your **watchlists, playlists, add-ons, plugins, watch progress, and watch stats** across devices via your own Google Drive `appDataFolder` — no third-party backend required.
-- **Instant & Tactile UX:** Cached home startup, `0ms` instant Detail preview (`DetailPreviewHolder` + parallel meta/stream fetching), progressive instant search, floating glass pill navigation bar, soft ambient glow, and crisp haptic feedback.
+- **Instant & Tactile UX:** Cached home startup, `0ms` instant Detail preview (`DetailPreviewHolder` + parallel meta/stream fetching), progressive instant search, frosted-glass bars with live blur, artwork-driven ambient colour, depth transitions, and crisp haptic feedback.
 
 </details>
 
@@ -85,15 +106,21 @@
 ### Screenshots
 
 <p align="center">
-  <img src="assets/readme/screenshots_main.png" width="100%" alt="AritraFlix Screenshots: Home & Hero, Library & Watch Stats, Trakt & Simkl Accounts, and Playback & mpv Settings" />
+  <img src="assets/readme/screenshots_main.jpg" width="100%" alt="AritraFlix screens: Home, title page, stream picker, watch stats, and Top 10 with glass bars" />
+  <br />
+  <sub>Rendered from the real app with a demo catalog. All titles and artwork shown are fictional and made for these images.</sub>
 </p>
 
 <details>
 <summary><strong>View full-resolution individual screenshots</strong></summary>
 
-| Home & Hero Billboard | Library & Watch Stats | Connected Accounts | Playback & mpv |
+| Home | Top 10 & glass bars | Title page | Stream picker |
 | :---: | :---: | :---: | :---: |
-| <img src="assets/readme/screenshots/home.jpg" width="210" alt="Home Screen" /> | <img src="assets/readme/screenshots/library.jpg" width="210" alt="Library & Watch Stats" /> | <img src="assets/readme/screenshots/accounts.jpg" width="210" alt="Trakt & Simkl Sync" /> | <img src="assets/readme/screenshots/playback.jpg" width="210" alt="Playback & mpv Settings" /> |
+| <img src="assets/readme/screenshots/home.jpg" width="210" alt="Home" /> | <img src="assets/readme/screenshots/top10.jpg" width="210" alt="Top 10 and glass bars" /> | <img src="assets/readme/screenshots/detail.jpg" width="210" alt="Title page with episodes" /> | <img src="assets/readme/screenshots/streams.jpg" width="210" alt="Stream picker" /> |
+
+| Search | Library & Watch Stats | Themes & settings | Playback |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/readme/screenshots/search.jpg" width="210" alt="Search" /> | <img src="assets/readme/screenshots/library.jpg" width="210" alt="Library and Watch Stats" /> | <img src="assets/readme/screenshots/settings.jpg" width="210" alt="Themes and settings" /> | <img src="assets/readme/screenshots/playback.jpg" width="210" alt="Playback settings" /> |
 
 </details>
 
@@ -106,9 +133,9 @@
 
 ### Download
 
-1. Grab the signed **v2.1.3 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
-   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v2.1.3-arm64-v8a.apk`
-   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v2.1.3-armeabi-v7a.apk`
+1. Grab the signed **v2.5.0 Stable Release** APK matching your device from [GitHub Releases](https://github.com/Dipti926/AritraFlix/releases/latest):
+   - **Most modern phones (`arm64-v8a`):** `AritraFlix-v2.5.0-arm64-v8a.apk`
+   - **Older 32-bit ARM phones (`armeabi-v7a`):** `AritraFlix-v2.5.0-armeabi-v7a.apk`
    - **Verify integrity:** `SHA256SUMS.txt` is attached to every release.
 2. Requires **Android 14 (API 34) or Android 15/16+**.
 3. All official builds are signed with the same persistent release certificate (`SHA-256: 1ad988527beb005f3dcfe979c75fa89cf43d06d6436a94ae330e630ec648a443`) so every future update installs cleanly **over the present version** without losing your profile, add-ons, playlists, or watch history.
@@ -155,8 +182,13 @@ Custom playlists and the default <strong>Watchlist</strong> sync two-way with <s
 </details>
 
 <details>
-<summary><strong>Why is the banner showcased on iQOO 13 and Vivo X300?</strong></summary>
-Those flagship frames highlight AritraFlix's edge-to-edge dark UI, floating glass navigation pill, and high-density Watch Stats layout on modern tall-aspect OLED Android 14/15 displays.
+<summary><strong>How do I make P2P streams start faster?</strong></summary>
+Trackers are chosen for you. In <strong>Settings</strong>, the tracker row shows how many are in use and the best response time; tap <strong>Refresh Trackers</strong> after switching networks. Start-up time still depends mostly on how many people are seeding, so prefer streams with a high seeder count.
+</details>
+
+<details>
+<summary><strong>Can I turn off the intro sound?</strong></summary>
+Yes: <strong>Settings → Startup → Intro sound</strong>. It is always silent in silent or vibrate mode and while other audio is playing. Tap the intro to skip it.
 </details>
 
 ### Build from Source
@@ -194,13 +226,14 @@ cd AritraFlix
 AritraFlix stands on the shoulders of incredible open-source projects and communities:
 
 - **[mpv / libmpv-android](https://github.com/jarnedemeulemeester/libmpv-android)** — Exclusive cross-format media engine (`dev.jdtech.mpv:libmpv:0.5.1`, `mpv 0.40.0`, `FFmpeg 7.1.1`, `libplacebo 7.351.0`, `libass 0.17.4`) powering playback, `vo=gpu` OpenGL ES HDR, native shader hooks, HW/SW decoding, and subtitles.
-- **[Nuvio Ecosystem](https://catalog.nuvio.tv/)** — Default catalog protocol and native **Nuvio Engine v0.1.9** powering fast sequential P2P streaming.
+- **[Nuvio Ecosystem](https://catalog.nuvio.tv/)** — Catalog protocol and native **Nuvio Engine v0.1.9** powering fast sequential P2P streaming.
 - **[Stremio Add-on SDK](https://github.com/Stremio/stremio-addon-sdk)** — Open add-on HTTP manifest, catalog, meta, stream, and subtitle protocol.
 - **[Clash-Projects/aperture](https://github.com/Clash-Projects/aperture)** — Major inspiration for this repository's clean dark showcase homepage layout and adaptive visual system.
 - **[Notflix](https://github.com/DaoeZ/notflix)**, **[NuvioMobile-Fast](https://github.com/9000000/NuvioMobile-Fast)**, &amp; **[Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)** — Architectural inspiration for clean subtitle handling, OAuth2 tracking ergonomics, and `0ms` instant Detail previews.
 - **[Trakt.tv](https://trakt.tv/)**, **[Simkl](https://simkl.com/)**, &amp; **[TMDB](https://www.themoviedb.org/)** — Playback scrobbling, watchlist/list sync, and optional rich metadata enrichment.
 - **Android &amp; Kotlin Ecosystem:** Jetpack Compose, Material 3, Dagger Hilt, Room, DataStore, Retrofit, OkHttp, Kotlinx Serialization, and Coil.
-- **Showcase Device Mockups:** Styled hardware frames inspired by **iQOO 13** and **Vivo X300** flagship silhouettes featuring authentic AritraFlix device captures.
+- **Tracker lists:** [ngosang/trackerslist](https://github.com/ngosang/trackerslist) and [newTrackon](https://newtrackon.com/).
+- **Demo artwork and intro chime:** original work made for AritraFlix.
 
 <p align="center">
   <picture>
@@ -233,5 +266,5 @@ AritraFlix stands on the shoulders of incredible open-source projects and commun
     <a href="https://github.com/Dipti926/AritraFlix/releases">All Releases</a>
   </sub>
   <br />
-  <sub>No copyright infringement is intended. AritraFlix does not host or distribute any media content.</sub>
+  <sub>AritraFlix does not host or distribute any media content. It is an independent project, not affiliated with or endorsed by Netflix.</sub>
 </div>

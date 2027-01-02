@@ -307,6 +307,26 @@ fun SettingsScreen(
                 )
             }
 
+            item(key = "intro_sound") {
+                val introSound by viewModel.introSoundEnabled.collectAsStateWithLifecycle()
+                SettingsCard(title = "Startup") {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Intro sound", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(
+                                "Plays with the opening animation. Always quiet in silent mode or while other audio is playing.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NetflixTextSecondary
+                            )
+                        }
+                        Switch(checked = introSound, onCheckedChange = {
+                            aritraHaptics.lightTick()
+                            viewModel.setIntroSoundEnabled(it)
+                        })
+                    }
+                }
+            }
+
             // 1. Tracking Accounts (Trakt & Simkl — high-contrast readable buttons!)
             item(key = "tracking_header") {
                 Text(
@@ -785,9 +805,13 @@ fun SettingsScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Public trackers (ngosang/trackerslist)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Public trackers (ngosang + newTrackon)", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(
-                                "${trackerSt.totalCount} active (${trackerSt.domainCount} domain · ${trackerSt.ipCount} IP) · $updatedLabel",
+                                if (trackerSt.responsiveCount > 0) {
+                                    "Using the ${trackerSt.responsiveCount} fastest · best ${trackerSt.fastestMs} ms · $updatedLabel"
+                                } else {
+                                    "${trackerSt.totalCount} active (${trackerSt.domainCount} domain · ${trackerSt.ipCount} IP) · $updatedLabel"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = NetflixTextSecondary
                             )

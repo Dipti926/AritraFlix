@@ -100,7 +100,7 @@ fun SearchScreen(
             ) {
                 if (state.query.isEmpty()) {
                     Text(
-                        text = "Search games, shows, movies...",
+                        text = "Search shows, movies...",
                         color = NetflixDesignSystem.TextSecondary,
                         fontSize = 15.sp,
                         maxLines = 1,

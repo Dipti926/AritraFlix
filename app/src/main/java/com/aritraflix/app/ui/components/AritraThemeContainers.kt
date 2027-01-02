@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.aritraflix.app.domain.model.AppThemeMode
+import com.aritraflix.app.ui.theme.FrostBehindWindow
 import com.aritraflix.app.ui.theme.LocalAritraTheme
+import com.aritraflix.app.ui.theme.rememberCanFrostWindows
 import com.aritraflix.app.ui.theme.ensureReadableTextColor
 
 /**
@@ -205,27 +208,35 @@ fun AritraModalSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val tokens = LocalAritraTheme.current
+    val isNetflix = tokens.mode == AppThemeMode.NETFLIX_CLASSIC
     val resolvedContainer = tokens.modalBackground
     val resolvedContent = ensureReadableTextColor(
         background = resolvedContainer,
         preferredLight = tokens.onSurface,
         backdropForTranslucent = Color.Black
     )
+    // With the app behind it blurred, the sheet itself can be a sheet of frosted glass.
+    val frosted = (isNetflix || tokens.isGlass) && rememberCanFrostWindows()
+    val sheetColor = if (frosted) {
+        resolvedContainer.copy(alpha = resolvedContainer.alpha.coerceAtMost(0.80f))
+    } else {
+        resolvedContainer
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = resolvedContainer,
+        containerColor = sheetColor,
         contentColor = resolvedContent,
         scrimColor = Color.Black.copy(alpha = if (tokens.isAmoled) 0.78f else 0.62f),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = if (isNetflix) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = modifier,
         dragHandle = {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (tokens.isGlass || tokens.isAmoled) {
+                if (tokens.isGlass || tokens.isAmoled || frosted) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -253,6 +264,7 @@ fun AritraModalSheet(
             }
         }
     ) {
+        if (frosted) FrostBehindWindow()
         CompositionLocalProvider(LocalContentColor provides resolvedContent) {
             content()
         }

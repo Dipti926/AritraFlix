@@ -4,7 +4,7 @@
   <text x="58" y="71" text-anchor="middle" fill="#FF4D56" font-size="18" font-weight="800">01</text>
   <text x="98" y="61" fill="#F4F4F5" font-size="20" font-weight="700">Connect Add-ons</text>
   <text x="98" y="83" fill="#A1A1AA" font-size="13">Stremio &amp; Nuvio manifest URLs</text>
-  <text x="36" y="122" fill="#71717A" font-size="13">Nuvio Catalog loads pre-configured. Add or</text>
+  <text x="36" y="122" fill="#71717A" font-size="13">Nothing is built in: you choose. Add or</text>
   <text x="36" y="140" fill="#71717A" font-size="13">reorder any HTTP or P2P add-on in seconds.</text>
 
   <path d="M380 88 L410 88 M402 80 L410 88 L402 96" stroke="#E50914" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>

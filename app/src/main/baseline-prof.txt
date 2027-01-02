@@ -1,0 +1,17 @@
+# Startup and UI code compiled ahead of time at install (https://d.android.com/baseline-profiles).
+HSPLcom/aritraflix/app/AritraFlixApp;->**(**)**
+HSPLcom/aritraflix/app/AritraFlixApp$*;->**(**)**
+HSPLcom/aritraflix/app/MainActivity;->**(**)**
+HSPLcom/aritraflix/app/MainActivity$*;->**(**)**
+HSPLcom/aritraflix/app/ui/navigation/**;->**(**)**
+HSPLcom/aritraflix/app/ui/splash/**;->**(**)**
+HSPLcom/aritraflix/app/ui/theme/**;->**(**)**
+HSPLcom/aritraflix/app/ui/components/**;->**(**)**
+HSPLcom/aritraflix/app/ui/home/**;->**(**)**
+HPLcom/aritraflix/app/ui/detail/**;->**(**)**
+HPLcom/aritraflix/app/ui/search/**;->**(**)**
+HPLcom/aritraflix/app/ui/library/**;->**(**)**
+HPLcom/aritraflix/app/ui/player/**;->**(**)**
+HSPLdev/chrisbanes/haze/**;->**(**)**
+Lcom/aritraflix/app/MainActivity;
+Lcom/aritraflix/app/AritraFlixApp;

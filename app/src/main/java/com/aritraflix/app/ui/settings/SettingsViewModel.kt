@@ -118,6 +118,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    val introSoundEnabled: StateFlow<Boolean> = preferencesStore.introSoundEnabled
+
+    fun setIntroSoundEnabled(enabled: Boolean) = preferencesStore.setIntroSoundEnabled(enabled)
+
     fun setAppThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { preferencesStore.setAppThemeMode(mode) }
     }

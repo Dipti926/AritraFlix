@@ -4,8 +4,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -34,16 +32,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +49,6 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -69,7 +62,6 @@ object NetflixDesignSystem {
     val ControlCharcoal = Color(0xFF262626)
     val SecondaryCta = Color(0xC7333333) // #333333 @ alpha 0.78f
     val NavBarSurface = Color(0xFF121212)
-    val TopBarScrolled = Color(0xCC000000)
     val Hairline = Color(0x1FFFFFFF)
     val ChipBorder = Color(0x59FFFFFF) // white @ alpha 0.35f
     val BillboardBorder = Color(0x28FFFFFF)
@@ -214,113 +206,6 @@ fun NetflixMonogramA(
             strokeWidth = (strokeW * 0.14f).coerceAtLeast(1f),
             cap = StrokeCap.Round
         )
-    }
-}
-
-/**
- * Iconic ~850ms pure Compose `Canvas` cold-start ribbon-zoom **`A`** reveal on `#000000`.
- * Completely non-blocking: sits over Home while catalogs load underneath, then fades out cleanly.
- */
-@Composable
-fun AritraNetflixSplashOverlay(
-    onFinished: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val progress = remember { Animatable(0f) }
-    val overlayAlpha = remember { Animatable(1f) }
-
-    LaunchedEffect(Unit) {
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 660, easing = FastOutSlowInEasing)
-        )
-        delay(60L)
-        overlayAlpha.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-        )
-        onFinished()
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = overlayAlpha.value }
-            .background(NetflixDesignSystem.CanvasBlack)
-    ) {
-        val p = progress.value
-        val zoomScale = if (p < 0.72f) {
-            0.78f + (p / 0.72f) * 0.28f
-        } else {
-            1.06f + ((p - 0.72f) / 0.28f) * 2.2f
-        }
-        val glowAlpha = (1f - (p - 0.5f).coerceAtLeast(0f) * 1.4f).coerceIn(0f, 0.85f)
-
-        Canvas(
-            modifier = Modifier
-                .size(160.dp)
-                .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    alpha = (1f - ((p - 0.75f) / 0.25f).coerceIn(0f, 1f))
-                }
-        ) {
-            val w = size.width
-            val h = size.height
-
-            // Soft crimson radial bloom behind the A ribbon
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        NetflixDesignSystem.Red.copy(alpha = glowAlpha * 0.55f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.5f, h * 0.5f),
-                    radius = w * 0.72f
-                ),
-                radius = w * 0.72f
-            )
-
-            // Stylized ribbon bars sweeping out during zoom
-            val leftLeg = Path().apply {
-                moveTo(w * 0.14f, h * 0.92f)
-                lineTo(w * 0.42f, h * 0.08f)
-                lineTo(w * 0.58f, h * 0.08f)
-                lineTo(w * 0.30f, h * 0.92f)
-                close()
-            }
-            val rightLeg = Path().apply {
-                moveTo(w * 0.86f, h * 0.92f)
-                lineTo(w * 0.58f, h * 0.08f)
-                lineTo(w * 0.42f, h * 0.08f)
-                lineTo(w * 0.70f, h * 0.92f)
-                close()
-            }
-            val crossbar = Path().apply {
-                moveTo(w * 0.28f, h * 0.64f)
-                lineTo(w * 0.72f, h * 0.64f)
-                lineTo(w * 0.65f, h * 0.48f)
-                lineTo(w * 0.35f, h * 0.48f)
-                close()
-            }
-            drawPath(rightLeg, NetflixDesignSystem.RedDark)
-            drawPath(crossbar, Color(0xFF9E060E))
-            drawPath(
-                path = leftLeg,
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFFF2A36), NetflixDesignSystem.Red, NetflixDesignSystem.RedDark),
-                    start = Offset(w * 0.45f, 0f),
-                    end = Offset(w * 0.18f, h)
-                )
-            )
-            // Subtle white edge sheen matching Netflix's ribbon light flash
-            drawPath(
-                path = leftLeg,
-                color = Color.White.copy(alpha = 0.22f * glowAlpha),
-                style = Stroke(width = 2.5f, join = StrokeJoin.Round)
-            )
-        }
     }
 }
 

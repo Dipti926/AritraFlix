@@ -5,7 +5,7 @@
   <text x="52" y="59" text-anchor="middle" fill="#FF4D56" font-size="18" font-weight="800">▶</text>
   <text x="86" y="51" fill="#F4F4F5" font-size="19" font-weight="700">libmpv Exclusively</text>
   <text x="86" y="71" fill="#E50914" font-size="12" font-weight="600">ZERO EXOPLAYER / MEDIA3</text>
-  <text x="34" y="108" fill="#A1A1AA" font-size="13.5">HW/SW auto-fallback, gpu-next HDR, Fit/Fill/Zoom,</text>
+  <text x="34" y="108" fill="#A1A1AA" font-size="13.5">HW/SW auto-fallback, HDR, Fit/Fill/Zoom,</text>
   <text x="34" y="128" fill="#A1A1AA" font-size="13.5">Netflix-style seekbar, GPU Picture sliders,</text>
   <text x="34" y="148" fill="#A1A1AA" font-size="13.5">Night Mode EQ &amp; crisp plain subtitles.</text>
 
@@ -16,7 +16,7 @@
   <text x="486" y="71" fill="#4ADE80" font-size="12" font-weight="600">SEQUENTIAL STREAMING</text>
   <text x="434" y="108" fill="#A1A1AA" font-size="13.5">Native Nuvio Engine v0.1.9 with local loopback</text>
   <text x="434" y="128" fill="#A1A1AA" font-size="13.5">HTTP Range proxy, smart head+tail priority,</text>
-  <text x="434" y="148" fill="#A1A1AA" font-size="13.5">fast tracker boost &amp; Auto Best-Seed picker.</text>
+  <text x="434" y="148" fill="#A1A1AA" font-size="13.5">speed-tested trackers &amp; Auto Best-Seed.</text>
 
   <rect x="812" y="12" width="376" height="156" rx="22" fill="#121216" stroke="#27272A" stroke-width="1.5"/>
   <circle cx="852" cy="52" r="20" fill="#38BDF8" fill-opacity="0.16"/>
@@ -49,9 +49,9 @@
   <rect x="812" y="188" width="376" height="156" rx="22" fill="#121216" stroke="#27272A" stroke-width="1.5"/>
   <circle cx="852" cy="228" r="20" fill="#EC4899" fill-opacity="0.16"/>
   <text x="852" y="235" text-anchor="middle" fill="#F472B6" font-size="17" font-weight="800">✦</text>
-  <text x="886" y="227" fill="#F4F4F5" font-size="19" font-weight="700">M3 Expressive Design</text>
-  <text x="886" y="247" fill="#F472B6" font-size="12" font-weight="600">OBSIDIAN DARK THEME</text>
-  <text x="834" y="284" fill="#A1A1AA" font-size="13.5">Full-bleed hero billboards, floating glass pill</text>
-  <text x="834" y="304" fill="#A1A1AA" font-size="13.5">navigation, crisp haptic feedback, 0ms instant</text>
+  <text x="886" y="227" fill="#F4F4F5" font-size="19" font-weight="700">Cinematic Design</text>
+  <text x="886" y="247" fill="#F472B6" font-size="12" font-weight="600">FROSTED GLASS · 8 THEMES</text>
+  <text x="834" y="284" fill="#A1A1AA" font-size="13.5">Animated intro, blurred glass bars, smooth</text>
+  <text x="834" y="304" fill="#A1A1AA" font-size="13.5">depth transitions, crisp haptics, instant</text>
   <text x="834" y="324" fill="#A1A1AA" font-size="13.5">Detail previews &amp; optional TMDB enrichment.</text>
 </svg>

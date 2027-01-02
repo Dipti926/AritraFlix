@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import com.aritraflix.app.core.Constants
 import com.aritraflix.app.core.FormatUtils
+import com.aritraflix.app.data.local.PreferencesStore
 import com.aritraflix.app.domain.model.StreamSource
 import com.aritraflix.app.domain.model.TorrentProfile
 import com.aritraflix.app.domain.model.TorrentStats
@@ -21,10 +22,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +40,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,7 +59,8 @@ import javax.inject.Singleton
 @Singleton
 class TorrentEngine @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val trackerListManager: TrackerListManager
+    private val trackerListManager: TrackerListManager,
+    private val preferencesStore: PreferencesStore
 ) {
     private data class EngineConfigKey(
         val profile: TorrentProfile,
@@ -63,7 +69,7 @@ class TorrentEngine @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val generationCounter = AtomicLong(0L)
+    private val generation = MutableStateFlow(0L)
 
     private val _stats = MutableStateFlow(TorrentStats())
     val stats: StateFlow<TorrentStats> = _stats.asStateFlow()
@@ -85,10 +91,11 @@ class TorrentEngine @Inject constructor(
     private var activeRequestId: Long = 0L
     private var statsJob: Job? = null
     private var backgroundIdleShutdownJob: Job? = null
+    private var idleShutdownJob: Job? = null
     private val knownTorrentIds = mutableSetOf<String>()
 
     fun beginRequest(): Long {
-        val reqId = generationCounter.incrementAndGet()
+        val reqId = generation.updateAndGet { it + 1 }
         _stats.value = TorrentStats(
             requestId = reqId,
             isActive = true,
@@ -117,22 +124,14 @@ class TorrentEngine @Inject constructor(
             val hasStream = mutex.withLock { activeStream != null }
             if (!hasStream) {
                 mutex.withLock {
-                    if (activeStream == null) {
-                        engine?.let { runCatching { it.shutdown() } }
-                        engine = null
-                        engineConfigKey = null
-                        knownTorrentIds.clear()
-                    }
+                    if (activeStream == null) shutdownEngineLocked()
                 }
                 return@launch
             }
             delay(BACKGROUND_IDLE_SHUTDOWN_MS)
             mutex.withLock {
                 stopActiveStreamLocked(removeTorrent = false)
-                engine?.let { runCatching { it.shutdown() } }
-                engine = null
-                engineConfigKey = null
-                knownTorrentIds.clear()
+                shutdownEngineLocked()
                 _stats.value = TorrentStats(isActive = false)
             }
             TorrentEngineService.stop(context, clearCache = false)
@@ -143,13 +142,16 @@ class TorrentEngine @Inject constructor(
         backgroundIdleShutdownJob?.cancel()
         backgroundIdleShutdownJob = null
         scope.launch {
-            runCatching { trackerListManager.refreshIfStale() }
             mutex.withLock {
                 val e = engine
                 val s = activeStream
                 if (e != null && s != null && statsJob?.isActive != true) {
                     startStatsPolling(e, s, activeRequestId, activeStreamTitle)
                 }
+            }
+            runCatching {
+                // Never contact trackers for someone who has turned P2P off.
+                if (preferencesStore.settingsFlow.first().p2pEnabled) trackerListManager.refreshIfStale()
             }
         }
     }
@@ -161,7 +163,7 @@ class TorrentEngine @Inject constructor(
         requestId: Long? = null,
         torrentProfile: TorrentProfile = TorrentProfile.FAST
     ) = withContext(Dispatchers.IO) {
-        val myGen = requestId ?: generationCounter.incrementAndGet()
+        val myGen = requestId ?: generation.updateAndGet { it + 1 }
         val liveTrackers = trackerListManager.getActiveTrackers()
         val magnet = buildMagnetUri(source, extraTrackers = liveTrackers) ?: run {
             publishIfCurrent(myGen) {
@@ -186,7 +188,9 @@ class TorrentEngine @Inject constructor(
 
         try {
             mutex.withLock {
-                if (generationCounter.get() != myGen) return@withContext
+                if (generation.value != myGen) return@withContext
+                idleShutdownJob?.cancel()
+                idleShutdownJob = null
                 stopActiveStreamLocked(removeTorrent = false)
 
                 publishIfCurrent(myGen) {
@@ -199,7 +203,7 @@ class TorrentEngine @Inject constructor(
                 }
 
                 val activeEngine = ensureEngineLocked(torrentProfile, cacheLimitMb)
-                if (generationCounter.get() != myGen) return@withContext
+                if (generation.value != myGen) return@withContext
 
                 val reused = canonicalHex in knownTorrentIds
                 publishIfCurrent(myGen) {
@@ -214,12 +218,9 @@ class TorrentEngine @Inject constructor(
                 var torrentId = if (reused) {
                     canonicalHex
                 } else {
-                    withTimeoutOrNull(METADATA_TIMEOUT_MS) {
-                        activeEngine.addMagnet(magnet)
-                    }?.also { knownTorrentIds.add(it) }
-                        ?: throw IllegalStateException("Timed out fetching torrent metadata (no responsive peers).")
+                    fetchMetadata(activeEngine, magnet, canonicalHex, myGen)
                 }
-                if (generationCounter.get() != myGen) return@withContext
+                if (generation.value != myGen) return@withContext
 
                 publishIfCurrent(myGen) {
                     TorrentStats(
@@ -241,7 +242,7 @@ class TorrentEngine @Inject constructor(
                 )
                 torrentId = stream.torrentId
 
-                if (generationCounter.get() != myGen) {
+                if (generation.value != myGen) {
                     withContext(NonCancellable) {
                         runCatching { activeEngine.stopStream(stream.id) }
                     }
@@ -275,6 +276,7 @@ class TorrentEngine @Inject constructor(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
+            scheduleIdleShutdown()
             publishIfCurrent(myGen) {
                 TorrentStats(
                     requestId = myGen,
@@ -283,6 +285,86 @@ class TorrentEngine @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * Adds the magnet and waits for its metadata. Gives up as soon as a newer request replaces
+     * [myGen]: the engine lock is held here, so waiting out the timeout would stall the next stream.
+     */
+    private suspend fun fetchMetadata(
+        activeEngine: NuvioEngine,
+        magnet: String,
+        canonicalHex: String,
+        myGen: Long
+    ): String {
+        var torrentId: String? = null
+        try {
+            torrentId = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
+                coroutineScope {
+                    val metadata = async { activeEngine.addMagnet(magnet) }
+                    val superseded = launch {
+                        generation.first { it != myGen }
+                        metadata.cancel(CancellationException("P2P request superseded"))
+                    }
+                    try {
+                        metadata.await()
+                    } finally {
+                        superseded.cancel()
+                    }
+                }
+            }
+        } finally {
+            if (torrentId == null) {
+                // Don't keep searching for peers of a torrent nobody is waiting for.
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(ABANDON_TIMEOUT_MS) {
+                        runCatching { activeEngine.removeTorrent(canonicalHex) }
+                    }
+                }
+            }
+        }
+        val id = torrentId
+            ?: throw IllegalStateException("Timed out fetching torrent metadata (no responsive peers).")
+        knownTorrentIds.add(id)
+        return id
+    }
+
+    /**
+     * Starts the engine before a stream is picked so DHT is already bootstrapped when it is.
+     * No torrent is added. Shuts down again by itself if nothing is played.
+     */
+    fun warmUp(profile: TorrentProfile, cacheLimitMb: Int) {
+        scope.launch {
+            // Never queue behind, or reconfigure, an engine that is busy.
+            if (!mutex.tryLock()) return@launch
+            try {
+                if (engine == null) {
+                    runCatching { ensureEngineLocked(profile, cacheLimitMb) }
+                }
+                if (activeStream == null) scheduleIdleShutdown()
+            } finally {
+                mutex.unlock()
+            }
+        }
+    }
+
+    /** An engine without a stream still talks to DHT peers and polls; don't let it run forever. */
+    private fun scheduleIdleShutdown() {
+        idleShutdownJob?.cancel()
+        idleShutdownJob = scope.launch {
+            delay(FOREGROUND_IDLE_SHUTDOWN_MS)
+            mutex.withLock {
+                ensureActive()
+                if (activeStream == null) shutdownEngineLocked()
+            }
+        }
+    }
+
+    private suspend fun shutdownEngineLocked() {
+        engine?.let { runCatching { it.shutdown() } }
+        engine = null
+        engineConfigKey = null
+        knownTorrentIds.clear()
     }
 
     private suspend fun prepareStreamWithRecovery(
@@ -301,7 +383,7 @@ class TorrentEngine @Inject constructor(
         val titleHint = source.title.takeIf { it.isNotBlank() }
 
         for (attempt in 0..3) {
-            if (generationCounter.get() != myGen) {
+            if (generation.value != myGen) {
                 throw CancellationException("P2P request superseded")
             }
             try {
@@ -335,10 +417,7 @@ class TorrentEngine @Inject constructor(
                         )
                     }
                     runCatching { activeEngine.removeTorrent(canonicalHex) }
-                    torrentId = withTimeoutOrNull(METADATA_TIMEOUT_MS) {
-                        activeEngine.addMagnet(magnet)
-                    }?.also { knownTorrentIds.add(it) }
-                        ?: throw IllegalStateException("Timed out fetching torrent metadata (no responsive peers).")
+                    torrentId = fetchMetadata(activeEngine, magnet, canonicalHex, myGen)
                 } else {
                     publishIfCurrent(myGen) {
                         TorrentStats(
@@ -358,13 +437,18 @@ class TorrentEngine @Inject constructor(
     suspend fun stop(clearCache: Boolean = false) = withContext(NonCancellable + Dispatchers.IO) {
         backgroundIdleShutdownJob?.cancel()
         backgroundIdleShutdownJob = null
+        // Before taking the lock: this is what makes a pending metadata search let go of it.
+        val stopGen = generation.updateAndGet { it + 1 }
         mutex.withLock {
-            generationCounter.incrementAndGet()
-            stopActiveStreamLocked(removeTorrent = clearCache)
-            if (clearCache) {
-                clearCacheLocked()
+            // A newer stream may have been requested while this stop waited; leave that one alone.
+            if (activeStream == null || activeRequestId < stopGen) {
+                stopActiveStreamLocked(removeTorrent = clearCache)
+                if (clearCache) clearCacheLocked()
             }
-            _stats.value = TorrentStats(isActive = false)
+            if (generation.value == stopGen) {
+                scheduleIdleShutdown()
+                _stats.value = TorrentStats(isActive = false)
+            }
         }
     }
 
@@ -473,7 +557,7 @@ class TorrentEngine @Inject constructor(
     ) {
         statsJob?.cancel()
         statsJob = scope.launch {
-            while (isActive && generationCounter.get() == myGen) {
+            while (isActive && generation.value == myGen) {
                 var isBuffered = false
                 runCatching {
                     val sStats = activeEngine.currentStreamStats(stream.id)
@@ -512,7 +596,7 @@ class TorrentEngine @Inject constructor(
     }
 
     private inline fun publishIfCurrent(reqId: Long, producer: () -> TorrentStats) {
-        if (generationCounter.get() == reqId) {
+        if (generation.value == reqId) {
             _stats.value = producer()
         }
     }
@@ -543,6 +627,8 @@ class TorrentEngine @Inject constructor(
         private const val METADATA_TIMEOUT_MS = 45_000L
         private const val STATS_POLL_BUFFERING_MS = 1_500L
         private const val STATS_POLL_ACTIVE_MS = 5_000L
+        private const val ABANDON_TIMEOUT_MS = 1_500L
+        private const val FOREGROUND_IDLE_SHUTDOWN_MS = 90_000L
         private const val BACKGROUND_IDLE_SHUTDOWN_MS = 60_000L
         private const val MAX_MAGNET_BYTES = 15_000
         private val btihRegex = Regex("""btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})""", RegexOption.IGNORE_CASE)
@@ -576,8 +662,8 @@ class TorrentEngine @Inject constructor(
             val base = "magnet:?xt=urn:btih:$hexHash&dn=$dn"
             val seen = LinkedHashSet<String>()
             val merged = buildList {
-                // Prioritize source trackers, then existing magnet &tr= entries, then live domain+IP trackers, then fallbacks.
-                (source.trackers + extractMagnetTrackers(source.magnetUri) + extraTrackers + Constants.DEFAULT_TRACKERS).forEach { raw ->
+                // Prioritize source trackers, then existing magnet &tr= entries, then the fastest live trackers.
+                (source.trackers + extractMagnetTrackers(source.magnetUri) + extraTrackers.ifEmpty { Constants.DEFAULT_TRACKERS }).forEach { raw ->
                     val clean = raw.trim()
                     if (clean.isEmpty()) return@forEach
                     val lower = clean.lowercase()

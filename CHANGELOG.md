@@ -2,6 +2,25 @@
 
 All notable changes to **AritraFlix** are documented in this file.
 
+## [v2.5.0] - 2027-01-02
+
+### Added
+- **Trackers ranked on your phone:** the app times the public trackers over your own connection (every 6 hours while P2P is on) and uses up to 20 that really answer, fastest first. Lists come from `ngosang/trackerslist` and now also newTrackon's list of stable trackers, refreshed daily. Settings shows how many are in use and the best response time.
+- **New intro:** a ribbon **A** folds into place, then the camera flies through it into Home, with a short chime composed for AritraFlix. Home loads underneath meanwhile. Tap to skip. The chime is silent in silent/vibrate mode and while other audio plays, and **Settings → Startup → Intro sound** turns it off.
+- **More glass:** the stream sheet and other sheets blur what is behind them where the phone supports it, and P2P loading shows the blurred poster.
+- **Baseline profile**, so the first launches after an install or update already run compiled code.
+
+### Changed
+- **P2P starts sooner:** the engine warms up while you choose a stream, and replies from it are picked up within 25 ms instead of up to 150 ms.
+- **Less battery use:** the P2P engine checks for events less often when idle and shuts down after 90 s without a stream, trackers are only contacted when P2P is allowed, and scrolling Home no longer rebuilds the whole screen on each frame.
+- **Motion:** opening a title slides it over Home, which sinks back behind it; the bottom bar slides away with it.
+- The featured card fades to black behind its title, so the title printed on the poster no longer shows through.
+
+### Fixed
+- Choosing another P2P stream while one was still fetching metadata could wait up to 45 s for the first to give up. The old request is now dropped at once.
+- Series opened on **More Like This** instead of **Episodes**.
+- The search box mentioned games, which the app does not have.
+
 ## [v2.4.0] - 2027-01-01
 
 ### Fixed

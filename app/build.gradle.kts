@@ -50,8 +50,8 @@ android {
         applicationId = "com.aritraflix.app"
         minSdk = 34
         targetSdk = 35
-        versionCode = 48
-        versionName = "2.4.0"
+        versionCode = 49
+        versionName = "2.5.0"
 
         resourceConfigurations += setOf("en")
 
@@ -185,6 +185,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.8.3")
+
+    // Installs the baseline profile on sideloaded APKs, so the first launches already run compiled code
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // Hilt DI
     implementation("com.google.dagger:hilt-android:2.52")

@@ -117,7 +117,7 @@ fun DetailScreen(
     val haptics = rememberAritraHaptics()
     var synopsisExpanded by remember { mutableStateOf(false) }
     var showSeasonMenu by remember { mutableStateOf(false) }
-    var selectedTab by remember(mediaType, mediaId) {
+    var preferredTab by remember(mediaType, mediaId) {
         mutableStateOf(if (mediaType == MediaType.SERIES) DetailTab.EPISODES else DetailTab.MORE_LIKE_THIS)
     }
 
@@ -175,9 +175,8 @@ fun DetailScreen(
                         listOf(DetailTab.MORE_LIKE_THIS, DetailTab.TRAILERS)
                     }
                 }
-                if (selectedTab !in tabs) {
-                    selectedTab = tabs.first()
-                }
+                // The instant preview has no episodes yet; the preference survives until they arrive.
+                val selectedTab = preferredTab.takeIf { it in tabs } ?: tabs.first()
                 val firstTrailer = state.trailers.firstOrNull()
                 val inMyList = state.mediaPlaylistIds.isNotEmpty()
 
@@ -566,7 +565,7 @@ fun DetailScreen(
                                         )
                                         runCatching { context.startActivity(yt) }
                                     } else {
-                                        selectedTab = DetailTab.TRAILERS
+                                        preferredTab = DetailTab.TRAILERS
                                     }
                                 }
                             )
@@ -589,7 +588,7 @@ fun DetailScreen(
                                     modifier = Modifier
                                         .clickable {
                                             haptics.lightTick()
-                                            selectedTab = tab
+                                            preferredTab = tab
                                         }
                                         .padding(bottom = 12.dp)
                                 ) {
